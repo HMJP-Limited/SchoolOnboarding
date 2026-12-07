@@ -24,6 +24,10 @@ import { invoiceDocument } from './documents';
 import { handleMcp,protectedResource } from './mcp';
 import { editSchema, readApplicationUpdate, saveApplicationUpdate } from './application-updates';
 import { startWorker } from './worker';
+import { importSettlements,reviewSettlement,settlementImport,settlementReview,settlements } from './settlements';
+import { saveSupportRule,supportRule,supportRules } from './support-routing';
+import { readiness } from './health';
+import { draftSchema,intakeDelivery,intakeRecoverySchema,intakeStatus,linkSchema,readIntakeDraft,recoverIntake,resendIntakeAsOperator,saveIntakeDraft } from './intake';
 import { inviteTeam,manageMember,memberActionSchema,teamInviteSchema,teamMembers } from './team';
 import { merchantAccountSchema,paymentRuleSchema,paymentRouting,saveMerchantAccount,savePaymentRule } from './payment-routing';
 import { hostingCatalog,hostingRegionSchema,placementSchema,savePlacement,saveRegion } from './hosting';
@@ -46,14 +50,19 @@ async function handle(req:Request,res:Response) {
   }
   assertSafeOrigin(req);
   if(method==='GET' && path.join('/')==='health') return {status:'ok'};
+  if(method==='GET' && path.join('/')==='ready') {
+    const result=await readiness(store);
+    res.status(result.status==='ok'?200:503).json({status:result.status});
+    return;
+  }
   if(path[0]==='auth') {
-    if(method==='GET' && path[1]==='login') return startLogin(req,res);
+    if(method==='GET' && path[1]==='login') return startLogin(req,res,store);
     if(method==='GET' && path[1]==='callback') return finishLogin(req,res,store);
     if(method==='POST' && path[1]==='logout') return logout(res);
     if(method==='POST' && path[1]==='demo') return demoSession(z.object({role:short}).parse(req.body).role,res);
     if(method==='GET' && path[1]==='session') {
       const user=await session(req,store);
-      return {signedIn:Boolean(user),demo};
+      return {signedIn:Boolean(user),demo,identityConfigured:Boolean(process.env.OIDC_ISSUER)};
     }
   }
   if(path[0]==='mcp'&&path.length===1)return handleMcp(store,req,res);
@@ -62,6 +71,9 @@ async function handle(req:Request,res:Response) {
   const [,area,key,action,next]=path;
   if(area==='markets' && method==='GET') return publicMarkets(store);
   if(area==='apply' && method==='POST' && !key) return submitApplication(store,applicationSchema.parse(req.body));
+  if(area==='apply' && method==='POST' && key==='draft') return action==='read'?readIntakeDraft(store,linkSchema.parse(req.body).token):saveIntakeDraft(store,draftSchema.parse(req.body));
+  if(area==='apply' && method==='POST' && key==='status') return intakeStatus(store,linkSchema.parse(req.body).token);
+  if(area==='apply' && method==='POST' && key==='recover') return recoverIntake(store,intakeRecoverySchema.parse(req.body));
   if(area==='apply' && method==='POST' && key==='details') return readApplicationUpdate(store,z.object({token:short}).parse(req.body).token);
   if(area==='apply' && method==='POST' && key==='update') return saveApplicationUpdate(store,editSchema.parse(req.body));
   if(area==='apply' && method==='POST' && key==='verify') return verifyApplication(store,z.object({token:short}).parse(req.body).token);
@@ -92,6 +104,19 @@ async function handle(req:Request,res:Response) {
     }
     if(!command&&method==='GET')return teamMembers(store,user,school);
   }
+  if(area==='settlements'){
+    if(method==='GET'){
+      const filter=z.object({country:countrySchema.optional(),currency:z.string().regex(/^[A-Z]{3}$/).optional()}).parse(Object.fromEntries(url.searchParams));
+      return settlements(store,user,filter.country,filter.currency);
+    }
+    if(method==='POST'&&key==='import')return importSettlements(store,user,settlementImport.parse(req.body));
+    if(method==='POST'&&key&&action==='review')return reviewSettlement(store,user,key,settlementReview.parse(req.body).note);
+  }
+  if(area==='support-rules'){
+    if(method==='GET')return supportRules(store,user);
+    if(method==='POST')return saveSupportRule(store,user,supportRule.parse(req.body));
+  }
+  if(area==='system-health'&&method==='GET'){requireRole(user,[]);return readiness(store);}
   if(area==='payment-routing'){
     if(method==='GET'&&!key)return paymentRouting(store,user);
     if(method==='POST'&&key==='accounts')return saveMerchantAccount(store,user,merchantAccountSchema.parse(req.body),action);
@@ -192,8 +217,10 @@ async function handle(req:Request,res:Response) {
     const app=await one(store,'SELECT country FROM applications WHERE id=$1',[key]);
     if(!app) throw new NotFoundException();
     requireRole(user,['ops'],app.country);
-    return (await store.query('SELECT id,filename,content_type FROM attachments WHERE application_id=$1 ORDER BY filename',[key])).rows;
+    return (await store.query('SELECT id,filename,content_type,document_label FROM attachments WHERE application_id=$1 ORDER BY filename',[key])).rows;
   }
+  if(area==='applications' && key && action==='delivery' && method==='GET') return intakeDelivery(store,user,key);
+  if(area==='applications' && key && action==='resend' && method==='POST') return resendIntakeAsOperator(store,user,key,z.object({kind:z.enum(['verification','status','invitation'])}).parse(req.body).kind);
   if(area==='applications' && key && action==='review' && method==='POST') return reviewApplication(store,user,key,reviewSchema.parse(req.body));
   if(area==='tickets' && !key && method==='POST') return submitTicket(store,user,ticketSchema.parse(req.body));
   if(area==='controls' && method==='POST') {
@@ -378,7 +405,16 @@ async function bootstrap() {
   app.useBodyParser('json',{limit:'3mb'});
   app.useBodyParser('urlencoded',{extended:false,limit:'16kb'});
   await app.listen(Number(process.env.API_PORT||4000),process.env.API_HOST||'127.0.0.1');
-  if(demo || process.env.RUN_INLINE_WORKER==='true') startWorker(store);
+  const stopWorker=(demo || process.env.RUN_INLINE_WORKER==='true')?startWorker(store):undefined;
+  let shuttingDown=false;
+  const shutdown=async()=>{
+    if(shuttingDown)return;
+    shuttingDown=true;
+    try{await Promise.all([app.close(),stopWorker?.()]);}
+    finally{await store.close();}
+  };
+  process.once('SIGTERM',()=>void shutdown());
+  process.once('SIGINT',()=>void shutdown());
 }
 
 void bootstrap();

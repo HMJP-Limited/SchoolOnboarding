@@ -51,7 +51,9 @@ const scopeSnapshot=(operator:Actor,data:Awaited<ReturnType<typeof reports>>)=>{
 function reportSections(data:Awaited<ReturnType<typeof reports>>,report:string):Section[] {
   const all:Record<string,Section[]>={
     operations:[{title:'Operations',headers:['Country','Schools','Active','Applications','Awaiting review','Open tickets','Overdue tickets','Modules ready'],
-      rows:data.operations.map(r=>[r.country,r.schools,r.active,r.applications,r.review,r.tickets,r.overdue,r.ready])}],
+      rows:data.operations.map(r=>[r.country,r.schools,r.active,r.applications,r.review,r.tickets,r.overdue,r.ready])},
+      {title:'School onboarding funnel',headers:['Country','Received','Verified','Approved','Invited','First sign-in','Activated'],
+        rows:data.funnel.map(r=>[r.country,r.submitted,r.verified,r.approved,r.invited,r.first_login,r.activated])}],
     finance:[
       {title:'Invoices and balances',headers:['Country','Currency','Gross billed','Tax','Withholding','Applied','Receivables','Overdue invoices'],
         rows:data.finance.map(r=>[r.country,r.currency,r.gross,r.tax,r.withheld,r.applied,r.receivables,r.overdue])},

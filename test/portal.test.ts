@@ -60,7 +60,7 @@ test('verify email before approval, then retries keep the same tenant and deploy
   const app=await one(store,'SELECT * FROM applications WHERE id=$1',[result.id]);
   assert.equal(app?.status,'unverified');
   const message=await one(store,'SELECT payload FROM jobs WHERE key=$1',['verify:'+result.id]);
-  const token=new URL(/https?:\/\/\S+/.exec(message!.payload.body)![0]).searchParams.get('token')!;
+  const token=new URL(/https?:\/\/\S+\/verify\?token=\S+/.exec(message!.payload.body)![0]).searchParams.get('token')!;
   await verifyApplication(store,token);
   assert.equal((await readApplicationUpdate(store,token)).name,'Pilot Test School');
   await saveApplicationUpdate(store,{token,contactName:'Verified School Lead',phone:'',address:'1 School Lane',detail:'Updated onboarding information.'});

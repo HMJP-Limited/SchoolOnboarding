@@ -266,3 +266,42 @@ UPDATE deployments d SET hosting_region_id=r.id FROM hosting_regions r
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS revoked_at timestamptz;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 CREATE INDEX IF NOT EXISTS memberships_active_actor ON memberships(subject) WHERE revoked_at IS NULL;
+
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS status_hash text;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS status_expires timestamptz;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS document_label text;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS first_seen_at timestamptz;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS activated_at timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS applications_status_link ON applications(status_hash) WHERE status_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS applications_recipient ON applications(country,lower(email),created_at DESC);
+CREATE TABLE IF NOT EXISTS application_drafts (
+  id text PRIMARY KEY, country text NOT NULL REFERENCES countries(code), email text NOT NULL,
+  secret_hash text NOT NULL UNIQUE, fields jsonb NOT NULL, expires_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS intake_limits (
+  key text PRIMARY KEY, window_ends timestamptz NOT NULL, uses integer NOT NULL
+);
+CREATE TABLE IF NOT EXISTS onboarding_messages (
+  job_key text PRIMARY KEY REFERENCES jobs(key), application_id text NOT NULL REFERENCES applications(id),
+  kind text NOT NULL CHECK (kind IN ('verification','invitation','status'))
+);
+CREATE INDEX IF NOT EXISTS onboarding_messages_application ON onboarding_messages(application_id,kind);
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS response_alert_at timestamptz;
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS resolution_alert_at timestamptz;
+CREATE TABLE IF NOT EXISTS worker_heartbeat (
+  component text PRIMARY KEY, checked_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settlement_rows (
+  id text PRIMARY KEY, country text NOT NULL REFERENCES countries(code), source text NOT NULL,
+  payout_reference text NOT NULL, transaction_reference text NOT NULL, settled_on date NOT NULL,
+  currency text NOT NULL, gross bigint NOT NULL CHECK (gross>0),
+  fees bigint NOT NULL CHECK (fees>=0 AND fees<=gross), reviewed_by text, review_note text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (country,source,transaction_reference)
+);
+CREATE INDEX IF NOT EXISTS settlement_date ON settlement_rows(country,settled_on DESC);
+CREATE TABLE IF NOT EXISTS support_routing_rules (
+  country text NOT NULL REFERENCES countries(code), team text NOT NULL,
+  owner text, warn_minutes integer NOT NULL DEFAULT 60 CHECK(warn_minutes BETWEEN 0 AND 1440),
+  PRIMARY KEY(country,team)
+);

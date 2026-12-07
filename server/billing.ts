@@ -96,6 +96,7 @@ export async function issueInvoice(db: Database, agreement: Row, tenant: Row, pe
 async function grantCoverage(db: Database, tenant: Row, period: string, end: string, graceDays: number, credit: boolean) {
   if (period>today() || end<=today()) return;
   await db.query(`UPDATE tenants SET status=CASE WHEN status IN ('archived','suspended') THEN status ELSE 'active' END,
+    activated_at=CASE WHEN status IN ('archived','suspended') THEN activated_at ELSE COALESCE(activated_at,now()) END,
     grace_until=CASE WHEN access_until IS NULL OR access_until <= $2::date THEN $3::date ELSE grace_until END,
     access_until=GREATEST(COALESCE(access_until,$2::date),$2::date) WHERE id=$1`,
     [tenant.id,end,credit?addDays(end,graceDays??7):null]);

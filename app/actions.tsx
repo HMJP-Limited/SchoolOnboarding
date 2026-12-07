@@ -1,5 +1,5 @@
 'use client';
-import { api, currency, moduleOptions, title, toMinor, today, type Field, type Item, type ModalData } from './components';
+import { api, Badge, currency, date, moduleOptions, title, toMinor, today, type Field, type Item, type ModalData } from './components';
 
 type Run=(path:string,body:unknown,message?:string)=>Promise<Item>;
 const field=(name:string,label:string,value?:string|number,required=true):Field=>({name,label,value,required});
@@ -11,8 +11,15 @@ const moduleFields=(selected:string[])=>moduleOptions.map((name,i)=>yes('module'
 export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
   const tenantSelect:Field={name:'tenantId',label:'School',required:true,options:data.tenants.map((t:Item)=>({value:t.id,label:t.name+' ('+t.country+')'}))};
   const getMarket=(country:string)=>data.countries.find((item:Item)=>item.code===country);
-  async function application(item:Item) {
-    const files=await api<Item[]>('/v1/applications/'+item.id+'/files').catch(()=>[]);
+  async function application(item:Item,inviteUrl?:string,deliveryError?:string) {
+    const path='/v1/applications/'+item.id;
+    const [files,delivery]=await Promise.all([
+      api<Item[]>(path+'/files').catch(()=>[]),api<Item[]>(path+'/delivery').catch(()=>[])
+    ]);
+    async function resend(kind:string) {
+      const result=await run(path+'/resend',{kind},'Email queued.');
+      await application(item,result.invitationUrl);
+    }
     const editable=['submitted','needs_info'].includes(item.status);
     show({
       title:item.name,description:item.country+' · '+item.profile.type,
@@ -23,7 +30,16 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
         {item.duplicate&&editable&&<p className="notice full">A school with this name already exists. Add a verification reason before approving.</p>}
         {item.note&&<p className="notice full">{item.note}</p>}
         {item.profile.additionalInformation&&<p className="preserve full">{item.profile.additionalInformation}</p>}
-        {files.map(file=><a className="subtle" href={'/api/v1/attachments/'+file.id} key={file.id}>{file.filename} ↓</a>)}
+        {files.map(file=><a className="subtle" href={'/api/v1/attachments/'+file.id} key={file.id}>{file.document_label?file.document_label+' · ':''}{file.filename} ↓</a>)}
+        <div className="full"><small>Onboarding email activity</small>{deliveryError&&<p className="error" role="alert">{deliveryError}</p>}
+          {delivery.length?delivery.map((message,i)=><div className="inline-tools" key={i}>{title(message.kind)} <Badge value={message.state}/> {date(message.available_at)}</div>):<span>No recorded email deliveries.</span>}
+          <div className="inline-tools">
+            {item.status==='unverified'&&<button type="button" className="button secondary small" onClick={()=>void resend('verification').catch(error=>application(item,undefined,error.message))}>Resend verification</button>}
+            {item.status==='approved'&&!item.owner_joined&&<button type="button" className="button secondary small" onClick={()=>void resend('invitation').catch(error=>application(item,undefined,error.message))}>Resend owner invitation</button>}
+            <button type="button" className="button secondary small" onClick={()=>void resend('status').catch(error=>application(item,undefined,error.message))}>Email status link</button>
+            {inviteUrl&&<a href={inviteUrl}>Open demo invitation</a>}
+          </div>
+        </div>
       </div>,
       ...(editable?{fields:[choose('action','Review decision',['approve','needs_info','reject','assign','withdraw']),field('owner','Assigned operator',item.owner||data.actor.email,false),note('note','Review note')],
         submit:'Save review',onSubmit:async (values:Item)=>{await run('/v1/applications/'+item.id+'/review',values,'Application review saved.');}}:{cancel:'Close'}),
@@ -89,7 +105,7 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
       onSubmit:async values=>{await run('/v1/approvals/'+item.id,{...values,overrideReason:values.overrideReason||undefined},'Approval decision saved.');}});
   }
   function createTicket() {
-    show({title:'New support ticket',fields:[{...tenantSelect,full:true}, {...field('title','Subject'),full:true},choose('priority','Priority',['normal','high','urgent']),note('body','How can we help?',undefined,true)],
+    show({title:'New support ticket',fields:[{...tenantSelect,full:true}, {...field('title','Subject'),full:true},choose('priority','Priority',['normal','high','urgent']),choose('team','Support team',['General','Billing','Onboarding','Technical']),note('body','How can we help?',undefined,true)],
       submit:'Create ticket',onSubmit:async values=>{await run('/v1/tickets',values,'Support ticket created.');}});
   }
   function transfer(invoice:Item) {

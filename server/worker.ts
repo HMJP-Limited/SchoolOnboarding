@@ -6,18 +6,23 @@ import { audit, changed, job, notify } from './events';
 import { sendCommunication } from './communications';
 import { escalateTickets } from './support';
 import { settings } from './settings';
+import { warnSupportDeadlines } from './support-routing';
 import { deleteObject } from './files';
 import { addDays, schoolStatus, today } from './policy';
 
 export function startWorker(store:Store) {
-  let running=false, lastSchedule=0;
+  let lastSchedule=0, lastHeartbeat=0;
+  let flight:Promise<void>|undefined;
   const tick=async()=>{
-    if(running) return;
-    running=true;
     try {
+      if(Date.now()-lastHeartbeat>15_000) {
+        await store.query("INSERT INTO worker_heartbeat VALUES('worker',now()) ON CONFLICT(component) DO UPDATE SET checked_at=EXCLUDED.checked_at");
+        lastHeartbeat=Date.now();
+      }
       if(Date.now()-lastSchedule>25_000) {
         try {
           await schedule(store);
+          await store.query("INSERT INTO worker_heartbeat VALUES('scheduler',now()) ON CONFLICT(component) DO UPDATE SET checked_at=EXCLUDED.checked_at");
           lastSchedule=Date.now();
         } catch(e) { console.error('Schedule failed:',e instanceof Error?e.message:'unknown error'); }
       }
@@ -44,15 +49,24 @@ export function startWorker(store:Store) {
       }
     } catch(e) {
       console.error('Worker failed:',e instanceof Error?e.message:'unknown error');
-    } finally { running=false; }
+    }
   };
-  const interval=setInterval(()=>void tick(),2000);
-  void tick();
-  return ()=>clearInterval(interval);
+  const run=()=>{
+    if(!flight)flight=tick().finally(()=>{flight=undefined;});
+  };
+  const interval=setInterval(run,2000);
+  run();
+  return async ()=>{
+    clearInterval(interval);
+    await flight;
+  };
 }
 
 export async function schedule(store: Store) {
+  await warnSupportDeadlines(store);
   await escalateTickets(store);
+  await store.query("DELETE FROM application_drafts WHERE expires_at<=now()");
+  await store.query("DELETE FROM intake_limits WHERE window_ends<=now()");
   const expired=await store.query('SELECT id,object_key FROM report_exports WHERE expires_at<=now() ORDER BY expires_at LIMIT 30');
   for(const file of expired.rows) {
     try {
@@ -100,5 +114,11 @@ export async function schedule(store: Store) {
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const store=await DatabaseStore.open();
-  startWorker(store);
+  const stop=startWorker(store);
+  const shutdown=async()=>{
+    await stop();
+    await store.close();
+  };
+  process.once('SIGTERM',()=>void shutdown());
+  process.once('SIGINT',()=>void shutdown());
 }

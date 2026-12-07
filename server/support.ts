@@ -7,9 +7,10 @@ import { can, anyOperator, requireRole, same, type Actor } from './policy';
 import { settings } from './settings';
 import { requireMailWebhook } from './communications';
 import type { Request } from './auth';
+import { supportTeams } from './support-routing';
 
 export const supportRoles=['ops','support','school_owner','school_admin','school_support'];
-export const teams=['General','Billing','Onboarding','Technical'] as const;
+export const teams=supportTeams;
 export const replySchema=z.object({body:z.string().trim().min(1).max(6500),internal:z.boolean().default(false),draftId:z.string().uuid().optional()});
 export const supportUpdate=z.object({state:z.enum(['open','in_progress','waiting_school','resolved']),owner:z.string().trim().max(180),
   priority:z.enum(['normal','high','urgent']),team:z.enum(teams).default('General')});

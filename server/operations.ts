@@ -8,6 +8,9 @@ import { applyPayment } from './billing';
 import { calculateCredit,nextDocumentNumber } from './tax';
 import { supportDeadline } from './support-time';
 import { settings } from './settings';
+import { documentLabels, intakeAllowance, intakeDocuments, openForApplication, sendApplicationLink } from './intake';
+import { deleteObject, writeAttachment } from './files';
+import { assignSupport,supportTeams } from './support-routing';
 
 const text=(max=150)=>z.string().trim().min(1).max(max);
 const optionalText=(max=150)=>z.string().trim().max(max).default('');
@@ -21,7 +24,7 @@ export const marketSchema=z.object({
   currencies:z.array(isoCurrency).min(1).max(20), defaultCurrency:isoCurrency,
   locale:text(35), timezone:text(50).refine(value=>{try{new Intl.DateTimeFormat('en',{timeZone:value});return true;}catch{return false;}}),
   issuer:optionalText(), taxNumber:optionalText(), taxBps:z.number().int().min(0).max(10_000).default(0),
-  termsVersion:text(40), termsText:optionalText(8000), verificationRequirements:optionalText(3000),
+  termsVersion:text(40), termsText:optionalText(8000), verificationRequirements:optionalText(3000), requiredDocuments:documentLabels.optional(),
   graceDays:z.number().int().min(0).max(90).default(7), retentionDays:z.number().int().min(1).max(3650).default(365), pilotEmails:z.array(email).max(500).default([]),
   deployment:z.object({label:text(),region:text(),portalUrl:optionalUrl,webhookUrl:optionalUrl,
     credentialRef:z.string().regex(secretRef), signingRef:z.string().regex(secretRef)}).optional(),
@@ -30,10 +33,10 @@ export const applicationSchema=z.object({
   country:countrySchema,name:text(),legalName:text(),type:text(),address:text(500),city:text(),contactName:text(),email,
   phone:optionalText(40),website:optionalUrl, enrolment:z.number().int().min(0).max(1_000_000),
   modules:z.array(z.enum(modules)).min(1).max(modules.length),campuses:z.array(campusSchema).min(1).max(30),
-  termsVersion:text(40),accepted:z.literal(true),
+  termsVersion:text(40),accepted:z.literal(true),documents:intakeDocuments.optional(),draftToken:z.string().max(180).optional(),
 });
 export const reviewSchema=z.object({action:z.enum(['approve','reject','needs_info','assign','withdraw']),note:optionalText(2000),owner:optionalText()});
-export const ticketSchema=z.object({tenantId:text(),title:text(180),body:text(6500),priority:z.enum(['normal','high','urgent']).default('normal')});
+export const ticketSchema=z.object({tenantId:text(),title:text(180),body:text(6500),priority:z.enum(['normal','high','urgent']).default('normal'),team:z.enum(supportTeams).optional()});
 export const inviteSchema=z.object({email,role:z.enum(['school_admin','school_billing','school_support'])});
 export const tenantEditSchema=z.object({name:text(),city:text(),address:text(500),contactName:text(),billingAddress:optionalText(500),billingEmail:z.union([email,z.literal('')]).default(''),buyerTaxNumber:optionalText(90),phone:optionalText(40),textOptIn:z.boolean().optional()});
 export const approvalSchema=z.object({kind:z.enum(['suspend','restore','trial','archive','non_renew','confirm_transfer','refund','credit','reversal']),
@@ -44,7 +47,7 @@ export const approvalSchema=z.object({kind:z.enum(['suspend','restore','trial','
 export async function publicMarkets(store: Store) {
   const result=await store.query(`SELECT code,name,state,config FROM countries WHERE state IN ('open','pilot') ORDER BY name`);
   return result.rows.map(row=>({code:row.code,name:row.name,state:row.state,termsVersion:row.config.termsVersion,termsText:row.config.termsText,
-    verificationRequirements:row.config.verificationRequirements,locale:row.config.locale}));
+    verificationRequirements:row.config.verificationRequirements,requiredDocuments:row.config.requiredDocuments||[],locale:row.config.locale}));
 }
 
 export async function saveMarket(store: Store, actor: Actor, market: z.infer<typeof marketSchema>, intent?:'create'|'update') {
@@ -79,21 +82,40 @@ export function allowedHost(url: string) {
 }
 
 export async function submitApplication(store: Store, input: z.infer<typeof applicationSchema>) {
-  return store.transaction(async db=>{
+  const objects:string[]=[];
+  try {return await store.transaction(async db=>{
     const market=await one(db,'SELECT * FROM countries WHERE code=$1 FOR SHARE',[input.country]);
-    if (!market || market.state==='paused' || market.state==='draft' ||
-      (market.state==='pilot' && !market.config.pilotEmails.includes(input.email))) throw new ForbiddenException('Applications are not open for this address and country.');
+    if (!market || !openForApplication(market,input.email)) throw new ForbiddenException('Applications are not open for this address and country.');
     if (market.config.termsVersion!==input.termsVersion) throw new ConflictException('Country terms changed. Reload and review the latest version.');
     const key=id(), verification=token();
-    const {name,email,country,termsVersion,...profile}=input;
+    const {name,email,country,termsVersion,documents=[],draftToken,...profile}=input;
+    if(!await intakeAllowance(db,'application',country+':'+email,3,3600))throw new BadRequestException('Too many applications were submitted. Try again later.');
+    const required:string[]=market.config.requiredDocuments||[];
+    if(documents.length!==required.length || required.some(label=>!documents.some(file=>file.label===label)))
+      throw new BadRequestException('Attach each document required for this country.');
+    if(draftToken){
+      const draft=await db.query('DELETE FROM application_drafts WHERE secret_hash=$1 AND country=$2 AND email=$3 AND expires_at>now() RETURNING id',[digest(draftToken),country,email]);
+      if(!draft.rows.length)throw new ConflictException('The draft link is expired or the country or email has changed.');
+    }
     await db.query(`INSERT INTO applications(id,country,name,email,status,profile,verification_hash,verification_expires,terms_version)
       VALUES($1,$2,$3,$4,'unverified',$5,$6,now()+interval '2 days',$7)`,
       [key,country,name,email,json({...profile,termsText:market.config.termsText}),digest(verification),termsVersion]);
-    await notify(db,'verify:'+key,email,'Verify your school application',
-      'Verify your email to send the application for review. '+(process.env.PUBLIC_URL||'http://localhost:3000')+'/verify?token='+encodeURIComponent(verification),country);
+    for(const file of documents){
+      const object=await writeAttachment(country,file.type,file.data);
+      objects.push(object);
+      await db.query('INSERT INTO attachments(id,application_id,country,object_key,filename,content_type,document_label) VALUES($1,$2,$3,$4,$5,$6,$7)',
+        [id(),key,country,object,file.filename,file.type,file.label]);
+    }
+    const links=await sendApplicationLink(db,{id:key,email,country},verification,true);
     await audit(db,email,'application.received',name+' started an application',country);
-    return {id:key, ...(demo?{verificationUrl:'/verify?token='+verification}:{})};
-  });
+    return {id:key, ...(demo?links:{})};
+  });}catch(error){
+    await Promise.allSettled(objects.map(async key=>{
+      const linked=await one(store,'SELECT id FROM attachments WHERE object_key=$1',[key]);
+      if(!linked)await deleteObject(key);
+    }));
+    throw error;
+  }
 }
 
 export async function verifyApplication(store: Store, value: string) {
@@ -116,6 +138,7 @@ export async function schoolInvite(db: Database, tenant: Row, address: string, r
   if (!result.rows.length) throw new ConflictException('This account already has that role.');
   await notify(db,'invite:'+key,address,'Your school portal invitation',
     'Sign in with this email to accept. '+(process.env.PUBLIC_URL||'http://localhost:3000')+'/invite?token='+encodeURIComponent(invite),tenant.country);
+  if(tenant.application_id && role==='school_owner')await db.query("INSERT INTO onboarding_messages VALUES($1,$2,'invitation')",['invite:'+key,tenant.application_id]);
   return {ok:true,...(demo?{invitationUrl:'/invite?token='+invite}:{})};
 }
 
@@ -178,8 +201,18 @@ export async function snapshot(store: Store, actor: Actor, country?: string) {
     store.query('SELECT * FROM countries WHERE '+marketVisible+' ORDER BY name',values),
     store.query('SELECT * FROM deployments WHERE country IN (SELECT code FROM countries WHERE '+marketVisible+') ORDER BY country',values),
     operator?store.query(`SELECT ap.*, EXISTS (SELECT 1 FROM tenants t WHERE t.country=ap.country AND lower(t.name)=lower(ap.name)) AS duplicate
+       , EXISTS (SELECT 1 FROM tenants st JOIN memberships m ON m.tenant_id=st.id
+        WHERE st.application_id=ap.id AND m.role='school_owner' AND lower(m.email)=lower(ap.email) AND m.subject IS NOT NULL AND m.revoked_at IS NULL) AS owner_joined
       FROM applications ap WHERE ($1::boolean OR ap.country=ANY($2::text[])) AND ($4::text IS NULL OR ap.country=$4) AND $3::text[] IS NOT NULL ORDER BY created_at DESC LIMIT 300`,values):{rows:[]},
-    store.query('SELECT * FROM tenants WHERE '+tenantVisible+' ORDER BY created_at DESC,id LIMIT 500',values),
+    store.query(`SELECT t.*,jsonb_build_object(
+      'ownerJoined',EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND m.role='school_owner' AND m.subject IS NOT NULL AND m.revoked_at IS NULL),
+      'invitationPending',EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND m.role='school_owner' AND m.invite_expires>now() AND m.revoked_at IS NULL),
+      'agreementAccepted',ag.agreement_id IS NOT NULL,'paymentRequired',COALESCE(ag.payment_required,false),
+      'firstPaymentCleared',EXISTS(SELECT 1 FROM invoices i WHERE i.id=(SELECT fi.id FROM invoices fi WHERE fi.agreement_id=ag.agreement_id ORDER BY fi.period LIMIT 1) AND i.state='paid')
+      ) AS onboarding FROM tenants t LEFT JOIN LATERAL (
+        SELECT a.id AS agreement_id,COALESCE(a.terms->>'paymentTerms','prepaid')='prepaid' AS payment_required
+        FROM agreements a WHERE a.tenant_id=t.id AND a.state='accepted' ORDER BY a.version DESC LIMIT 1
+      ) ag ON true WHERE `+tenantVisible+' ORDER BY t.created_at DESC,t.id LIMIT 500',values),
     store.query('SELECT * FROM invoices WHERE '+visible+' ORDER BY created_at DESC,id LIMIT 500',values),
     store.query('SELECT * FROM tickets WHERE '+visible+' ORDER BY created_at DESC LIMIT 400',values),
     operator?store.query('SELECT * FROM audit WHERE '+visible+' ORDER BY created_at DESC LIMIT 50',values):{rows:[]},
@@ -200,8 +233,9 @@ export async function snapshot(store: Store, actor: Actor, country?: string) {
   return {
     actor:{ email:actor.email,owner:globalOwner(actor),operator,memberships:actor.memberships,demo },
     countries:markets.rows.map(m=>globalOwner(actor)?m:{...m,config:{...m.config,pilotEmails:undefined}}),
-    deployments:deployments.rows.map(d=>globalOwner(actor)?d:{id:d.id,country:d.country,label:d.label,region:d.region}),
-    applications:applications.rows.filter(app=>can(actor,['ops'],app.country)).map(({verification_hash,verification_expires,edit_hash,edit_expires,...app})=>app),
+    deployments:deployments.rows.map(d=>globalOwner(actor)?d:{id:d.id,country:d.country,label:d.label,region:d.region,
+      portal_url:tenants.rows.some(t=>t.deployment_id===d.id && actor.memberships.some(m=>m.tenant_id===t.id) && ['active','trialing','grace'].includes(schoolStatus(t)) && grants.rows.some(g=>g.tenant_id===t.id&&g.enabled&&g.readiness==='ready'))?d.portal_url:undefined}),
+    applications:applications.rows.filter(app=>can(actor,['ops'],app.country)).map(({verification_hash,verification_expires,edit_hash,edit_expires,status_hash,status_expires,...app})=>app),
     tenants:tenants.rows.map((t):Row=>({...t,effectiveStatus:schoolStatus(t),...(operator||can(actor,['school_owner','school_admin'],t.country,t.id)?{}:{email:undefined,profile:undefined})})),
     invoices:visibleInvoices, tickets:visibleTickets, activity:activity.rows, agreements:agreements.rows.filter(canSeeFinance),
     campuses:campuses.rows, grants:grants.rows, controls:Object.fromEntries(controls.rows.map(r=>[r.key,r.value])),
@@ -221,7 +255,12 @@ export async function submitTicket(store: Store, actor:Actor, input:z.infer<type
     const factor=input.priority==='urgent'?.25:input.priority==='high'?.5:1;
     const response=supportDeadline(now,general.supportReplyHours*factor,general);
     const resolution=supportDeadline(now,general.supportResolutionHours*factor,general);
-    await db.query(`INSERT INTO tickets(id,tenant_id,country,title,priority,state,due_at,resolution_due_at,last_activity_at) VALUES($1,$2,$3,$4,$5,'open',$6,$7,now())`,[key,tenant.id,tenant.country,input.title,input.priority,response,resolution]);
+    const team=input.team||'General';
+    const owner=await assignSupport(db,tenant.country,team);
+    await db.query(`INSERT INTO tickets(id,tenant_id,country,title,priority,state,due_at,resolution_due_at,last_activity_at,team,owner)
+      VALUES($1,$2,$3,$4,$5,'open',$6,$7,now(),$8,$9)`,[key,tenant.id,tenant.country,input.title,input.priority,response,resolution,team,owner||null]);
+    if(owner)await notify(db,'support-assigned:'+key,owner,'New '+team.toLowerCase()+' support request',
+      'Open the support ticket: '+(process.env.PUBLIC_URL||'http://localhost:3000').replace(/\/$/,'')+'/support/'+key,tenant.country);
     await db.query('INSERT INTO messages(id,ticket_id,tenant_id,country,author,body,internal) VALUES($1,$2,$3,$4,$5,$6,false)',[id(),key,tenant.id,tenant.country,actor.email,input.body]);
     await audit(db,actor.email,'support.opened',tenant.name+' · '+input.title,tenant.country,tenant.id);
     return {id:key};
@@ -271,7 +310,7 @@ async function applyApproval(db: Database, row: Row, actor: Actor) {
   } else {
     if (row.kind==='suspend') await db.query('UPDATE tenants SET hold=$2 WHERE id=$1',[tenant.id,row.reason]);
     if (row.kind==='restore') {
-      await db.query(`UPDATE tenants SET hold=NULL,status=CASE WHEN status='suspended' THEN CASE WHEN access_until IS NULL THEN 'pending' ELSE 'active' END ELSE status END WHERE id=$1`,[tenant.id]);
+      await db.query(`UPDATE tenants SET hold=NULL,activated_at=CASE WHEN status='suspended' AND access_until IS NOT NULL THEN COALESCE(activated_at,now()) ELSE activated_at END,status=CASE WHEN status='suspended' THEN CASE WHEN access_until IS NULL THEN 'pending' ELSE 'active' END ELSE status END WHERE id=$1`,[tenant.id]);
     }
     if (row.kind==='archive') {
       if(!tenant.exported_at) throw new ConflictException('Export the school account before approving closure.');
@@ -284,7 +323,7 @@ async function applyApproval(db: Database, row: Row, actor: Actor) {
     }
     if (row.kind==='trial') {
       if (!['pending','trialing'].includes(tenant.status) || !data.days) throw new ConflictException('A trial requires a pending or trial school and a duration.');
-      await db.query(`UPDATE tenants SET status='trialing',access_until=$2::date,grace_until=NULL WHERE id=$1`,[tenant.id,addDays(today(),data.days)]);
+      await db.query(`UPDATE tenants SET status='trialing',activated_at=COALESCE(activated_at,now()),access_until=$2::date,grace_until=NULL WHERE id=$1`,[tenant.id,addDays(today(),data.days)]);
       for(const module of tenant.profile?.modules || []) await db.query('INSERT INTO grants(tenant_id,country,module) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[tenant.id,tenant.country,module]);
     }
     await changed(db,tenant.id,'tenant.access.changed');

@@ -55,13 +55,15 @@ export async function teamMembers(store:Store,actor:Actor,tenantId?:string) {
   return {members:rows.rows.map(r=>({...member(r),me:r.subject===actor.subject||r.email===actor.email})),
     team:tenant?{id:tenant.id,name:tenant.name,country:tenant.country}:null};
 }
-async function invitation(db:Database,row:Row,tenant?:Row) {
+export async function invitation(db:Database,row:Row,tenant?:Row) {
   const value=token();
   await db.query('UPDATE memberships SET subject=NULL,revoked_at=NULL,invite_hash=$2,invite_expires=now()+interval \'7 days\' WHERE id=$1',[row.id,digest(value)]);
   const path='/invite?token='+encodeURIComponent(value);
   const link=(process.env.PUBLIC_URL||'http://localhost:3000').replace(/\/$/,'')+path;
-  await job(db,'email','team-invite:'+id(),{to:row.email,subject:tenant?'Your invitation to '+tenant.name:'Your SchoolOps staff invitation',
+  const key='team-invite:'+id();
+  await job(db,'email',key,{to:row.email,subject:tenant?'Your invitation to '+tenant.name:'Your SchoolOps staff invitation',
     body:'An administrator invited you to SchoolOps. Sign in with '+row.email+' to accept: '+link},row.country||null);
+  if(tenant?.application_id&&row.role==='school_owner')await db.query("INSERT INTO onboarding_messages VALUES($1,$2,'invitation')",[key,tenant.application_id]);
   return demo?path:undefined;
 }
 export async function inviteTeam(store:Store,actor:Actor,input:z.infer<typeof teamInviteSchema>,tenantId?:string) {

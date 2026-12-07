@@ -1,0 +1,145 @@
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
+import { demo, id, json, one, type Database, type Row, type Store } from './db';
+import { audit, notify } from './events';
+import { token } from './auth';
+import { can, digest, requireRole, type Actor } from './policy';
+import { media } from './files';
+import { invitation } from './team';
+
+const country = z.string().regex(/^[A-Z]{2}$/);
+const email = z.email().max(254).transform(value=>value.toLowerCase());
+export const linkSchema = z.object({token:z.string().min(1).max(180)});
+export const documentLabels = z.array(z.string().trim().min(1).max(100)).max(5)
+  .refine(values=>new Set(values.map(value=>value.toLowerCase())).size===values.length,'Document names must be unique.');
+export const intakeDocuments = z.array(z.object({
+  label:z.string().trim().min(1).max(100), filename:z.string().trim().min(1).max(180),
+  type:z.enum(media), data:z.string().min(1).max(2_800_000),
+})).max(5).refine(files=>files.reduce((sum,file)=>sum+Buffer.byteLength(file.data,'base64'),0)<=2*1024*1024,'Application documents must total 2 MB or less.');
+export const intakeRecoverySchema = z.object({country,email});
+const name = /^(name|legalName|type|city|address|contactName|phone|website|enrolment|modules|campusCount|campus(?:Name|Address)(?:[0-9]|[12][0-9]))$/;
+export const draftSchema = intakeRecoverySchema.extend({
+  token:linkSchema.shape.token.optional(),
+  fields:z.record(z.string().regex(name),z.union([z.string().max(500),z.array(z.string().max(60)).max(4)])).refine(fields=>Object.keys(fields).length<=72),
+});
+
+export function publicLink(path:string) {
+  return (process.env.PUBLIC_URL||'http://localhost:3000').replace(/\/$/,'')+path;
+}
+
+export async function intakeAllowance(db:Database, group:string, identity:string, max:number, seconds:number) {
+  const key=group+':'+digest(identity);
+  const result=await db.query(`INSERT INTO intake_limits(key,window_ends,uses) VALUES($1,now()+$2*interval '1 second',1)
+    ON CONFLICT(key) DO UPDATE SET uses=CASE WHEN intake_limits.window_ends<=now() THEN 1 ELSE intake_limits.uses+1 END,
+    window_ends=CASE WHEN intake_limits.window_ends<=now() THEN EXCLUDED.window_ends ELSE intake_limits.window_ends END
+    WHERE intake_limits.window_ends<=now() OR intake_limits.uses<$3 RETURNING key`,[key,seconds,max]);
+  return result.rows.length>0;
+}
+
+export function openForApplication(market:Row|undefined, address:string) {
+  return !!market && (market.state==='open' || market.state==='pilot' && (market.config.pilotEmails||[]).includes(address));
+}
+
+export async function saveIntakeDraft(store:Store,input:z.infer<typeof draftSchema>) {
+  return store.transaction(async db=>{
+    const market=await one(db,'SELECT * FROM countries WHERE code=$1',[input.country]);
+    if(input.token){
+      const result=await db.query(`UPDATE application_drafts SET fields=$4,expires_at=now()+interval '14 days'
+        WHERE secret_hash=$1 AND country=$2 AND email=$3 AND expires_at>now() RETURNING id`,
+        [digest(input.token),input.country,input.email,json(input.fields)]);
+      if(!result.rows.length)throw new NotFoundException('The draft link is expired or the country or email has changed.');
+      return {saved:true};
+    }
+    if(!openForApplication(market,input.email)||!await intakeAllowance(db,'draft',input.country+':'+input.email,3,3600))return {queued:true};
+    const secret=token(),key=id(),path='/apply?draft='+encodeURIComponent(secret);
+    await db.query("INSERT INTO application_drafts VALUES($1,$2,$3,$4,$5,now()+interval '14 days')",
+      [key,input.country,input.email,digest(secret),json(input.fields)]);
+    await notify(db,'application-draft:'+key,input.email,'Continue your school application',
+      'Use this link to resume your draft on any device. It expires after 14 days.\n\n'+publicLink(path),input.country);
+    return {queued:true,...(demo?{draftUrl:path}:{})};
+  });
+}
+
+export async function readIntakeDraft(db:Database,secret:string) {
+  const draft=await one(db,'SELECT country,email,fields FROM application_drafts WHERE secret_hash=$1 AND expires_at>now()',[digest(secret)]);
+  if(!draft)throw new NotFoundException('This draft link has expired.');
+  return draft;
+}
+
+export async function sendApplicationLink(db:Database,application:Row,verification?:string,initial=false) {
+  const status=token(),statusUrl='/application-status?token='+encodeURIComponent(status);
+  await db.query("UPDATE applications SET status_hash=$2,status_expires=now()+interval '90 days' WHERE id=$1",[application.id,digest(status)]);
+  const verificationUrl=verification?'/verify?token='+encodeURIComponent(verification):undefined;
+  const kind=verification?'verification':'status';
+  const key=(verification?'verify:':'application-status:')+application.id+(initial?'':':'+id());
+  let additional='';
+  if(application.status==='needs_info'){
+    const edit=token();
+    await db.query("UPDATE applications SET edit_hash=$2,edit_expires=now()+interval '14 days' WHERE id=$1",[application.id,digest(edit)]);
+    additional='\n\nSend the requested details: '+publicLink('/application-update?token='+encodeURIComponent(edit));
+  }
+  const body=verificationUrl?'\n\nVerify your email to send your school application for review. '+publicLink(verificationUrl):'';
+  await notify(db,key,application.email,verification?'Verify your school application':'Your school application status',
+    'Track your application: '+publicLink(statusUrl)+body+additional,application.country);
+  await db.query('INSERT INTO onboarding_messages VALUES($1,$2,$3)',[key,application.id,kind]);
+  return {verificationUrl,statusUrl};
+}
+
+async function resend(db:Database,app:Row) {
+  if(app.status!=='unverified')return sendApplicationLink(db,app);
+  const verification=token();
+  await db.query("UPDATE applications SET verification_hash=$2,verification_expires=now()+interval '2 days' WHERE id=$1",[app.id,digest(verification)]);
+  return sendApplicationLink(db,app,verification);
+}
+
+export async function recoverIntake(store:Store,input:z.infer<typeof intakeRecoverySchema>) {
+  return store.transaction(async db=>{
+    if(!await intakeAllowance(db,'recover',input.country+':'+input.email,3,3600))return {queued:true};
+    const app=await one(db,'SELECT * FROM applications WHERE country=$1 AND lower(email)=$2 ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE',
+      [input.country,input.email]);
+    if(app)await resend(db,app);
+    return {queued:true};
+  });
+}
+
+export async function intakeStatus(db:Database,secret:string) {
+  const application=await one(db,`SELECT a.id,a.name,a.country,a.status,a.created_at,a.updated_at,t.id AS tenant_id,
+      CASE WHEN a.status='needs_info' AND a.edit_expires>now() THEN true ELSE false END AS can_update,
+      CASE WHEN t.id IS NULL THEN NULL ELSE EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND m.role='school_owner' AND m.subject IS NOT NULL AND m.revoked_at IS NULL) END AS owner_joined
+      FROM applications a LEFT JOIN tenants t ON t.application_id=a.id WHERE a.status_hash=$1 AND a.status_expires>now()`,[digest(secret)]);
+  if(!application)throw new NotFoundException('This status link has expired. Request a fresh link.');
+  const {tenant_id,...result}=application;
+  return result;
+}
+
+export async function intakeDelivery(db:Database,actor:Actor,key:string) {
+  const app=await one(db,'SELECT id,country FROM applications WHERE id=$1',[key]);
+  if(!app)throw new NotFoundException('Application not found.');
+  requireRole(actor,['ops'],app.country);
+  const messages=await db.query(`SELECT k.kind,j.available_at,COALESCE(d.state,CASE WHEN j.state='delivered' THEN 'accepted' ELSE j.state END) AS state
+    FROM onboarding_messages k JOIN jobs j ON j.key=k.job_key LEFT JOIN communication_deliveries d ON d.job_id=j.id
+    WHERE k.application_id=$1 ORDER BY j.available_at DESC LIMIT 20`,[key]);
+  return messages.rows;
+}
+
+export async function resendIntakeAsOperator(store:Store,actor:Actor,key:string,kind:'verification'|'status'|'invitation') {
+  return store.transaction(async db=>{
+    const app=await one(db,'SELECT * FROM applications WHERE id=$1 FOR UPDATE',[key]);
+    if(!app)throw new NotFoundException('Application not found.');
+    if(!can(actor,['ops'],app.country))throw new ForbiddenException();
+    if(kind==='verification' && app.status!=='unverified')throw new BadRequestException('The email for this application has already been verified.');
+    if(!await intakeAllowance(db,'operator-resend',kind+':'+key,3,3600))throw new BadRequestException('Too many messages were requested. Try again later.');
+    if(kind==='verification')await resend(db,app);
+    else if(kind==='status')await sendApplicationLink(db,app);
+    else {
+      const tenant=await one(db,'SELECT * FROM tenants WHERE application_id=$1 FOR UPDATE',[key]);
+      const owner=tenant&&await one(db,"SELECT * FROM memberships WHERE tenant_id=$1 AND email=$2 AND role='school_owner' AND revoked_at IS NULL FOR UPDATE",[tenant.id,app.email]);
+      if(!owner||owner.subject)throw new BadRequestException('There is no outstanding primary-owner invitation.');
+      const invitationUrl=await invitation(db,owner,tenant);
+      await audit(db,actor.email,'application.link_resent',kind,app.country,tenant.id);
+      return {ok:true,invitationUrl};
+    }
+    await audit(db,actor.email,'application.link_resent',kind,app.country);
+    return {ok:true};
+  });
+}

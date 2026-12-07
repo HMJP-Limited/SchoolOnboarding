@@ -15,6 +15,7 @@
     "user": "${KEYCLOAK_SMTP_USER}", "password": "${KEYCLOAK_SMTP_PASSWORD}", "auth": "true", "starttls": "true"
   },
   "requiredActions": [
+    { "alias": "UPDATE_PASSWORD", "name": "Update Password", "providerId": "UPDATE_PASSWORD", "enabled": true, "defaultAction": false, "priority": 5, "config": {} },
     { "alias": "CONFIGURE_TOTP", "name": "Configure OTP", "providerId": "CONFIGURE_TOTP", "enabled": true, "defaultAction": true, "priority": 10, "config": {} },
     { "alias": "VERIFY_EMAIL", "name": "Verify Email", "providerId": "VERIFY_EMAIL", "enabled": true, "defaultAction": true, "priority": 20, "config": {} }
   ],
@@ -22,7 +23,7 @@
     "clientId": "school-portal", "enabled": true, "protocol": "openid-connect", "publicClient": false,
     "secret": "${OIDC_CLIENT_SECRET}", "standardFlowEnabled": true, "directAccessGrantsEnabled": false,
     "redirectUris": ["https://${PORTAL_DOMAIN}/api/auth/callback"], "webOrigins": ["https://${PORTAL_DOMAIN}"],
-    "attributes": {"pkce.code.challenge.method":"S256"},
+    "attributes": {"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"https://${PORTAL_DOMAIN}/"},
     "defaultClientScopes":["profile","email","roles","web-origins"]
   }]
 }

@@ -36,7 +36,15 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
   const canFinance=data.actor.owner||data.actor.memberships.some((m:Item)=>m.role==='finance'&&(!m.country||m.country===tenant.country));
   const schoolOwner=data.actor.memberships.some((m:Item)=>m.role==='school_owner'&&m.tenant_id===tenant.id);
   const placement=data.deployments.find((m:Item)=>m.id===tenant.deployment_id);
-  const checks=[['School application approved',Boolean(tenant.application_id)],['Primary contact invited',Boolean(tenant.email)],['Campus details recorded',campuses.length>0],['Agreement accepted',agreements.some((a:Item)=>a.state==='accepted')],['Module provisioned',grants.some((g:Item)=>g.readiness==='ready')]] as const;
+  const onboarding=tenant.onboarding||{};
+  const checks:[string,boolean][]=[
+    ['School application approved',Boolean(tenant.application_id)],
+    [onboarding.ownerJoined?'School owner joined':onboarding.invitationPending?'Waiting for the school owner to accept':'School owner invitation pending',Boolean(onboarding.ownerJoined)],
+    ['Campus details recorded',campuses.length>0],
+    ['Agreement accepted',Boolean(onboarding.agreementAccepted)],
+    ...(onboarding.paymentRequired?[['First payment cleared',Boolean(onboarding.firstPaymentCleared)] as [string,boolean]]:[]),
+    ['Modules ready',grants.some((g:Item)=>g.enabled)&&grants.filter((g:Item)=>g.enabled).every((g:Item)=>g.readiness==='ready')],
+  ];
   return <><Link className="back" href="/schools"><ArrowLeft size={17}/>Schools</Link>
     <Heading name={tenant.name} sub={countryName(tenant.country)+' · '+(tenant.profile?.type||'School account')}><Badge value={tenant.effectiveStatus}/>
       {canEdit&&data.actor.operator&&<button className="button secondary" onClick={()=>actions.approval(tenant)}><ShieldCheck size={16}/>Access actions</button>}</Heading>
@@ -98,6 +106,7 @@ export function Billing({data,countryName,actions,run,show}:{data:Item;countryNa
       </div>,cancel:'Close'});
   }
   return <><Heading name="Billing" sub="Manage agreements, invoices, and collections in their original currencies.">
+    {operator&&data.actor.memberships.some((m:Item)=>!m.tenant_id&&['owner','finance'].includes(m.role))&&<Link className="button secondary" href="/settlements">Reconcile settlements</Link>}
     <Export onClick={()=>download('school-invoices.csv',[['Invoice','School','Country','Currency','Total minor units','Paid minor units','Status'],...rows.map((row:Item)=>[row.number,school(row.tenant_id)?.name||'',row.country,row.currency,row.amount,row.allocated,row.state])])}/>
   </Heading><div className="currency-grid">{totals.map(([code,amount])=><div key={code} className="card money-card"><span className="metric-icon mint"><ReceiptText size={18}/></span><span><small>{code} receivables</small><strong>{currency(amount,code)}</strong></span></div>)}</div>
     <div className="tabs">{tabs.map(name=><button key={name} className={'tab '+(tab===name?'selected':'')} onClick={()=>setTab(name)}>{name}</button>)}</div>

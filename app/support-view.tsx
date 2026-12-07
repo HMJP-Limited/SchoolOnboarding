@@ -105,7 +105,7 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
         {item.escalated_at&&<p className="notice">Escalated after an SLA deadline.</p>}
       </section></div></>:<Empty text={error?'Ticket could not be loaded.':'Loading ticket…'}/>}</>;
   return <>
-    <div className="page-head"><div><h1>Support</h1><p>Manage school conversations, response targets, and help content.</p></div>
+    <div className="page-head"><div><h1>Support</h1><p>Manage school conversations, response targets, and help content.</p>{staff&&<Link href="/support/routing">Routing and alerts</Link>}</div>
       <div className="page-actions">{mode==='help'&&staff?<button className="button primary" onClick={()=>createContent()}><Plus size={16}/>Create content</button>:
         <button className="button primary" disabled={!data.tenants.length} onClick={actions.createTicket}><Plus size={16}/>New ticket</button>}</div></div>
     <div className="tabs"><button className={'tab '+(mode==='inbox'?'selected':'')} onClick={()=>setMode('inbox')}>Inbox</button><button className={'tab '+(mode==='help'?'selected':'')} onClick={()=>setMode('help')}>Help centre</button></div>

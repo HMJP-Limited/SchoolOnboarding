@@ -62,6 +62,9 @@ export function Reports({country,countryName}:{country:string;countryName:(value
     {see('operations',rows('Operations by country','School counts are current. Applications use the selected period.',
       ['Country','Schools','Active','New applications','Awaiting review','Open tickets','Overdue','Modules ready'],operations,row=><>
         <td>{market(row)}</td><td>{row.schools}</td><td>{row.active}</td><td>{row.applications}</td><td>{row.review}</td><td>{row.tickets}</td><td>{row.overdue}</td><td>{row.ready}</td></>))}
+    {see('operations',rows('School onboarding funnel','Applications received in the selected period, followed through their current onboarding milestones.',
+      ['Country','Received','Verified','Approved','Invited','First sign-in','Activated'],report?.funnel||[],row=><>
+        <td>{market(row)}</td><td>{row.submitted}</td><td>{row.verified}</td><td>{row.approved}</td><td>{row.invited}</td><td>{row.first_login}</td><td>{row.activated}</td></>))}
     {see('finance',rows('Invoices and receivables','Invoices use the selected issue dates. Balances reflect current allocations.',
       ['Country','Currency','Gross billed','Tax','Withheld','Applied','Receivables','Overdue'],finance,row=><>
         <td>{market(row)}</td><td>{row.currency}</td>{['gross','tax','withheld','applied','receivables'].map(key=><td key={key}>{currency(row[key],row.currency)}</td>)}<td>{row.overdue}</td></>))}

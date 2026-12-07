@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { after,before,test } from 'node:test';
+import { one,Store } from '../server/db';
+import { seed } from '../server/seed';
+import { applicationSchema,reviewApplication,snapshot,submitApplication,submitTicket,verifyApplication } from '../server/operations';
+import { draftSchema,intakeDelivery,intakeStatus,readIntakeDraft,recoverIntake,resendIntakeAsOperator,saveIntakeDraft } from '../server/intake';
+import { redeemInvite } from '../server/auth';
+import { reports } from '../server/reports';
+import { importSettlements,reviewSettlement,settlements } from '../server/settlements';
+import { saveSupportRule,warnSupportDeadlines } from '../server/support-routing';
+import { readiness } from '../server/health';
+
+let store:Store;
+const owner={subject:'demo-owner',email:'operator@example.test',memberships:[{role:'owner',country:null,tenant_id:null}]};
+const ngFinance={subject:'ng-finance',email:'finance@example.test',memberships:[{role:'finance',country:'NG',tenant_id:null}]};
+const input=applicationSchema.parse({country:'GH',email:'pilot@example.test',name:'Pilot Academy',legalName:'Pilot Academy',type:'Primary school',
+  city:'Accra',address:'School Avenue',contactName:'School Owner',enrolment:28,modules:['SIS'],
+  campuses:[{name:'Main campus',address:'School Avenue'}],termsVersion:'1',accepted:true});
+function link(body:string,path:string) {
+  const url=[...body.matchAll(/https?:\/\/\S+/g)].map(match=>new URL(match[0])).find(candidate=>candidate.pathname===path);
+  assert.ok(url,'Expected email link for '+path);
+  return url.searchParams.get(path==='/apply'?'draft':'token')!;
+}
+before(async()=>{
+  store=await Store.open({url:process.env.PILOT_TEST_DATABASE_URL,local:'memory://'});
+  await seed(store,true);
+});
+after(async()=>{await store?.close();});
+
+test('application draft, status, resend, and first invite connect the same school',async()=>{
+  const baseline=(await reports(store,owner,'GH')).funnel[0];
+  await saveIntakeDraft(store,draftSchema.parse({country:'GH',email:input.email,fields:{name:'Draft academy'}}));
+  const draftJob=await one(store,"SELECT payload FROM jobs WHERE key LIKE 'application-draft:%' AND payload->>'to'=$1",[input.email]);
+  const draft=link(draftJob!.payload.body,'/apply');
+  assert.equal((await readIntakeDraft(store,draft)).fields.name,'Draft academy');
+  await saveIntakeDraft(store,draftSchema.parse({country:'GH',email:input.email,token:draft,fields:{name:input.name}}));
+  assert.equal((await readIntakeDraft(store,draft)).fields.name,input.name);
+  await assert.rejects(()=>saveIntakeDraft(store,draftSchema.parse({country:'NG',email:input.email,token:draft,fields:{}})),/country or email/);
+  await store.query(`UPDATE countries SET config=config||'{"requiredDocuments":["Registration"]}'::jsonb WHERE code='GH'`);
+  try { await assert.rejects(()=>submitApplication(store,{...input,draftToken:draft}),/Attach each document/); }
+  finally {await store.query("UPDATE countries SET config=config-'requiredDocuments' WHERE code='GH'");}
+  const application=await submitApplication(store,{...input,draftToken:draft});
+  await assert.rejects(()=>readIntakeDraft(store,draft),/expired/);
+  const message=await one(store,'SELECT payload FROM jobs WHERE key=$1',['verify:'+application.id]);
+  const oldVerification=link(message!.payload.body,'/verify');
+  const oldStatus=link(message!.payload.body,'/application-status');
+  assert.equal((await intakeStatus(store,oldStatus)).status,'unverified');
+  assert.deepEqual(await recoverIntake(store,{country:'GH',email:'unmatched@example.test'}),{queued:true});
+  await store.query('UPDATE applications SET status_hash=NULL,status_expires=NULL WHERE id=$1',[application.id]);
+  assert.deepEqual(await recoverIntake(store,{country:'GH',email:input.email}),{queued:true});
+  await assert.rejects(()=>intakeStatus(store,oldStatus),/expired/);
+  await assert.rejects(()=>verifyApplication(store,oldVerification),/no longer valid/);
+  const latest=await one(store,'SELECT payload FROM jobs WHERE key LIKE $1',['verify:'+application.id+':%']);
+  const status=link(latest!.payload.body,'/application-status');
+  await verifyApplication(store,link(latest!.payload.body,'/verify'));
+  assert.equal((await intakeStatus(store,status)).status,'submitted');
+  const {tenantId}=await reviewApplication(store,owner,application.id,{action:'approve',owner:'',note:''});
+  assert.ok(tenantId);
+  const initial=await one(store,"SELECT j.payload FROM jobs j JOIN onboarding_messages m ON m.job_key=j.key WHERE m.application_id=$1 AND m.kind='invitation'",[application.id]);
+  await store.query("UPDATE memberships SET invite_expires=now()-interval '1 minute' WHERE tenant_id=$1 AND role='school_owner'",[tenantId]);
+  await assert.rejects(()=>redeemInvite(store,{subject:'school-pilot',email:input.email,memberships:[]},link(initial!.payload.body,'/invite')),/expired/);
+  await resendIntakeAsOperator(store,owner,application.id,'invitation');
+  const replacement=await one(store,"SELECT payload FROM jobs WHERE key LIKE 'team-invite:%' AND payload->>'to'=$1",[input.email]);
+  await assert.rejects(()=>redeemInvite(store,{subject:'school-pilot',email:input.email,memberships:[]},link(initial!.payload.body,'/invite')),/expired/);
+  await redeemInvite(store,{subject:'school-pilot',email:input.email,memberships:[]},link(replacement!.payload.body,'/invite'));
+  assert.equal((await intakeStatus(store,status)).owner_joined,true);
+  assert.deepEqual(new Set((await intakeDelivery(store,owner,application.id)).map(row=>row.kind)),new Set(['verification','invitation']));
+  const report=await reports(store,owner,'GH');
+  assert.equal(report.funnel[0].first_login,baseline.first_login+1);
+  assert.equal(report.funnel[0].activated,baseline.activated);
+});
+
+test('module launch URL follows active school access and exposes no integration credentials',async()=>{
+  await store.query("UPDATE deployments SET portal_url='https://school.ng.example.test' WHERE country='NG'");
+  const actor={subject:'demo-school',email:'school1@example.test',memberships:[{role:'school_owner',country:'NG',tenant_id:'demo-school-1'}]};
+  await store.query("UPDATE tenants SET status='active',access_until=NULL,hold=NULL WHERE id='demo-school-1'");
+  await store.query("UPDATE grants SET enabled=true,readiness='ready' WHERE tenant_id='demo-school-1'");
+  const dashboard=await snapshot(store,actor);
+  assert.equal(dashboard.deployments[0].portal_url,'https://school.ng.example.test');
+  assert.equal(dashboard.deployments[0].signing_ref,undefined);
+  await store.query("UPDATE tenants SET status='suspended' WHERE id='demo-school-1'");
+  assert.equal((await snapshot(store,actor)).deployments[0].portal_url,undefined);
+});
+
+test('finance imports bank statements idempotently and reviews exceptions without changing invoices',async()=>{
+  const invoice=await one(store,"SELECT * FROM invoices WHERE country='NG' ORDER BY id LIMIT 1");
+  assert.ok(invoice);
+  await store.query(`INSERT INTO payments(id,invoice_id,country,provider,reference,currency,amount,state)
+    VALUES('settlement-test-payment',$1,'NG','offline','NG:bank-pilot',$2,15000,'allocated')`,[invoice.id,invoice.currency]);
+  const row={payout:'2026-10-bank',reference:'bank-pilot',date:'2026-10-14',currency:invoice.currency,gross:15000,fees:50};
+  const batch={country:'NG',source:'bank',rows:[row,{...row,reference:'unmatched-pilot'}]};
+  assert.deepEqual(await importSettlements(store,ngFinance,batch),{imported:2,duplicates:0});
+  assert.deepEqual(await importSettlements(store,ngFinance,batch),{imported:0,duplicates:2});
+  await assert.rejects(()=>importSettlements(store,ngFinance,{...batch,rows:[{...row,gross:1000}]}),/different values/);
+  await assert.rejects(()=>settlements(store,ngFinance,'GH'),/access|scope|allowed/i);
+  const queue=await settlements(store,ngFinance,'NG',invoice.currency);
+  assert.equal(queue.rows.find(r=>r.transaction_reference===row.reference)?.state,'matched');
+  const skipped=queue.rows.find(r=>r.transaction_reference==='unmatched-pilot');
+  assert.equal(skipped?.state,'unmatched');
+  await reviewSettlement(store,ngFinance,skipped!.id,'Reviewed separately with the bank.');
+  assert.equal((await settlements(store,ngFinance,'NG')).rows.find(r=>r.id===skipped!.id)?.state,'reviewed');
+  assert.equal((await one(store,'SELECT allocated FROM invoices WHERE id=$1',[invoice.id]))?.allocated,invoice.allocated);
+});
+
+test('support assigns country tickets and sends deduplicated deadline notifications',async()=>{
+  await saveSupportRule(store,owner,{country:'NG',team:'Billing',owner:owner.email,minutes:60});
+  const {id}=await submitTicket(store,owner,{tenantId:'demo-school-1',title:'Invoice question',body:'Please review this invoice.',team:'Billing',priority:'normal'});
+  const ticket=await one(store,'SELECT * FROM tickets WHERE id=$1',[id]);
+  assert.equal(ticket?.owner,owner.email);
+  await store.query("UPDATE tickets SET due_at=now()+interval '20 minutes',resolution_due_at=now()+interval '30 minutes' WHERE id=$1",[id]);
+  await warnSupportDeadlines(store);
+  await warnSupportDeadlines(store);
+  const notices=await store.query("SELECT key FROM jobs WHERE key LIKE $1",['support-warning:%:'+id+':%']);
+  assert.equal(notices.rows.length,2);
+});
+
+test('readiness checks both worker and scheduler heartbeats',async()=>{
+  await store.query('DELETE FROM worker_heartbeat');
+  assert.equal((await readiness(store)).status,'degraded');
+  await store.query("INSERT INTO worker_heartbeat VALUES('worker',now()),('scheduler',now())");
+  assert.equal((await readiness(store)).status,'ok');
+  await store.query("UPDATE worker_heartbeat SET checked_at=now()-interval '5 minutes' WHERE component='worker'");
+  assert.equal((await readiness(store)).status,'degraded');
+});

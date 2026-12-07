@@ -69,15 +69,22 @@ export function demoSession(role: string, res: Response) {
   res.setHeader('Set-Cookie',cookieValue(cookie,sign({subject:'demo-role',email:'demo@example.test',demoRole:role,expiry:Date.now()+lifetime*1000}),lifetime));
   return {ok:true};
 }
-export function startLogin(req: Request,res: Response) {
+export async function startLogin(req: Request,res: Response,store:Store) {
   if (!issuer) throw new BadRequestException('Sign-in is not configured.');
   const state=token(), nonce=token(), verifier=token();
-  const returnTo = new URL(req.originalUrl,'http://local').searchParams.get('return');
-  res.setHeader('Set-Cookie',cookieValue('ops_oidc',sign({state,nonce,verifier,returnTo:returnTo?.startsWith('/') && !/^\/[\\/]/.test(returnTo)?returnTo:'/',expiry:Date.now()+600_000}),600));
+  const query = new URL(req.originalUrl,'http://local').searchParams;
+  const requested=query.get('return');
+  const returnTo=requested?.startsWith('/') && !/^\/[\\/]/.test(requested) && !/[\u0000-\u001f\u007f]/.test(requested)?requested:'/';
+  const destination=new URL(returnTo,'http://internal');
+  const invite=destination.pathname==='/invite'?destination.searchParams.get('token'):null;
+  const invited=invite&&invite.length<=180 ? await store.query("SELECT email FROM memberships WHERE invite_hash=$1 AND invite_expires>now() AND revoked_at IS NULL",[digest(invite)]) : undefined;
+  res.setHeader('Set-Cookie',cookieValue('ops_oidc',sign({state,nonce,verifier,returnTo,expiry:Date.now()+600_000}),600));
   const login = new URL(issuer+'/protocol/openid-connect/auth');
   for(const [key,value] of Object.entries({client_id:client,response_type:'code',scope:'openid email profile',
     redirect_uri:publicUrl()+'/api/auth/callback',state,nonce,code_challenge_method:'S256',
     code_challenge:createHash('sha256').update(verifier).digest('base64url')})) login.searchParams.set(key,value);
+  if(invited?.rows[0]?.email)login.searchParams.set('login_hint',invited.rows[0].email);
+  if(query.get('switch')==='1')login.searchParams.set('prompt','login');
   res.redirect(login.toString());
 }
 export async function finishLogin(req: Request,res: Response,store: Store) {
@@ -94,7 +101,8 @@ export async function finishLogin(req: Request,res: Response,store: Store) {
   const {payload}=await jwtVerify(data.id_token,keyset,{issuer,audience:client});
   if (payload.nonce!==saved.nonce || !payload.sub || typeof payload.email!=='string' || payload.email_verified!==true) throw new UnauthorizedException('A verified email is required.');
   const email=payload.email.toLowerCase();
-  await store.query('UPDATE memberships SET subject=$1 WHERE subject IS NULL AND email=$2 AND invite_hash IS NULL AND revoked_at IS NULL',[payload.sub,email]);
+  await store.query(`UPDATE memberships SET subject=$1,first_seen_at=COALESCE(first_seen_at,now())
+    WHERE revoked_at IS NULL AND (subject=$1 OR subject IS NULL AND email=$2 AND invite_hash IS NULL)`,[payload.sub,email]);
   res.setHeader('Set-Cookie',[
     cookieValue('ops_oidc','',0),cookieValue(cookie,sign({subject:payload.sub,email,expiry:Date.now()+lifetime*1000}),lifetime),
   ]);
@@ -102,10 +110,14 @@ export async function finishLogin(req: Request,res: Response,store: Store) {
 }
 export function logout(res: Response) {
   res.setHeader('Set-Cookie',cookieValue(cookie,'',0));
-  return {ok:true};
+  if(!issuer)return {ok:true};
+  const end=new URL(issuer+'/protocol/openid-connect/logout');
+  end.searchParams.set('client_id',client);
+  end.searchParams.set('post_logout_redirect_uri',publicUrl()+'/');
+  return {ok:true,logoutUrl:end.toString()};
 }
 export async function redeemInvite(store: Store, person: Actor, value: string) {
-  const result=await store.query(`UPDATE memberships SET subject=$1,invite_hash=NULL,invite_expires=NULL
+  const result=await store.query(`UPDATE memberships SET subject=$1,invite_hash=NULL,invite_expires=NULL,first_seen_at=COALESCE(first_seen_at,now())
     WHERE invite_hash=$2 AND invite_expires>now() AND email=$3 AND subject IS NULL AND revoked_at IS NULL RETURNING id`,[person.subject,digest(value),person.email]);
   if (!result.rows.length) throw new ForbiddenException('This invitation has expired or belongs to another email.');
   return {ok:true};

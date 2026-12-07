@@ -104,7 +104,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
       await run('/v1/countries/'+(creating?'create':slug(created)),{
         ...values,code:key,currencies:split(values.currencies).map(c=>c.toUpperCase()),defaultCurrency:String(values.defaultCurrency).trim().toUpperCase(),
         taxBps:Math.round(Number(values.taxRate)*100),graceDays:Number(values.graceDays),retentionDays:Number(values.retentionDays),
-        pilotEmails:split(values.pilotEmails),
+        pilotEmails:split(values.pilotEmails),requiredDocuments:String(values.requiredDocuments||'').split(/\r?\n/).map(label=>label.trim()).filter(Boolean),
       },creating?'Country added.':'Country settings saved.');
       if(creating)router.push('/countries/'+slug(key));
       else refresh();
@@ -139,6 +139,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
               field('retentionDays','Retention review (days)',config.retentionDays??365,{type:'number',required:true}),
               field('termsText','Signup terms',config.termsText,{type:'textarea',full:true}),
               field('verificationRequirements','Verification requirements',config.verificationRequirements,{type:'textarea',full:true}),
+              field('requiredDocuments','Required application documents',(config.requiredDocuments||[]).join('\n'),{type:'textarea',full:true,hint:'Enter up to five document names, one per line.'}),
               field('pilotEmails','Pilot email addresses',config.pilotEmails?.join(', '),{type:'textarea',full:true,hint:'Required for invited schools when signup is in pilot mode.'}),
             ]}/>
           </Panel>

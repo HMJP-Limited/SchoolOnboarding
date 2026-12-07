@@ -5,6 +5,17 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-local-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -13,7 +24,19 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - name: Create test databases
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for database in schoolops_core schoolops_upgrade schoolops_admin schoolops_pilot; do
+            docker exec "$POSTGRES_CONTAINER" createdb -U postgres "$database"
+          done
       - run: npm test
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:ci-local-only@localhost:5432/schoolops_core
+          UPGRADE_TEST_DATABASE_URL: postgresql://postgres:ci-local-only@localhost:5432/schoolops_upgrade
+          ADMIN_TEST_DATABASE_URL: postgresql://postgres:ci-local-only@localhost:5432/schoolops_admin
+          PILOT_TEST_DATABASE_URL: postgresql://postgres:ci-local-only@localhost:5432/schoolops_pilot
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: 1

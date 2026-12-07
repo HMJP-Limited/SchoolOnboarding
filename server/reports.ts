@@ -22,7 +22,7 @@ export async function reports(store:Store,operator:Actor,selection?:string|Repor
   const conditions=(alias:string,date:string)=>`($1::boolean OR ${alias}.country=ANY($2::text[])) AND ($3::text IS NULL OR ${alias}.country=$3)
     AND ($4::date IS NULL OR ${date}>=$4::date) AND ($5::date IS NULL OR ${date}<$5::date+interval '1 day')
     AND ($6::text IS NULL OR ${alias}.currency=$6)`;
-  const [ops,amounts,adjustments,cash,taxes,support,aging]=await Promise.all([
+  const [ops,amounts,adjustments,cash,taxes,support,aging,funnel]=await Promise.all([
     store.query(`SELECT c.code AS country,
       (SELECT COUNT(*)::int FROM tenants t WHERE t.country=c.code) AS schools,
       (SELECT COUNT(*)::int FROM tenants t WHERE t.country=c.code AND t.status='active' AND t.hold IS NULL AND (t.access_until IS NULL OR t.access_until>now())) AS active,
@@ -59,6 +59,16 @@ export async function reports(store:Store,operator:Actor,selection?:string|Repor
         WHEN CURRENT_DATE-i.due_on<=60 THEN '31–60' WHEN CURRENT_DATE-i.due_on<=90 THEN '61–90' ELSE '91+' END AS bucket
       FROM invoices i WHERE ${conditions('i','i.created_at')} AND i.amount>i.allocated
       ) a GROUP BY country,currency,bucket ORDER BY country,currency,bucket`,financialArgs),
+    store.query(`SELECT c.code AS country,COUNT(a.id)::int AS submitted,
+      COUNT(a.verified_at)::int AS verified,COUNT(t.id)::int AS approved,
+      COUNT(t.id) FILTER(WHERE EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND m.role='school_owner'))::int AS invited,
+      COUNT(t.id) FILTER(WHERE EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND m.role='school_owner' AND (m.first_seen_at IS NOT NULL OR m.subject IS NOT NULL)))::int AS first_login,
+      COUNT(t.id) FILTER(WHERE t.activated_at IS NOT NULL OR t.status IN ('active','trialing','grace'))::int AS activated
+      FROM countries c LEFT JOIN applications a ON a.country=c.code
+        AND ($4::date IS NULL OR a.created_at>=$4::date) AND ($5::date IS NULL OR a.created_at<$5::date+interval '1 day')
+      LEFT JOIN tenants t ON t.application_id=a.id
+      WHERE ($1::boolean OR c.code=ANY($2::text[])) AND ($3::text IS NULL OR c.code=$3) GROUP BY c.code,c.name ORDER BY c.name`,
+      [all,countryAccess,selected,...periods]),
   ]);
-  return {filters:filter,operations:ops.rows,finance:amounts.rows,adjustments:adjustments.rows,cash:cash.rows,taxes:taxes.rows,support:support.rows,aging:aging.rows};
+  return {filters:filter,operations:ops.rows,finance:amounts.rows,adjustments:adjustments.rows,cash:cash.rows,taxes:taxes.rows,support:support.rows,aging:aging.rows,funnel:funnel.rows};
 }

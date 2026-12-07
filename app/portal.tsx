@@ -6,10 +6,11 @@ import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown
 import { actions } from './actions';
 import { useBrand } from './branding';
 import { api, Avatar, Badge, Brand, Country, date, download, Empty, Export, flag, Go, LinkButton, Modal, SearchField, Table, title, type Item, type ModalData } from './components';
-import { Apply, ApplicationUpdate, Confirm, InterswitchCheckout, PublicShell } from './public';
+import { Apply, ApplicationStatus, ApplicationUpdate, Confirm, InterswitchCheckout, PublicShell, SignIn } from './public';
 import { Billing, Reports, SchoolDetails, Settings, Support } from './views';
 import { CountriesPage,HostingPage,IntegrationsPage,PaymentRoutingPage } from './admin-pages';
 import { ProviderEditor } from './provider-editor';
+import { HealthCard,Settlements,SupportRouting } from './pilot-operations';
 import { TeamPage } from './team-page';
 
 const navigation=[
@@ -27,7 +28,7 @@ const navigation=[
   {label:'Settings',href:'/settings',icon:Settings2},
 ];
 const names:Record<string,string>={
-  '/':'Overview','/applications':'Applications','/schools':'Schools','/billing':'Billing','/support':'Support',
+  '/settlements':'Settlements','/':'Overview','/applications':'Applications','/schools':'Schools','/billing':'Billing','/support':'Support',
   '/countries':'Countries','/payment-routing':'Payment routing','/hosting':'Hosting','/integrations':'Integrations','/reports':'Reports','/staff':'Company staff','/settings':'Settings',
 };
 function PageHead({heading,body,children}:{heading:string;body:string;children?:ReactNode}) {
@@ -61,7 +62,7 @@ export default function Portal() {
   const [notifications,setNotifications]=useState(false);
   const {setScope}=useBrand();
   useEffect(()=>{setScope(country||'global');},[country,setScope]);
-  const publicRoute=['/apply','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
+  const publicRoute=['/apply','/application-status','/sign-in','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
   const reload=useCallback(async (market?:string)=>{
     const result=await api('/v1/dashboard'+(market?'?country='+market:''));
     if(!market)setAllCountries(result.countries);
@@ -86,13 +87,15 @@ export default function Portal() {
     try {await api('/auth/demo',{role});setCountry('');await reload('');setProfile(false);router.push('/');}
     catch(e){setToast((e as Error).message);}
   }
-  if(pathname==='/apply')return <Apply/>;
+  if(pathname==='/apply')return <Apply draftToken={query.get('draft')||''}/>;
+  if(pathname==='/application-status')return <ApplicationStatus token={query.get('token')||''}/>;
+  if(pathname==='/sign-in')return <SignIn continuation={query.get('return')||'/'} problem={query.get('problem')||''}/>;
   if(pathname==='/checkout-interswitch')return <InterswitchCheckout route={query.get('route')||''} reference={query.get('reference')||''}/>;
   if(pathname==='/application-update')return <ApplicationUpdate token={query.get('token')||''}/>;
   if(pathname==='/verify'||pathname==='/invite'||pathname==='/checkout-return')return <Confirm kind={pathname.slice(1) as 'verify'|'invite'|'checkout-return'} token={query.get('token')||''}
     resume={{route:query.get('route')||'',reference:query.get('reference')||'',transaction:query.get('transaction_id')||undefined}}/>;
   if(!data && !error)return <main className="loading"><span className="spinner"/>Loading SchoolOps…</main>;
-  if(!data && status===401)return <PublicShell><section className="apply-box compact"><div className="success-state"><ShieldCheck size={36}/><h1>Sign in to SchoolOps</h1><p>Access your school or operations account.</p><a href="/api/auth/login" className="button primary">Continue to sign in<ArrowRight size={16}/></a><Link href="/apply">Apply as a school</Link></div></section></PublicShell>;
+  if(!data && status===401)return <SignIn continuation={pathname+location.search}/>;
   if(!data)return <PublicShell><section className="apply-box compact"><Empty text={error}/><button className="button secondary" onClick={()=>window.location.reload()}>Try again</button></section></PublicShell>;
   const controls=actions(data,run,setModal);
   const section='/'+(pathname.split('/')[1]||'');
@@ -115,10 +118,12 @@ export default function Portal() {
   else if(section==='/schools')view=pathname.split('/')[2]?(currentTenant?<SchoolDetails tenant={currentTenant} data={data} actions={controls} countryName={countryName}/>:<Empty text="No school found in the selected country."/>):
     <><PageHead heading={operator?'Schools':'My schools'} body={operator?'Manage school accounts, campuses, and activation.':'Manage your school profile and contacts.'}><Export onClick={exports}/>{data.actor.owner&&<button className="button primary" onClick={controls.group}><Plus size={17}/>Link school group</button>}</PageHead>
       <Schools schools={data.tenants} countryName={countryName} groups={data.groups}/></>;
+  else if(section==='/settlements'&&operator)view=<Settlements data={data} show={setModal}/>;
+  else if(pathname==='/support/routing'&&operator)view=<SupportRouting data={data} show={setModal}/>;
   else if(section==='/billing')view=<Billing {...{data,countryName,run}} actions={controls} show={setModal}/>;
   else if(section==='/support')view=<Support {...{data,country,countryName,run}} actions={controls} ticketId={pathname.split('/')[2]} show={setModal}/>;
   else if(section==='/countries'&&operator)view=<CountriesPage data={data} code={pathname.split('/')[2]} run={run}/>;
-  else if(section==='/integrations'&&operator)view=<IntegrationsPage {...{data,country,run}} path={pathname.split('/').slice(2)}/>;
+  else if(section==='/integrations'&&operator)view=<>{data.actor.owner&&<HealthCard/>}<IntegrationsPage {...{data,country,run}} path={pathname.split('/').slice(2)}/></>;
   else if(section==='/hosting'&&operator)view=<HostingPage {...{data,country,run}} path={pathname.split('/').slice(2)}/>;
   else if(section==='/payment-routing'&&data.actor.owner)view=<PaymentRoutingPage data={{...data,countries:labels}} country={query.get('country')||country} run={run} initialTab={query.get('tab')||undefined} preferredAccount={query.get('account')||undefined} path={pathname.split('/').slice(2)}/>;
   else if(section==='/reports'&&operator)view=<Reports {...{country,countryName}}/>;
@@ -136,7 +141,7 @@ export default function Portal() {
       <div className="sidebar-foot"><Link href={operator?'/support':'/support'} className="help"><Headphones size={17}/><span>Support desk</span><ArrowUpRight size={14}/></Link>
         <div className="user-wrap">
           {profile&&<div className="profile-menu">{data.actor.demo?<><p>Demo access</p>
-            <button onClick={()=>void role('owner')}>Operations admin</button><button onClick={()=>void role('nigeria')}>Nigeria operator</button><button onClick={()=>void role('school')}>School administrator</button></>:<button onClick={()=>void api('/auth/logout',{}).then(()=>window.location.assign('/'))}>Sign out</button>}</div>}
+            <button onClick={()=>void role('owner')}>Operations admin</button><button onClick={()=>void role('nigeria')}>Nigeria operator</button><button onClick={()=>void role('school')}>School administrator</button></>:<button onClick={()=>void api('/auth/logout',{}).then(result=>window.location.assign(result.logoutUrl||'/'))}>Sign out</button>}</div>}
           <button className="user-button" aria-expanded={profile} onClick={()=>setProfile(!profile)}><span className="user-avatar">{brandName(data.actor.email).slice(0,2).toUpperCase()}</span><span><strong>{brandName(data.actor.email)}</strong><small>{operator?'Company portal':'School portal'}</small></span><ChevronDown size={14}/></button>
         </div></div>
     </aside>
