@@ -5,6 +5,9 @@ import { digest, anyOperator, globalOwner, can, requireRole, modules, countryCod
 import { audit, changed, notify, safeJob } from './events';
 import { token } from './auth';
 import { applyPayment } from './billing';
+import { calculateCredit,nextDocumentNumber } from './tax';
+import { supportDeadline } from './support-time';
+import { settings } from './settings';
 
 const text=(max=150)=>z.string().trim().min(1).max(max);
 const optionalText=(max=150)=>z.string().trim().max(max).default('');
@@ -32,10 +35,10 @@ export const applicationSchema=z.object({
 export const reviewSchema=z.object({action:z.enum(['approve','reject','needs_info','assign','withdraw']),note:optionalText(2000),owner:optionalText()});
 export const ticketSchema=z.object({tenantId:text(),title:text(180),body:text(6500),priority:z.enum(['normal','high','urgent']).default('normal')});
 export const inviteSchema=z.object({email,role:z.enum(['school_admin','school_billing','school_support'])});
-export const tenantEditSchema=z.object({name:text(),city:text(),address:text(500),contactName:text(),billingAddress:optionalText(500),billingEmail:z.union([email,z.literal('')]).default('')});
+export const tenantEditSchema=z.object({name:text(),city:text(),address:text(500),contactName:text(),billingAddress:optionalText(500),billingEmail:z.union([email,z.literal('')]).default(''),buyerTaxNumber:optionalText(90),phone:optionalText(40),textOptIn:z.boolean().optional()});
 export const approvalSchema=z.object({kind:z.enum(['suspend','restore','trial','archive','non_renew','confirm_transfer','refund','credit','reversal']),
   reason:text(1000),invoiceId:optionalText(),paymentId:optionalText(),reference:optionalText(),amount:z.number().int().positive().max(1_000_000_000_000).optional(),
-  days:z.number().int().min(1).max(180).optional(),
+  days:z.number().int().min(1).max(180).optional(),creditLine:z.number().int().min(0).max(25).optional(),
 });
 
 export async function publicMarkets(store: Store) {
@@ -196,7 +199,7 @@ export async function snapshot(store: Store, actor: Actor, country?: string) {
     tenants:tenants.rows.map((t):Row=>({...t,effectiveStatus:schoolStatus(t),...(operator||can(actor,['school_owner','school_admin'],t.country,t.id)?{}:{email:undefined,profile:undefined})})),
     invoices:visibleInvoices, tickets:visibleTickets, activity:activity.rows, agreements:agreements.rows.filter(canSeeFinance),
     campuses:campuses.rows, grants:grants.rows, controls:Object.fromEntries(controls.rows.map(r=>[r.key,r.value])),
-    routes:globalOwner(actor)?routes.rows:[], jobs:jobs.rows.map(safeJob), approvals:approvals.rows.filter(r=>can(actor,financeAction(r.kind)?['finance']:['ops'],r.country)),payments:visiblePayments,
+    routes:globalOwner(actor)?routes.rows.map(({secret_ref,config,...row})=>({...row,secret_ref:secret_ref.startsWith('VAULT_')?'':secret_ref,hasCredential:Boolean(secret_ref),config:{...config,webhookRef:undefined}})):[], jobs:jobs.rows.map(safeJob), approvals:approvals.rows.filter(r=>can(actor,financeAction(r.kind)?['finance']:['ops'],r.country)),payments:visiblePayments.map(({route_snapshot,...row})=>row),
     counts:counts.rows.filter(canSeeFinance),groups:groups.rows,
   };
 }
@@ -207,8 +210,12 @@ export async function submitTicket(store: Store, actor:Actor, input:z.infer<type
     if (!tenant || tenant.status==='archived') throw new NotFoundException('School not found.');
     requireRole(actor,['ops','support','school_owner','school_admin','school_support'],tenant.country,tenant.id);
     const key=id();
-    const hours=input.priority==='urgent'?4:input.priority==='high'?12:48;
-    await db.query(`INSERT INTO tickets(id,tenant_id,country,title,priority,state,due_at) VALUES($1,$2,$3,$4,$5,'open',now()+($6::int*interval '1 hour'))`,[key,tenant.id,tenant.country,input.title,input.priority,hours]);
+    const {general}=await settings(db,tenant.country);
+    const now=new Date();
+    const factor=input.priority==='urgent'?.25:input.priority==='high'?.5:1;
+    const response=supportDeadline(now,general.supportReplyHours*factor,general);
+    const resolution=supportDeadline(now,general.supportResolutionHours*factor,general);
+    await db.query(`INSERT INTO tickets(id,tenant_id,country,title,priority,state,due_at,resolution_due_at,last_activity_at) VALUES($1,$2,$3,$4,$5,'open',$6,$7,now())`,[key,tenant.id,tenant.country,input.title,input.priority,response,resolution]);
     await db.query('INSERT INTO messages(id,ticket_id,tenant_id,country,author,body,internal) VALUES($1,$2,$3,$4,$5,$6,false)',[id(),key,tenant.id,tenant.country,actor.email,input.body]);
     await audit(db,actor.email,'support.opened',tenant.name+' · '+input.title,tenant.country,tenant.id);
     return {id:key};
@@ -240,7 +247,11 @@ async function applyApproval(db: Database, row: Row, actor: Actor) {
       const paymentId=id();
       await db.query(`INSERT INTO payments(id,invoice_id,country,provider,reference,currency,amount,state) VALUES($1,$2,$3,'credit',$4,$5,$6,'verified')`,
         [paymentId,invoice.id,invoice.country,invoice.id+':'+data.reference,invoice.currency,data.amount]);
-      await db.query('INSERT INTO adjustments(id,payment_id,invoice_id,country,kind,amount,reference) VALUES($1,$2,$3,$4,$5,$6,$7)',[id(),paymentId,invoice.id,invoice.country,row.kind,data.amount,data.reference]);
+      const day=today();
+      const number=await nextDocumentNumber(db,invoice.country,'credit',invoice.snapshot.creditSeries||invoice.country+'C',day);
+      const breakdown=await calculateCredit(db,invoice,data.amount,data.creditLine);
+      await db.query('INSERT INTO adjustments(id,payment_id,invoice_id,country,kind,amount,reference,document) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+        [id(),paymentId,invoice.id,invoice.country,row.kind,data.amount,data.reference,json({number,date:day,amount:data.amount,...breakdown,reason:row.reason})]);
       await applyPayment(db,invoice.id,{id:paymentId,amount:data.amount,currency:invoice.currency});
     } else {
       const payment=await one(db,`SELECT * FROM payments WHERE id=$1 AND invoice_id=$2 AND state='allocated' AND provider<>'credit'`,[data.paymentId,invoice.id]);
@@ -275,15 +286,16 @@ async function applyApproval(db: Database, row: Row, actor: Actor) {
   await audit(db,actor.email,'approval.applied',tenant.name+' · '+row.kind+' · '+row.reason,tenant.country,tenant.id);
 }
 
-export async function requestApproval(store: Store, actor: Actor, tenant: Row, input: z.infer<typeof approvalSchema>) {
+export async function requestApproval(store: Store, actor: Actor, tenant: Row, input: z.infer<typeof approvalSchema>, requireReview=false) {
   requireRole(actor,financeAction(input.kind)?['finance']:['ops'],tenant.country);
   return store.transaction(async db=>{
-    const mode=(await one(db,"SELECT value FROM controls WHERE key='approvals'"))?.value || 'two_person';
+    const configured=(await one(db,"SELECT value FROM controls WHERE key='approvals'"))?.value || 'two_person';
+    const mode=requireReview&&configured==='direct'?'two_person':configured;
     const key=id();
     const row={id:key,tenant_id:tenant.id,country:tenant.country,kind:input.kind,reason:input.reason,payload:input};
     await db.query('INSERT INTO approvals(id,tenant_id,country,kind,state,mode,reason,payload,requested_by) VALUES($1,$2,$3,$4,\'pending\',$5,$6,$7,$8)',
       [key,tenant.id,tenant.country,input.kind,mode,input.reason,json(input),actor.subject]);
-    if (mode==='direct' || (mode==='owner' && globalOwner(actor))) {
+    if (!requireReview && (mode==='direct' || (mode==='owner' && globalOwner(actor)))) {
       await applyApproval(db,row,actor);
       await db.query("UPDATE approvals SET state='applied',approved_by=$2 WHERE id=$1",[key,actor.subject]);
       return {id:key,state:'applied'};

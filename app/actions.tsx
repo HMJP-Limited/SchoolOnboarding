@@ -63,7 +63,9 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
       fields:[choose('country','Country',data.countries.map((m:Item)=>m.code),existing?.country),field('currency','Currency',existing?.currency),
         choose('provider','Provider',['paystack','flutterwave','coralpay','interswitch'],existing?.provider),field('merchant','Merchant account label',existing?.merchant),
         choose('method','Method',['card','bank_transfer','mobile_money'],existing?.method),{...field('priority','Routing priority',existing?.priority??10),type:'number'},
-        field('secretRef','Merchant credential environment variable',existing?.secret_ref),
+        field('secretRef','Merchant credential environment variable',existing?.secret_ref,false),
+        {...field('credential','New encrypted merchant credential',undefined,false),type:'password'},
+        {...field('webhookSecret','New encrypted callback secret',undefined,false),type:'password'},
         field('payItemId','Interswitch pay item ID',existing?.config?.payItemId,false),choose('mode','Interswitch environment',['test','live'],existing?.config?.mode),{...field('bridgeUrl','Merchant integration URL',existing?.config?.bridgeUrl,false),type:'url'},
         yes('enabled','Enable payment route',existing?.enabled)],
       onSubmit:async values=>{await run('/v1/routes',{...values,currency:values.currency.toUpperCase()},'Payment route saved.');}});
@@ -73,12 +75,14 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
     show({title:'Offer school agreement',description:tenant.name,
       fields:[choose('model','Pricing model',['fixed','per_student','custom']),choose('currency','Currency',market?.config.currencies||[],market?.config.defaultCurrency),
         choose('interval','Billing cycle',['monthly','annual'],'annual'),{...field('amount','Base amount or per-student rate'),type:'number'},
-        choose('paymentTerms','Payment terms',['prepaid','credit']),{...field('dueDays','Days until due',0),type:'number'},
+        field('taxCode','Base tax code (optional)',undefined,false),{...field('discount','Base line discount (%)',0,false),type:'number'},
+        yes('withholding','Apply configured withholding'),
+        choose('paymentTerms','Payment terms',['prepaid','credit']),{...field('dueDays','Days until due (blank uses country default)',undefined,false),type:'number'},
         {...field('effectiveOn','Effective date',today()),type:'date'},{...field('studentLimit','Per-period student count limit',undefined,false),type:'number'},
-        ...moduleFields(tenant.profile?.modules||[]),field('addonName','Add-on description',undefined,false),{...field('addonAmount','Add-on amount',undefined,false),type:'number'}],
+        ...moduleFields(tenant.profile?.modules||[]),field('addonName','Add-on description',undefined,false),field('addonTaxCode','Add-on tax code (optional)',undefined,false),{...field('addonAmount','Add-on amount',undefined,false),type:'number'}],
       submit:'Send agreement',onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/agreements',{
-        ...values,amount:toMinor(values.amount,values.currency),modules:moduleOptions.filter((_,i)=>values['module'+i]),
-        addOns:values.addonName?[{label:values.addonName,amount:toMinor(values.addonAmount||0,values.currency)}]:[],
+        ...values,taxCode:values.taxCode||undefined,discountBps:Math.round((values.discount||0)*100),amount:toMinor(values.amount,values.currency),modules:moduleOptions.filter((_,i)=>values['module'+i]),
+        addOns:values.addonName?[{label:values.addonName,amount:toMinor(values.addonAmount||0,values.currency),taxCode:values.addonTaxCode||undefined}]:[],
       },'Agreement offered to the school.');}});
   }
   function accept(tenant:Item,agreement:Item) {
@@ -92,7 +96,9 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
   function schoolProfile(tenant:Item) {
     show({title:'Edit school details',fields:[field('name','School name',tenant.name),field('city','City',tenant.profile?.city),
       field('contactName','Primary contact',tenant.profile?.contactName),field('address','School address',tenant.profile?.address),
-      field('billingAddress','Billing address',tenant.profile?.billingAddress,false),{...field('billingEmail','Billing email',tenant.profile?.billingEmail,false),type:'email'}],
+      field('billingAddress','Billing address',tenant.profile?.billingAddress,false),{...field('billingEmail','Billing email',tenant.profile?.billingEmail,false),type:'email'},
+      field('buyerTaxNumber','Buyer tax identification number',tenant.profile?.buyerTaxNumber,false),
+      field('phone','Text notification phone (E.164)',tenant.profile?.phone,false),yes('textOptIn','Receive transactional text updates',tenant.profile?.textOptIn)],
       onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/profile',values,'School profile updated.');}});
   }
   function campus(tenant:Item) {
@@ -116,9 +122,10 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
       fields:[choose('kind','Action',kinds,payment?.state==='allocated'?'refund':undefined),note('reason','Reason for the audit record',undefined,true),
         ...(invoice?[{...field('amount','Amount in '+invoice.currency,payment?Number(payment.amount)/10**(new Intl.NumberFormat('en',{style:'currency',currency:invoice.currency}).resolvedOptions().maximumFractionDigits??2):undefined),type:'number'},
           field('reference','Bank or adjustment reference',payment?.provider==='offline'?String(payment.reference).split(':').slice(1).join(':'):undefined),
+          ...(invoice.snapshot?.lines?.some((line:Item)=>line.taxCode)?[{name:'creditLine',label:'Apply a credit to',options:[{value:'',label:'Distribute across invoice lines'},...invoice.snapshot.lines.map((line:Item,index:number)=>({value:String(index),label:line.label}))]}]:[]),
           {...field('paymentId','Original payment ID',payment?.id,false),hint:'Required for refunds and reversals.'}]:
           [{...field('days','Trial duration in days',14,false),type:'number'}])],
-      onSubmit:async values=>{const result=await run('/v1/tenants/'+tenant.id+'/approvals',{...values,invoiceId:invoice?.id,amount:invoice?toMinor(values.amount,invoice.currency):undefined},'Request recorded.');
+      onSubmit:async values=>{const result=await run('/v1/tenants/'+tenant.id+'/approvals',{...values,invoiceId:invoice?.id,creditLine:values.kind==='credit'&&values.creditLine!==undefined&&values.creditLine!==''?Number(values.creditLine):undefined,amount:invoice?toMinor(values.amount,invoice.currency):undefined},'Request recorded.');
         if(result.state==='pending') return; }});
   }
   function decide(item:Item) {

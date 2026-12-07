@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowUpRight, Building2, ChevronRight, CircleAlert, Search, X } from 'lucide-react';
 
+import { useBrand } from './branding';
+
 export type Item=Record<string,any>;
 export const moduleOptions=['Enrolments','SIS','LMS','CBT/Exams'];
 export const date=(value:string|Date|undefined)=>value?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(value)):'—';
@@ -35,7 +37,16 @@ export function Avatar({name,country}:{name:string;country?:string}) {
   return <span className={'avatar '+(country==='GH'?'lavender':'mint')}>{siteInitials(name)}</span>;
 }
 export function Brand() {
-  return <span className="brand"><span className="brand-icon"><Building2 size={20} strokeWidth={2}/></span><span>School<span>Ops</span></span></span>;
+  const {brand}=useBrand();
+  const source=(key:string)=>'/api/v1/brand/assets/'+key;
+  if(brand.wordmark)return <span className="brand"><img className="brand-wordmark" src={source(brand.wordmark)} alt={brand.name}/></span>;
+  return <span className="brand">
+    {brand.logoLight||brand.logoDark?<span className="brand-images">
+      <img className="brand-light" src={source(brand.logoLight||brand.logoDark)} alt=""/>
+      <img className="brand-dark" src={source(brand.logoDark||brand.logoLight)} alt=""/>
+    </span>:<span className="brand-icon"><Building2 size={20} strokeWidth={2}/></span>}
+    <span>{brand.name==='SchoolOps'?<>School<span>Ops</span></>:brand.name}</span>
+  </span>;
 }
 export function Empty({text='Nothing to show yet.'}:{text?:string}) {
   return <div className="empty"><CircleAlert size={20}/><p>{text}</p></div>;

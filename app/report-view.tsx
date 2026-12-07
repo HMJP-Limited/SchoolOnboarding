@@ -1,0 +1,86 @@
+'use client';
+import { useEffect,useState } from 'react';
+import { ArrowDownToLine, FileSpreadsheet, FolderDown, RefreshCw } from 'lucide-react';
+import { api,Badge,Control,Country,currency,date,Empty,Modal,Table,title,type Item,type ModalData } from './components';
+
+export function Reports({country,countryName}:{country:string;countryName:(value:string)=>string}) {
+  const [report,setReport]=useState<Item>();
+  const [exports,setExports]=useState<Item[]>([]);
+  const [filters,setFilters]=useState({from:'',to:'',currency:''});
+  const [tab,setTab]=useState('all');
+  const [error,setError]=useState('');
+  const [modal,setModal]=useState<ModalData>();
+  const [version,setVersion]=useState(0);
+  const [loading,setLoading]=useState(true);
+  const cleaned={...(country?{country}:{}),...Object.fromEntries(Object.entries(filters).filter(([,value])=>value))};
+  const query=new URLSearchParams(cleaned).toString();
+  useEffect(()=>{
+    let current=true;
+    api('/v1/reports'+(query?'?'+query:'')).then(value=>{if(current){setReport(value);setLoading(false);setError('');}}).catch(e=>{if(current){setReport(undefined);setLoading(false);setError(e.message);}});
+    return ()=>{current=false;};
+  },[query,version]);
+  useEffect(()=>{
+    let current=true;
+    const load=()=>api<Item[]>('/v1/reports/exports').then(value=>{if(current)setExports(value);}).catch(()=>{});
+    void load();
+    const timer=setInterval(()=>void load(),2500);
+    return ()=>{current=false;clearInterval(timer);};
+  },[]);
+  const finance:Item[]=report?.finance||[];
+  const operations:Item[]=report?.operations||[];
+  const adjustments:Item[]=report?.adjustments||[];
+  const is=(section:string)=>tab===section||tab==='all';
+  const see=(name:string,content:React.ReactNode)=>is(name)?content:null;
+  const rows=(label:string,description:string,headers:string[],items:Item[],render:(item:Item)=>React.ReactNode)=>(
+    <section className="card report-card" key={label}>
+      <div className="card-head"><div><h2>{label}</h2><p>{description}</p></div></div>
+      {items.length?<Table head={headers}>{items.map((item,index)=><tr key={index}>{render(item)}</tr>)}</Table>:<Empty text={loading?'Loading report…':'No records match these filters.'}/>}
+    </section>);
+  const market=(row:Item)=><Country code={row.country} name={countryName(row.country)}/>;
+  const showExport=()=>setModal({title:'Export report',description:'The export uses your current country, date, and currency filters.',submit:'Generate export',
+    fields:[{name:'report',label:'Report',value:tab,options:['all','operations','finance','support'].map(value=>({value,label:value==='all'?'All reports':title(value)}))},
+      {name:'format',label:'File format',value:'pdf',options:[{value:'pdf',label:'PDF document'},{value:'xlsx',label:'Excel workbook'},{value:'csv',label:'CSV data'},{value:'json',label:'JSON data'}]}],
+    onSubmit:async values=>{await api('/v1/reports/exports',{...values,filters:cleaned});setExports(await api<Item[]>('/v1/reports/exports'));}});
+  const totals:Record<string,number>={};
+  finance.forEach(item=>{totals[item.currency]=(totals[item.currency]||0)+Number(item.receivables);});
+  return <>
+    <div className="page-head"><div><h1>Reports</h1><p>Compare operations, billing, and service performance across your authorized markets.</p></div>
+      <div className="page-actions"><button className="button primary" onClick={showExport}><ArrowDownToLine size={16}/>Export report</button></div></div>
+    <form className="card report-filters" onSubmit={event=>{
+      event.preventDefault();const form=new FormData(event.currentTarget);
+      setLoading(true);setError('');setReport(undefined);setVersion(v=>v+1);
+      setFilters({from:String(form.get('from')||''),to:String(form.get('to')||''),currency:String(form.get('currency')||'').toUpperCase()});
+    }}>
+      <Control field={{name:'from',label:'From date',type:'date'}}/><Control field={{name:'to',label:'To date',type:'date'}}/>
+      <Control field={{name:'currency',label:'Currency code',hint:'Leave blank for all currencies.'}}/>
+      <button className="button secondary">Apply filters</button></form>
+    {error&&<p className="error settings-space" role="alert">{error}</p>}
+    <div className="tabs">{['all','operations','finance','support'].map(value=><button key={value} className={'tab '+(tab===value?'selected':'')} onClick={()=>setTab(value)}>{value==='all'?'Overview':title(value)}</button>)}</div>
+    {is('finance')&&<div className="currency-grid">{Object.entries(totals).map(([code,amount])=><div className="card money-card" key={code}>
+      <span className="metric-icon mint"><FileSpreadsheet size={18}/></span><span><small>{code} receivables</small><strong>{currency(amount,code)}</strong></span>
+    </div>)}</div>}
+    {see('operations',rows('Operations by country','School counts are current. Applications use the selected period.',
+      ['Country','Schools','Active','New applications','Awaiting review','Open tickets','Overdue','Modules ready'],operations,row=><>
+        <td>{market(row)}</td><td>{row.schools}</td><td>{row.active}</td><td>{row.applications}</td><td>{row.review}</td><td>{row.tickets}</td><td>{row.overdue}</td><td>{row.ready}</td></>))}
+    {see('finance',rows('Invoices and receivables','Invoices use the selected issue dates. Balances reflect current allocations.',
+      ['Country','Currency','Gross billed','Tax','Withheld','Applied','Receivables','Overdue'],finance,row=><>
+        <td>{market(row)}</td><td>{row.currency}</td>{['gross','tax','withheld','applied','receivables'].map(key=><td key={key}>{currency(row[key],row.currency)}</td>)}<td>{row.overdue}</td></>))}
+    {see('finance',rows('Cash collected','Cash payments by receipt date. Credits and refunds are reported separately.',
+      ['Country','Currency','Collected'],report?.cash||[],row=><><td>{market(row)}</td><td>{row.currency}</td><td>{currency(row.collected,row.currency)}</td></>))}
+    {see('finance',rows('Payment adjustments','Credit notes, refunds, and reversals recorded in the selected period.',
+      ['Country','Currency','Type','Amount','Tax'],adjustments,row=><><td>{market(row)}</td><td>{row.currency}</td><td>{title(row.kind)}</td><td>{currency(row.amount,row.currency)}</td><td>{currency(row.tax,row.currency)}</td></>))}
+    {see('finance',rows('Tax components','Tax charged on invoices issued during the selected period.',
+      ['Country','Currency','Component','Tax'],report?.taxes||[],row=><><td>{market(row)}</td><td>{row.currency}</td><td>{row.component}</td><td>{currency(row.tax,row.currency)}</td></>))}
+    {see('finance',rows('Receivables aging','Remaining balances grouped by days past due.',
+      ['Country','Currency','Days overdue','Amount'],report?.aging||[],row=><><td>{market(row)}</td><td>{row.currency}</td><td>{title(row.bucket)}</td><td>{currency(row.amount,row.currency)}</td></>))}
+    {see('support',rows('Support performance','First-response and resolution averages for tickets opened during the selected period.',
+      ['Country','Opened','Resolved','First response (min)','Resolution (min)'],report?.support||[],row=><><td>{market(row)}</td><td>{row.opened}</td><td>{row.resolved}</td><td>{row.response_minutes??'—'}</td><td>{row.resolution_minutes??'—'}</td></>))}
+    <section className="card report-card"><div className="card-head"><div><h2>Generated exports</h2><p>Downloads are available for two days to the requesting operator.</p></div><span className="metric-icon mint"><FolderDown size={18}/></span></div>
+      {exports.length?<Table head={['Report','Scope','Format','Created','Status','']}>{exports.map(item=><tr key={item.id}>
+        <td>{title(item.report)}</td><td>{item.country?countryName(item.country):'Authorized markets'}</td><td>{item.format.toUpperCase()}</td><td>{date(item.created_at)}</td><td><Badge value={item.state}/></td>
+        <td>{item.state==='ready'?<a className="button secondary small" href={'/api/v1/reports/exports/'+item.id}><ArrowDownToLine size={14}/>Download</a>:item.state==='pending'?<RefreshCw size={14} aria-label="Preparing export"/>:null}</td>
+      </tr>)}</Table>:<Empty text="Generated files appear here."/>}
+    </section>
+    {modal&&<Modal data={modal} onClose={()=>setModal(undefined)}/>}
+  </>;
+}

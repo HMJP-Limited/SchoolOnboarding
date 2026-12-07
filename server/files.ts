@@ -1,5 +1,5 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { demo, id } from './db';
 
@@ -12,10 +12,15 @@ export async function writeAttachment(country:string,contentType:string,encoded:
   const valid=contentType==='application/pdf'?bytes.subarray(0,5).toString()==='%PDF-':
     contentType==='image/png'?bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a':bytes.subarray(0,3).toString('hex')==='ffd8ff';
   if(!valid) throw new BadRequestException('File contents do not match the file type.');
-  const key=country+'/'+id();
+  return writeObject(country,contentType,bytes);
+}
+
+export async function writeObject(scope:string,contentType:string,bytes:Buffer) {
+  if(!/^[a-zA-Z0-9_-]+$/.test(scope)) throw new BadRequestException('Invalid storage scope.');
+  const key=scope+'/'+id();
   if(client) await client.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:bytes,ContentType:contentType}));
   else if(demo) {
-    await mkdir('./.data/files/'+country,{recursive:true});
+    await mkdir('./.data/files/'+scope,{recursive:true});
     await writeFile('./.data/files/'+key,bytes);
   } else throw new ServiceUnavailableException('Private file storage is not configured.');
   return key;
@@ -27,4 +32,10 @@ export async function readAttachment(key:string) {
   }
   if(demo) return readFile('./.data/files/'+key);
   throw new ServiceUnavailableException('Private file storage is not configured.');
+}
+
+export async function deleteObject(key:string) {
+  if(client) await client.send(new DeleteObjectCommand({Bucket:bucket,Key:key}));
+  else if(demo) await rm('./.data/files/'+key,{force:true});
+  else throw new ServiceUnavailableException('Private file storage is not configured.');
 }

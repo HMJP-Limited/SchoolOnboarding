@@ -110,3 +110,21 @@ export async function redeemInvite(store: Store, person: Actor, value: string) {
   if (!result.rows.length) throw new ForbiddenException('This invitation has expired or belongs to another email.');
   return {ok:true};
 }
+
+export async function mcpActor(req:Request,store:Store) {
+  const value=header(req,'authorization')||'';
+  if(!value.startsWith('Bearer '))throw new UnauthorizedException('Supply an administration MCP access token.');
+  const bearer=value.slice(7);
+  if(demo && process.env.DEMO_MCP_TOKEN && same(bearer,process.env.DEMO_MCP_TOKEN)) {
+    return {subject:'demo-owner',email:'operator@example.test',memberships:[{role:'owner',tenant_id:null,country:null}],scopes:['schoolops.read','schoolops.request']};
+  }
+  if(!keyset||!issuer)throw new UnauthorizedException('Administration identity provider is unavailable.');
+  try {
+    const {payload}=await jwtVerify(bearer,keyset,{issuer,audience:process.env.MCP_AUDIENCE||'schoolops-admin-mcp'});
+    const scopes=typeof payload.scope==='string'?payload.scope.split(/\s+/):[];
+    if(!payload.sub||!scopes.includes('schoolops.read'))throw new Error('Read scope required');
+    const memberships=(await store.query('SELECT id,role,country,tenant_id,email FROM memberships WHERE subject=$1 AND tenant_id IS NULL',[payload.sub])).rows;
+    if(!memberships.length)throw new Error('Operator membership required');
+    return {subject:payload.sub,email:memberships[0].email,memberships,scopes};
+  }catch{throw new UnauthorizedException('An authorized operator access token is required.');}
+}

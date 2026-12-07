@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useBrand } from './branding';
 import { ArrowLeft, ArrowRight, CheckCircle2, CircleAlert, ClipboardCheck } from 'lucide-react';
 import { api, Brand, Control, Empty, flag, moduleOptions, type Field, type Item } from './components';
 
@@ -9,6 +10,7 @@ export function PublicShell({children}:{children:React.ReactNode}) {
   return <main className="public-shell"><header><Link href="/"><Brand/></Link><Link href="/" className="button secondary"><ArrowLeft size={15}/>Portal</Link></header>{children}</main>;
 }
 export function Apply() {
+  const {setScope,brand}=useBrand();
   const [markets,setMarkets]=useState<Item[]>([]);
   const [draft,setDraft]=useState<Item>({});
   const [country,setCountry]=useState('');
@@ -26,6 +28,7 @@ export function Apply() {
       setReady(true);
     }).catch(e=>{setError(e.message);setReady(true);});
   },[]);
+  useEffect(()=>{setScope(country||'global');return ()=>setScope('global');},[country,setScope]);
   const market=markets.find(m=>m.code===country);
   const fields:Field[]=[
     {name:'name',label:'School display name',required:true},{name:'legalName',label:'Registered school name',required:true},
@@ -55,7 +58,7 @@ export function Apply() {
   }
   return <PublicShell><section className="apply-box">
     {result?<div className="success-state"><CheckCircle2 size={42}/><h1>Check your email</h1><p>Verify your email address to send your application to the review team.</p>{result.verificationUrl&&<Link className="button primary" href={result.verificationUrl}>Verify demo application<ArrowRight size={16}/></Link>}</div>:<>
-    <div className="apply-heading"><span className="feature-icon"><ClipboardCheck size={23}/></span><h1>Apply to SchoolOps</h1><p>Tell us about your institution. Our team will review your application and help set up your school.</p></div>
+    <div className="apply-heading"><span className="feature-icon"><ClipboardCheck size={23}/></span><h1>Apply to {brand.name}</h1><p>Tell us about your institution. Our team will review your application and help set up your school.</p></div>
     {!ready?<p className="loading"><span className="spinner"/>Loading available countries…</p>:!markets.length?<Empty text={error||'School applications are currently closed.'}/>:<form onSubmit={send}>
       <section className="form-section"><h2>School and contact details</h2><div className="form-grid">
         <label className="field full"><span>Country <span className="required">*</span></span><select value={country} onChange={event=>setCountry(event.target.value)}>{markets.map(item=><option key={item.code} value={item.code}>{flag(item.code)} {item.name}{item.state==='pilot'?' (invited schools)':''}</option>)}</select></label>

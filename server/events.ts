@@ -20,8 +20,8 @@ export async function changed(db: Database, tenantId: string, kind: string) {
 export function webhookSignature(secret: string, timestamp: string, body: string) {
   return createHmac('sha256',secret).update(timestamp+'.'+body).digest('hex');
 }
-export async function notify(db: Database, key: string, to: string, subject: string, body: string, country: string) {
-  await job(db,'email',key,{to,subject,body},country);
+export async function notify(db: Database, key: string, to: string, subject: string, body: string, country: string, extra: {replyTo?:string} = {}) {
+  await job(db,'email',key,{to,subject,body,...extra},country);
 }
 export function safeJob(row: Row) {
   return {id:row.id,country:row.country,kind:row.kind,state:row.state,attempts:row.attempts,available_at:row.available_at,

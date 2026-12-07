@@ -10,11 +10,18 @@ import { applicationSchema, approvalSchema, countrySchema, decideApproval, invit
   schoolInvite, snapshot, submitApplication, submitTicket, tenantEditSchema, ticketSchema, verifyApplication } from './operations';
 import { acceptAgreement, agreementDraft, agreementSchema } from './billing';
 import { audit, changed, notify } from './events';
-import { checkout, interswitchForm, paymentWebhook, reconcile, routeSchema, saveRoute } from './payments';
+import { checkout, interswitchForm, paymentWebhook, reconcile, routeSchema, saveRoute, testPaymentRoute } from './payments';
 import { integration } from './integration';
 import { media, readAttachment, writeAttachment } from './files';
 import { seed } from './seed';
-import { reports } from './reports';
+import { reports,reportFilters } from './reports';
+import { brandingUpload, publicBrand, removeBrand, requireScope, scopeSchema, settings, settingsPatch, slotSchema, updateSettings, uploadBrand } from './settings';
+import { calculateInvoice, invoiceProfileSchema, invoiceSettings, saveInvoiceProfile } from './tax';
+import { communicationWebhook, listProviders, providerSchema, saveProvider, testProvider } from './communications';
+import { contentList,contentSchema,inboundReply,postReply,replySchema,saveContent,searchSchema,searchTickets,supportUpdate,ticketDetails,updateTicket } from './support';
+import { exportSchema,exportStatus,fetchExport,requestExport } from './exports';
+import { invoiceDocument } from './documents';
+import { handleMcp,protectedResource } from './mcp';
 import { editSchema, readApplicationUpdate, saveApplicationUpdate } from './application-updates';
 import { startWorker } from './worker';
 
@@ -45,6 +52,8 @@ async function handle(req:Request,res:Response) {
       return {signedIn:Boolean(user),demo};
     }
   }
+  if(path[0]==='mcp'&&path.length===1)return handleMcp(store,req,res);
+  if(path[0]==='.well-known'&&path[1]==='oauth-protected-resource'&&method==='GET')return protectedResource();
   if(path[0]!=='v1') throw new NotFoundException();
   const [,area,key,action,next]=path;
   if(area==='markets' && method==='GET') return publicMarkets(store);
@@ -54,8 +63,73 @@ async function handle(req:Request,res:Response) {
   if(area==='apply' && method==='POST' && key==='verify') return verifyApplication(store,z.object({token:short}).parse(req.body).token);
   if(area==='payments' && key==='webhook' && action && method==='POST') return paymentWebhook(store,action,req);
   if(area==='sms' && key && action) return integration(req,store,key,action);
+  if(area==='brand'&&key==='assets'&&action&&method==='GET'){
+    const file=await one(store,`SELECT a.* FROM brand_assets a WHERE a.id=$1 AND EXISTS (
+      SELECT 1 FROM portal_settings s WHERE s.scope=a.scope AND s.brand->>a.slot=a.id)`,[action]);
+    if(!file)throw new NotFoundException('Brand asset not found.');
+    res.setHeader('Content-Type',file.content_type);
+    res.setHeader('Cache-Control','public, max-age=300');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.send(await readAttachment(file.object_key));
+    return;
+  }
+  if(area==='brand'&&method==='GET')return publicBrand(store,scopeSchema.parse(url.searchParams.get('country')||'global'));
+  if(area==='communications'&&key==='webhook'&&action&&method==='POST')return communicationWebhook(store,action,req);
+  if(area==='communications'&&key==='inbound'&&action&&method==='POST')return inboundReply(store,action,req);
   const user=await actor(req,store);
-  if(area==='reports' && method==='GET') return reports(store,user,url.searchParams.get('country')?countrySchema.parse(url.searchParams.get('country')):undefined);
+  if(area==='settings'&&key){
+    requireRole(user,[]);
+    const scope=scopeSchema.parse(key);
+    await requireScope(store,scope);
+    if(method==='GET'){
+      const result=await settings(store,scope);
+      const profiles=scope==='global'?[]:(await store.query('SELECT id,effective_on,revision,config FROM invoice_profiles WHERE country=$1 ORDER BY effective_on DESC,revision DESC LIMIT 30',[scope])).rows;
+      return {...result,profiles};
+    }
+    if(method==='POST'&&!action)return updateSettings(store,user,scope,settingsPatch.parse(req.body));
+    if(method==='POST'&&action==='brand')return uploadBrand(store,user,scope,brandingUpload.parse(req.body));
+    if(method==='POST'&&action==='clear-asset')return removeBrand(store,user,scope,z.object({slot:slotSchema}).parse(req.body).slot);
+    if(method==='POST'&&action==='invoices'&&scope!=='global')return saveInvoiceProfile(store,user,scope,invoiceProfileSchema.parse(req.body));
+    if(method==='POST'&&action==='tax-preview'&&scope!=='global'){
+      const preview=z.object({date:z.iso.date(),profile:invoiceProfileSchema.optional(),amount:z.number().int().min(0).max(1_000_000_000_000),taxCode:z.string().max(32).optional(),withholding:z.boolean().optional()}).parse(req.body);
+      const config=preview.profile||(await invoiceSettings(store,scope,{},preview.date)).config;
+      return calculateInvoice([{label:'Example invoice line',amount:preview.amount,taxCode:preview.taxCode}],config,preview.withholding);
+    }
+  }
+  if(area==='providers'){
+    if(method==='GET')return listProviders(store,user);
+    if(method==='POST'&&!key)return saveProvider(store,user,providerSchema.parse(req.body));
+    if(method==='POST'&&action==='test')return testProvider(store,user,key,z.object({to:short}).parse(req.body).to);
+  }
+  if(area==='routes'&&key&&action==='test'&&method==='POST')return testPaymentRoute(store,user,key,z.object({email:z.email()}).parse(req.body).email);
+  if(area==='reports'){
+    if(!key&&method==='GET')return reports(store,user,reportFilters.parse(Object.fromEntries(url.searchParams)));
+    if(key==='exports'&&method==='POST')return requestExport(store,user,exportSchema.parse(req.body));
+    if(key==='exports'&&!action&&method==='GET')return exportStatus(store,user);
+    if(key==='exports'&&action&&method==='GET'){
+      const file=await fetchExport(store,user,action);
+      res.setHeader('Content-Type',file.type);res.setHeader('Content-Disposition','attachment; filename="'+file.filename+'"');
+      res.send(await readAttachment(file.object));return;
+    }
+  }
+  if(area==='invoices'&&key&&method==='GET'&&action==='documents'){
+    const invoice=await one(store,'SELECT * FROM invoices WHERE id=$1',[key]);
+    if(!invoice)throw new NotFoundException();
+    requireRole(user,['finance','ops','school_owner','school_admin','school_billing'],invoice.country,invoice.tenant_id);
+    return {
+      receipts:(await store.query("SELECT id,amount,document,created_at FROM payments WHERE invoice_id=$1 AND provider<>'credit' AND state IN ('allocated','reversed')",[key])).rows,
+      credits:(await store.query("SELECT id,amount,document,created_at FROM adjustments WHERE invoice_id=$1 AND kind='credit'",[key])).rows,
+    };
+  }
+  if(area==='invoices'&&key&&method==='GET'&&action==='pdf'){
+    const kind=z.enum(['invoice','receipt','credit']).parse(url.searchParams.get('kind')||'invoice');
+    const file=await invoiceDocument(store,user,key,kind,url.searchParams.get('reference')||undefined);
+    res.setHeader('Content-Type','application/pdf');res.setHeader('Content-Disposition','attachment; filename="'+file.filename+'"');
+    res.send(file.bytes);return;
+  }
+  if(area==='support-content'&&method==='GET')return contentList(store,user,url.searchParams.get('country')?countrySchema.parse(url.searchParams.get('country')):undefined);
+  if(area==='support-content'&&method==='POST')return saveContent(store,user,contentSchema.parse(req.body));
+  if(area==='tickets'&&!key&&method==='GET')return searchTickets(store,user,searchSchema.parse(Object.fromEntries(url.searchParams)));
   if(area==='dashboard' && method==='GET') return snapshot(store,user,url.searchParams.get('country')?countrySchema.parse(url.searchParams.get('country')):undefined);
   if(area==='invite' && method==='POST') return redeemInvite(store,user,z.object({token:short}).parse(req.body).token);
   if(area==='countries' && method==='POST') return saveMarket(store,user,marketSchema.parse(req.body));
@@ -199,31 +273,9 @@ async function handle(req:Request,res:Response) {
     if(!ticket) throw new NotFoundException();
     requireRole(user,['ops','support','school_owner','school_admin','school_support'],ticket.country,ticket.tenant_id);
     const staff=can(user,['ops','support'],ticket.country);
-    if(method==='GET' && !action) {
-      const messages=(await store.query('SELECT * FROM messages WHERE ticket_id=$1 AND (internal=false OR $2) ORDER BY created_at',[key,staff])).rows;
-      const attachments=(await store.query('SELECT id,filename,content_type,internal FROM attachments WHERE ticket_id=$1 AND (internal=false OR $2) ORDER BY filename',[key,staff])).rows;
-      return {ticket,messages,attachments};
-    }
-    if(method==='POST' && action==='reply') {
-      const input=z.object({body:content,internal:z.boolean().default(false)}).parse(req.body);
-      if(input.internal && !staff) throw new BadRequestException('Internal notes are for staff.');
-      return store.transaction(async db=>{
-        const message=id();
-        await db.query('INSERT INTO messages(id,ticket_id,tenant_id,country,author,body,internal) VALUES($1,$2,$3,$4,$5,$6,$7)',[message,key,ticket.tenant_id,ticket.country,user.email,input.body,input.internal]);
-        if(staff && !input.internal) {
-          const tenant=await getTenant(db,ticket.tenant_id);
-          await notify(db,'support:'+message,tenant.email,'Reply to '+ticket.title,'Read the latest reply in your school portal.',ticket.country);
-        }
-        return {ok:true};
-      });
-    }
-    if(method==='POST' && action==='update') {
-      requireRole(user,['ops','support'],ticket.country);
-      const input=z.object({state:z.enum(['open','in_progress','resolved']),owner:z.string().max(180),priority:z.enum(['normal','high','urgent'])}).parse(req.body);
-      await store.query('UPDATE tickets SET state=$2,owner=$3,priority=$4 WHERE id=$1',[key,input.state,input.owner,input.priority]);
-      await audit(store,user.email,'support.updated',ticket.title,ticket.country,ticket.tenant_id);
-      return {ok:true};
-    }
+    if(method==='GET' && !action)return ticketDetails(store,user,key);
+    if(method==='POST' && action==='reply')return postReply(store,user,key,replySchema.parse(req.body));
+    if(method==='POST' && action==='update')return updateTicket(store,user,key,supportUpdate.parse(req.body));
     if(method==='POST' && action==='attachment') {
       const input=applicationFileSchema.extend({internal:z.boolean().default(false)}).parse(req.body);
       if(input.internal && !staff) throw new BadRequestException('Internal files are for staff.');

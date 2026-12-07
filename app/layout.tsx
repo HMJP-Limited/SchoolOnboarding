@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { BrandProvider } from './branding';
 
 export const metadata:Metadata={
   title:'SchoolOps | School operations',
   description:'School onboarding, billing, and support across your markets.',
 };
 export default function Layout({children}:{children:React.ReactNode}) {
-  return <html lang="en"><body>{children}</body></html>;
+  return <html lang="en" suppressHydrationWarning><body><BrandProvider>{children}</BrandProvider></body></html>;
 }

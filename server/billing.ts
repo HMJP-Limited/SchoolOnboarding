@@ -3,26 +3,31 @@ import { z } from 'zod';
 import { id, json, one, type Database, type Row } from './db';
 import { addDays, currencyCode, modules, nextPeriod, today } from './policy';
 import { changed, notify } from './events';
+import { settings } from './settings';
+import { calculateInvoice, invoiceLines, invoiceSettings, nextDocumentNumber, profileAt, taxCode } from './tax';
 
+const optionalDiscount=z.number().int().min(0).max(10000).optional();
 const minor=z.number().int().min(0).max(1_000_000_000_000);
 export const dateSchema=z.iso.date();
 export const agreementSchema=z.object({
   model:z.enum(['fixed','per_student','custom']), currency:z.string().regex(currencyCode), interval:z.enum(['monthly','annual']),
-  amount:minor, addOns:z.array(z.object({label:z.string().trim().min(1).max(140),amount:minor})).max(25).default([]),
+  amount:minor,taxCode:taxCode.optional(),discountBps:optionalDiscount,withholding:z.boolean().optional(), addOns:z.array(z.object({label:z.string().trim().min(1).max(140),amount:minor,taxCode:taxCode.optional(),discountBps:optionalDiscount})).max(25).default([]),
   modules:z.array(z.enum(modules)).min(1).max(modules.length), paymentTerms:z.enum(['prepaid','credit']).default('prepaid'),
-  dueDays:z.number().int().min(0).max(90).default(0), effectiveOn:dateSchema, studentLimit:z.number().int().positive().optional(),
+  dueDays:z.number().int().min(0).max(120).optional(), effectiveOn:dateSchema, studentLimit:z.number().int().positive().optional(),
 });
 
 export async function agreementDraft(db: Database, tenant: Row, input: z.infer<typeof agreementSchema>) {
   const country=await one(db,'SELECT config FROM countries WHERE code=$1',[tenant.country]);
   if (!country?.config.currencies.includes(input.currency)) throw new BadRequestException('Currency is not enabled for this country.');
-  if (!country.config.issuer) throw new BadRequestException('Configure the country invoice issuer first.');
-  if (input.paymentTerms==='credit' && input.dueDays<1) throw new BadRequestException('Credit terms require a due period.');
+  const profile=await profileAt(db,tenant.country,input.effectiveOn);
+  if (!country.config.issuer && !profile) throw new BadRequestException('Configure the country invoice issuer first.');
+  if (input.paymentTerms==='credit' && (input.dueDays??profile?.config.dueDays??0)<1) throw new BadRequestException('Credit terms require a due period.');
   await db.query('SELECT id FROM tenants WHERE id=$1 FOR UPDATE',[tenant.id]);
   const previous=await one(db,'SELECT COALESCE(MAX(version),0)::int AS version FROM agreements WHERE tenant_id=$1',[tenant.id]);
   const key=id();
+  const {general}=await settings(db,tenant.country);
   const terms={...input,issuer:country.config.issuer,taxNumber:country.config.taxNumber,taxBps:country.config.taxBps,
-    termsVersion:country.config.termsVersion,termsText:country.config.termsText,graceDays:country.config.graceDays};
+    termsVersion:country.config.termsVersion,termsText:country.config.termsText,graceDays:general.defaultGraceDays??country.config.graceDays};
   await db.query(`INSERT INTO agreements(id,tenant_id,country,version,terms,state,effective_on)
     VALUES($1,$2,$3,$4,$5,'offered',$6)`,[key,tenant.id,tenant.country,previous!.version+1,json(terms),input.effectiveOn]);
   await notify(db,'agreement:'+key,tenant.email,'School agreement ready','An agreement is ready to review in the school portal.',tenant.country);
@@ -60,21 +65,21 @@ export async function issueInvoice(db: Database, agreement: Row, tenant: Row, pe
   if (terms.model==='per_student' && (!count || (terms.studentLimit && count.count>terms.studentLimit))) {
     throw new ConflictException('Finance must approve an eligible student count for this period.');
   }
-  const base=terms.amount*(count?.count ?? 1);
-  const lines=[{label:terms.model==='per_student'?'Per-student licence':'School licence',amount:base},...terms.addOns];
-  const subtotal=lines.reduce((sum,line)=>sum+line.amount,0);
-  if (!Number.isSafeInteger(subtotal) || subtotal>1_000_000_000_000) throw new ConflictException('Invoice amount exceeds the supported limit.');
-  const tax=Math.round(subtotal*Number(terms.taxBps||0)/10_000);
-  const total=subtotal+tax;
+  const {profileId,config,brand}=await invoiceSettings(db,tenant.country,terms,period);
+  const calculated=calculateInvoice(invoiceLines(terms,count?.count??1),config,terms.withholding);
+  const total=calculated.amountDue;
   const key=id();
-  const due=addDays(period,terms.dueDays);
+  const due=addDays(period,terms.dueDays??config.dueDays);
   const end=nextPeriod(period,terms.interval,Number(String(agreement.effective_on).slice(8,10)));
-  const number=tenant.country+'-'+period.slice(0,4)+'-'+key.slice(0,13).toUpperCase();
+  const number=await nextDocumentNumber(db,tenant.country,'invoice',config.invoiceSeries,period);
   await db.query(`INSERT INTO invoices(id,tenant_id,country,agreement_id,currency,amount,state,number,period,service_end,due_on,snapshot)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
     [key,tenant.id,tenant.country,agreement.id,terms.currency,total,total===0?'paid':'open',number,period,end,due,
-      json({issuer:terms.issuer,taxNumber:terms.taxNumber,schoolName:tenant.name,billingAddress:tenant.profile?.billingAddress||tenant.profile?.address,
-        termsVersion:terms.termsVersion,agreementVersion:agreement.version,count:count?{quantity:count.count,revision:count.revision,source:count.source}:null,lines,tax})]);
+      json({issuer:config.issuer,issuerAddress:config.address,contactEmail:config.contactEmail,taxNumber:config.taxNumber,
+        invoiceProfileId:profileId,taxRules:config.rules,rounding:config.rounding,brand,receiptSeries:config.receiptSeries,creditSeries:config.creditSeries,
+        paymentInstructions:config.paymentInstructions,footer:config.footer,schoolName:tenant.profile?.legalName||tenant.name,buyerTaxNumber:tenant.profile?.buyerTaxNumber,
+        billingEmail:tenant.profile?.billingEmail||tenant.email,billingAddress:tenant.profile?.billingAddress||tenant.profile?.address,
+        termsVersion:terms.termsVersion,agreementVersion:agreement.version,count:count?{quantity:count.count,revision:count.revision,source:count.source}:null,...calculated})]);
   await db.query('UPDATE agreements SET next_invoice_on=$2 WHERE id=$1 AND next_invoice_on=$3',[agreement.id,end,period]);
   if (total===0 || terms.paymentTerms==='credit') {
     await grantCoverage(db,tenant,period,total===0?end:addDays(due,1),terms.graceDays,terms.paymentTerms==='credit'&&total>0);
@@ -82,7 +87,9 @@ export async function issueInvoice(db: Database, agreement: Row, tenant: Row, pe
     await db.query(`UPDATE tenants SET grace_until=GREATEST(COALESCE(grace_until,access_until),$2::date) WHERE id=$1`,[tenant.id,addDays(period,terms.graceDays??7)]);
     await changed(db,tenant.id,'tenant.access.changed');
   }
-  await notify(db,'invoice:'+key,tenant.email,'Invoice '+number,'There is a new invoice in your school portal.',tenant.country);
+  await notify(db,'invoice:'+key,tenant.profile?.billingEmail||tenant.email,'Invoice '+number,'There is a new invoice in your school portal.',tenant.country);
+  const {tenantText}=await import('./support');
+  await tenantText(db,tenant,'invoice:'+key,'SchoolOps invoice '+number+' is available in your school portal.');
   return key;
 }
 
@@ -107,13 +114,18 @@ export async function applyPayment(db: Database, invoiceId: string, payment: {id
     return 'exception';
   }
   await db.query(`UPDATE payments SET state='allocated',amount=$2,detail=$3 WHERE id=$1`,[row.id,payment.amount,payment.detail||null]);
+  if(row.provider!=='credit') {
+    const day=today();
+    const number=await nextDocumentNumber(db,invoice.country,'receipt',invoice.snapshot.receiptSeries||invoice.country+'R',day);
+    await db.query('UPDATE payments SET document=$2 WHERE id=$1',[row.id,json({number,date:day,amount:payment.amount,reference:row.reference,provider:row.provider})]);
+  }
   const fullyPaid=remaining===payment.amount;
   await db.query(`UPDATE invoices SET allocated=allocated+$2,state=$3 WHERE id=$1`,[invoice.id,payment.amount,fullyPaid?'paid':'partial']);
   const agreement=await one(db,'SELECT * FROM agreements WHERE id=$1',[invoice.agreement_id]);
   const tenant=await one(db,'SELECT * FROM tenants WHERE id=$1',[invoice.tenant_id]);
   if (fullyPaid && agreement && tenant && ['accepted','nonrenewing'].includes(agreement.state)) {
     await grantCoverage(db,tenant,String(invoice.period),String(invoice.service_end),agreement.terms.graceDays,false);
-    await notify(db,'receipt:'+row.id,tenant.email,'Payment received','A payment was applied to invoice '+invoice.number+'.',invoice.country);
+    await notify(db,'receipt:'+row.id,tenant.profile?.billingEmail||tenant.email,'Payment received','A payment was applied to invoice '+invoice.number+'.',invoice.country);
   }
   return 'allocated';
 }

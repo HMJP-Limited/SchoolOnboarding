@@ -106,13 +106,17 @@ export function Billing({data,countryName,actions,run,show}:{data:Item;countryNa
   const totals=amountGroups(data.invoices.map((row:Item)=>({...row,balance:Number(row.amount)-Number(row.allocated)})),'balance');
   const school=(key:string)=>data.tenants.find((row:Item)=>row.id===key);
   const rows=data.invoices.filter((row:Item)=>(row.number+' '+(school(row.tenant_id)?.name||'')).toLowerCase().includes(search.toLowerCase()));
-  function viewInvoice(row:Item) {
+  async function viewInvoice(row:Item) {
+    const documents=await api('/v1/invoices/'+row.id+'/documents').catch(()=>({receipts:[],credits:[]}));
     show({title:row.number,description:(school(row.tenant_id)?.name||'School')+' · '+countryName(row.country),
       detail:<div className="detail-grid">
         <Name label="Invoice issuer">{row.snapshot.issuer||'—'}</Name><Name label="Due date">{date(row.due_on)}</Name>
         {row.snapshot.lines?.map((line:Item,index:number)=><Name key={index} label={line.label}>{currency(line.amount,row.currency)}</Name>)}
         <Name label="Tax">{currency(row.snapshot.tax||0,row.currency)}</Name><Name label="Total">{currency(row.amount,row.currency)}</Name>
         <Name label="Paid">{currency(row.allocated,row.currency)}</Name><Name label="Balance">{currency(Number(row.amount)-Number(row.allocated),row.currency)}</Name>
+        <div className="inline-tools full"><a className="button secondary small" href={'/api/v1/invoices/'+row.id+'/pdf'}>Invoice PDF</a>
+        {documents.receipts.map((doc:Item)=><a className="button secondary small" key={doc.id} href={'/api/v1/invoices/'+row.id+'/pdf?kind=receipt&reference='+doc.id}>Receipt {doc.document?.number||currency(doc.amount,row.currency)}</a>)}
+        {documents.credits.map((doc:Item)=><a className="button secondary small" key={doc.id} href={'/api/v1/invoices/'+row.id+'/pdf?kind=credit&reference='+doc.id}>Credit note {doc.document?.number||currency(doc.amount,row.currency)}</a>)}</div>
       </div>,cancel:'Close'});
   }
   return <><Heading name="Billing" sub="Manage agreements, invoices, and collections in their original currencies.">
@@ -141,60 +145,6 @@ export function Billing({data,countryName,actions,run,show}:{data:Item;countryNa
   </>;
 }
 
-export function Support({data,countryName,actions,ticketId,run,show}:{data:Item;countryName:MarketName;actions:Actions;ticketId?:string;run:Run;show:Show}) {
-  const [search,setSearch]=useState('');
-  const [ticketState,setTicketState]=useState('all');
-  const [detail,setDetail]=useState<Item>();
-  const [error,setError]=useState('');
-  const refresh=()=>api('/v1/tickets/'+ticketId).then(setDetail).catch(e=>setError(e.message));
-  useEffect(()=>{
-    if(!ticketId)return;
-    let current=true;
-    api('/v1/tickets/'+ticketId).then(value=>{if(current){setDetail(value);setError('');}}).catch(e=>{if(current)setError(e.message);});
-    return ()=>{current=false;};
-  },[ticketId]);
-  const item=data.tickets.find((row:Item)=>row.id===ticketId);
-  const operator=data.actor.operator;
-  if(ticketId) return <><Link href="/support" className="back"><ArrowLeft size={16}/>Support</Link>
-    {!item?<Empty text="This ticket is outside the selected account."/>:<>
-      <Heading name={item.title} sub={countryName(item.country)+' · Opened '+date(item.created_at)}>
-        <Badge value={item.state}/>{operator&&<button className="button secondary" onClick={()=>show({
-          title:'Update support ticket',fields:[{name:'state',label:'Status',value:item.state,options:['open','in_progress','resolved'].map(value=>({value,label:title(value)}))},
-            {name:'owner',label:'Assigned staff member',value:item.owner||data.actor.email},
-            {name:'priority',label:'Priority',value:item.priority,options:['normal','high','urgent'].map(value=>({value,label:title(value)}))}],
-          onSubmit:async values=>{await run('/v1/tickets/'+item.id+'/update',values,'Support ticket updated.');await refresh();},
-        })}>Update ticket</button>}</Heading>
-      <Card name="Conversation" tools={<Badge value={item.priority}/>}>
-        {error&&<p className="error padded">{error}</p>}{detail && detail.ticket.id===item.id&&<div className="thread">{detail.messages.map((message:Item)=><article key={message.id} className={message.internal?'private-note':''}>
-          <div><strong>{message.author}</strong><small>{date(message.created_at)}{message.internal?' · Internal note':''}</small></div><p className="preserve">{message.body}</p>
-        </article>)}{detail.attachments.map((file:Item)=><a href={'/api/v1/attachments/'+file.id} key={file.id}>{file.filename}</a>)}</div>}
-        <div className="card-footer"><button className="button primary" onClick={()=>show({title:'Reply to ticket',fields:[
-          {name:'body',label:'Message',type:'textarea',full:true,required:true},...(operator?[{name:'internal',label:'Internal note',type:'checkbox'}]:[])],
-          onSubmit:async values=>{await run('/v1/tickets/'+item.id+'/reply',values,'Reply added.');await refresh();},
-        })}>Reply</button>
-        <label className="button secondary upload"><Upload size={15}/>Attach file<input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={async event=>{
-          const file=event.target.files?.[0]; if(!file)return;
-          setError('');
-          if(file.size>2*1024*1024){setError('Files must be 2 MB or smaller.');return;}
-          try{
-            const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
-            await run('/v1/tickets/'+item.id+'/attachment',{filename:file.name,type:file.type,data:encoded},'Attachment uploaded.');
-            await refresh();
-          }catch(e){setError((e as Error).message);}
-        }}/></label></div>
-      </Card>
-    </>}
-  </>;
-  const rows=data.tickets.filter((item:Item)=>(ticketState==='all'||ticketState===item.state)&&item.title.toLowerCase().includes(search.toLowerCase()));
-  return <><Heading name="Support" sub="Track school requests, assignments, and response deadlines."><button className="button primary" disabled={!data.tenants.length} onClick={actions.createTicket}><Plus size={17}/>New ticket</button></Heading>
-    <section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search tickets…"/><select aria-label="Ticket status" value={ticketState} onChange={e=>setTicketState(e.target.value)}><option value="all">All statuses</option>{['open','in_progress','resolved'].map(value=><option key={value} value={value}>{title(value)}</option>)}</select></div>
-    {rows.length?<Table head={['Ticket','Country','Priority','Owner','Response due','Status','']}>{rows.map((item:Item)=><tr key={item.id}><td>
-      <Link className="record" href={'/support/'+item.id}><span className="metric-icon mint"><Headphones size={16}/></span><span><strong>{item.title}</strong><small>{data.tenants.find((row:Item)=>row.id===item.tenant_id)?.name||'School support'}</small></span></Link></td>
-      <td><Country code={item.country} name={countryName(item.country)}/></td><td><Badge value={item.priority}/></td><td>{item.owner||'Unassigned'}</td><td>{date(item.due_at)}</td><td><Badge value={item.state}/></td><td><Link href={'/support/'+item.id} className="icon-button" aria-label={'Open '+item.title}><ChevronRight size={17}/></Link></td>
-    </tr>)}</Table>:<Empty text="No tickets match these filters."/>}</section>
-  </>;
-}
-
 export function Integrations({data,countryName,run}:{data:Item;countryName:MarketName;run:Run}) {
   const [error,setError]=useState('');
   return <><Heading name="Integrations" sub="Track the dedicated SMS deployment and delivery queue for each country."/>
@@ -213,47 +163,6 @@ export function Integrations({data,countryName,run}:{data:Item;countryName:Marke
   </>;
 }
 
-export function Reports({country,countryName}:{country:string;countryName:MarketName}) {
-  const [report,setReport]=useState<Item>();
-  const [error,setError]=useState('');
-  useEffect(()=>{
-    let current=true;
-    api('/v1/reports'+(country?'?country='+country:'')).then(value=>{if(current){setReport(value);setError('');}}).catch(e=>{if(current)setError(e.message);});
-    return ()=>{current=false;};
-  },[country]);
-  const finance:Item[]=report?.finance||[];
-  const operations:Item[]=report?.operations||[];
-  const adjustments:Item[]=report?.adjustments||[];
-  const totals=amountGroups(finance.map(row=>({...row,amount:row.receivables})));
-  return <><Heading name="Reports" sub="See country performance and consolidated financial totals by currency.">
-    <Export onClick={()=>download('financial-report.csv',[['Country','Currency','Invoiced minor units','Applied minor units','Receivables minor units','Overdue invoices'],...finance.map(row=>[row.country,row.currency,row.billed,row.applied,row.receivables,row.overdue])])}/>
-  </Heading>
-    {error&&<p className="error">{error}</p>}
-    <div className="currency-grid">{totals.map(([code,amount])=><div className="card money-card" key={code}><span className="metric-icon mint"><Activity size={19}/></span><span><small>{code} total receivables</small><strong>{currency(amount,code)}</strong></span></div>)}</div>
-    <Card name="Operations by country"><Table head={['Country','Schools','Active','Applications to review','Open tickets','Overdue tickets','Modules ready']}>
-      {operations.map(row=><tr key={row.country}><td><Country code={row.country} name={countryName(row.country)}/></td><td>{row.schools}</td><td>{row.active}</td><td>{row.review}</td><td>{row.tickets}</td><td>{row.overdue}</td><td>{row.ready}</td></tr>)}
-    </Table></Card><div className="stack-section"><Card name="Financial totals" sub="Amounts are reported in the original invoice currency.">
-      {finance.length?<Table head={['Country','Currency','Invoiced','Applied to invoices','Receivables','Overdue']}>{finance.map(row=><tr key={row.country+row.currency}><td><Country code={row.country} name={countryName(row.country)}/></td><td>{row.currency}</td><td>{currency(row.billed,row.currency)}</td><td>{currency(row.applied,row.currency)}</td><td>{currency(row.receivables,row.currency)}</td><td>{row.overdue}</td></tr>)}</Table>:<Empty text="No financial records in this view."/>}
-    </Card></div>
-    {!!adjustments.length&&<div className="stack-section"><Card name="Credits, refunds, and reversals"><Table head={['Country','Currency','Type','Total']}>
-      {adjustments.map(row=><tr key={row.country+row.currency+row.kind}><td><Country code={row.country} name={countryName(row.country)}/></td><td>{row.currency}</td><td>{title(row.kind)}</td><td>{currency(row.amount,row.currency)}</td></tr>)}
-    </Table></Card></div>}
-  </>;
-}
-
-export function Settings({data,run,actions}:{data:Item;run:Run;actions:Actions}) {
-  const [error,setError]=useState('');
-  return <><Heading name="Settings" sub="Configure operating policies and staff access.">
-    {data.actor.owner&&<button className="button primary" onClick={actions.staff}><Plus size={17}/>Grant staff access</button>}
-  </Heading><div className="overview-grid"><Card name="Approval policy" sub="Choose who can complete sensitive finance and access actions.">
-    <form className="padded settings-form" onSubmit={event=>{event.preventDefault();setError('');void run('/v1/controls',{key:'approvals',value:new FormData(event.currentTarget).get('value')},'Approval policy updated.').catch(e=>setError(e.message));}}>
-      <Control field={{name:'value',label:'Approval mode',value:data.controls.approvals,options:[{value:'two_person',label:'Two-person approval'},{value:'direct',label:'Authorized staff act directly'},{value:'owner',label:'Owner-only approval'}]}}/>
-      {data.actor.owner&&<button className="button primary">Save approval policy</button>}
-    </form>
-  </Card><Card name="SMS outage policy" sub="Set how long existing sessions can use a cached access decision.">
-    <form className="padded settings-form" onSubmit={event=>{event.preventDefault();setError('');void run('/v1/controls',{key:'outage',value:new FormData(event.currentTarget).get('value')},'Outage policy updated.').catch(e=>setError(e.message));}}>
-      <Control field={{name:'value',label:'Verification mode',value:data.controls.outage,options:[{value:'live',label:'Live verification only'},{value:'short',label:'Cache up to 60 seconds'},{value:'long',label:'Cache up to 15 minutes'}]}}/>
-      {data.actor.owner&&<button className="button primary">Save outage policy</button>}
-    </form>
-  </Card></div>{error&&<p className="error">{error}</p>}</>;
-}
+export {Reports} from './report-view';
+export {Support} from './support-view';
+export {Settings} from './settings';

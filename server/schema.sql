@@ -151,3 +151,75 @@ ALTER TABLE applications ADD COLUMN IF NOT EXISTS edit_hash text;
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS edit_expires timestamptz;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS exported_at timestamptz;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS retain_until date;
+
+CREATE TABLE IF NOT EXISTS portal_settings (
+  scope text PRIMARY KEY,
+  general jsonb NOT NULL DEFAULT '{}', brand jsonb NOT NULL DEFAULT '{}',
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS brand_assets (
+  id text PRIMARY KEY, scope text NOT NULL, slot text NOT NULL, object_key text NOT NULL,
+  content_type text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS invoice_profiles (
+  id text PRIMARY KEY, country text NOT NULL REFERENCES countries(code), effective_on date NOT NULL,
+  revision int NOT NULL, config jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (country,effective_on,revision)
+);
+CREATE TABLE IF NOT EXISTS document_sequences (
+  country text NOT NULL REFERENCES countries(code), kind text NOT NULL, series text NOT NULL, year int NOT NULL,
+  last_value bigint NOT NULL, PRIMARY KEY (country,kind,series,year)
+);
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS route_snapshot jsonb;
+ALTER TABLE adjustments ADD COLUMN IF NOT EXISTS document jsonb;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS document jsonb;
+
+CREATE TABLE IF NOT EXISTS communication_providers (
+  id text PRIMARY KEY, country text NOT NULL DEFAULT '', channel text NOT NULL CHECK(channel IN ('email','text')),
+  driver text NOT NULL, name text NOT NULL, mode text NOT NULL CHECK(mode IN ('test','live')),
+  priority int NOT NULL, enabled boolean NOT NULL, config jsonb NOT NULL, credential_ref text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS provider_secrets (
+  ref text PRIMARY KEY, ciphertext text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS communication_deliveries (
+  id text PRIMARY KEY, job_id text UNIQUE NOT NULL REFERENCES jobs(id), country text,
+  provider_id text REFERENCES communication_providers(id), channel text NOT NULL,
+  external_id text, state text NOT NULL, error text, updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(provider_id,external_id)
+);
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS team text NOT NULL DEFAULT 'General';
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS first_response_at timestamptz;
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS resolution_due_at timestamptz;
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS resolved_at timestamptz;
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS last_activity_at timestamptz;
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS escalated_at timestamptz;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS inbound_ref text UNIQUE;
+CREATE INDEX IF NOT EXISTS support_activity ON tickets(country,team,state,last_activity_at);
+CREATE TABLE IF NOT EXISTS support_content (
+  id text PRIMARY KEY, country text NOT NULL, kind text NOT NULL CHECK(kind IN ('article','template')),
+  title text NOT NULL, body text NOT NULL, published boolean NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS support_drafts (
+  id text PRIMARY KEY, ticket_id text NOT NULL, tenant_id text NOT NULL, country text NOT NULL,
+  subject text NOT NULL, body text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY(ticket_id,tenant_id,country) REFERENCES tickets(id,tenant_id,country)
+);
+CREATE TABLE IF NOT EXISTS report_exports (
+  id text PRIMARY KEY, subject text NOT NULL, country text, report text NOT NULL,
+  format text NOT NULL, filters jsonb NOT NULL, state text NOT NULL,
+  object_key text, created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL,
+  error text
+);
+ALTER TABLE routes ADD COLUMN IF NOT EXISTS mode text;
+UPDATE routes SET mode=CASE WHEN config->>'mode'='test' THEN 'test' ELSE 'live' END WHERE mode IS NULL;
+ALTER TABLE routes ALTER COLUMN mode SET DEFAULT 'live';
+ALTER TABLE routes ALTER COLUMN mode SET NOT NULL;
+ALTER TABLE routes DROP CONSTRAINT IF EXISTS routes_country_currency_provider_merchant_method_key;
+CREATE UNIQUE INDEX IF NOT EXISTS routes_country_mode_key ON routes(country,currency,provider,merchant,method,mode);
+CREATE TABLE IF NOT EXISTS payment_route_tests (
+  id text PRIMARY KEY, route_id text NOT NULL REFERENCES routes(id), reference text NOT NULL UNIQUE,
+  country text NOT NULL REFERENCES countries(code), currency text NOT NULL, amount bigint NOT NULL,
+  route_snapshot jsonb NOT NULL, state text NOT NULL DEFAULT 'pending', created_at timestamptz NOT NULL DEFAULT now()
+);

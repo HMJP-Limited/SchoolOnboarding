@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardList, Globe2, Headphones, LayoutDashboard, Menu, Plus, ReceiptText, Settings2, ShieldCheck, SquareChartGantt, Webhook, X } from 'lucide-react';
 import { actions } from './actions';
+import { useBrand } from './branding';
 import { api, Avatar, Badge, Brand, Country, date, download, Empty, Export, flag, Go, LinkButton, Modal, SearchField, Table, title, type Item, type ModalData } from './components';
 import { Apply, ApplicationUpdate, Confirm, InterswitchCheckout, PublicShell } from './public';
 import { Billing, Countries, Integrations, Reports, SchoolDetails, Settings, Support } from './views';
@@ -52,6 +53,8 @@ export default function Portal() {
   const [mobile,setMobile]=useState(false);
   const [profile,setProfile]=useState(false);
   const [notifications,setNotifications]=useState(false);
+  const {setScope}=useBrand();
+  useEffect(()=>{setScope(country||'global');},[country,setScope]);
   const publicRoute=['/apply','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
   const reload=useCallback(async (market?:string)=>{
     const result=await api('/v1/dashboard'+(market?'?country='+market:''));
@@ -106,11 +109,11 @@ export default function Portal() {
     <><PageHead heading={operator?'Schools':'My schools'} body={operator?'Manage school accounts, campuses, and activation.':'Manage your school profile and contacts.'}><Export onClick={exports}/>{data.actor.owner&&<button className="button primary" onClick={controls.group}><Plus size={17}/>Link school group</button>}</PageHead>
       <Schools schools={data.tenants} countryName={countryName} groups={data.groups}/></>;
   else if(section==='/billing')view=<Billing {...{data,countryName,run}} actions={controls} show={setModal}/>;
-  else if(section==='/support')view=<Support {...{data,countryName,run}} actions={controls} ticketId={pathname.split('/')[2]} show={setModal}/>;
+  else if(section==='/support')view=<Support {...{data,country,countryName,run}} actions={controls} ticketId={pathname.split('/')[2]} show={setModal}/>;
   else if(section==='/countries'&&operator)view=<Countries data={data} actions={controls}/>;
   else if(section==='/integrations'&&operator)view=<Integrations {...{data,countryName,run}}/>;
   else if(section==='/reports'&&operator)view=<Reports {...{country,countryName}}/>;
-  else if(section==='/settings'&&operator)view=<Settings {...{data,run}} actions={controls}/>;
+  else if(section==='/settings'&&operator)view=<Settings {...{data,run}} actions={controls} show={setModal}/>;
   else view=<Empty text="This page is outside your account scope."/>;
   return <div className="shell">
     {mobile&&<button className="mobile-scrim" aria-label="Close navigation" onClick={()=>setMobile(false)}/>}

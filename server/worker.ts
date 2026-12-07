@@ -1,13 +1,15 @@
 import { pathToFileURL } from 'node:url';
-import nodemailer from 'nodemailer';
 import { type Store, Store as DatabaseStore, demo, id, one } from './db';
 import { allowedHost } from './operations';
 import { applyAgreement, issueInvoice } from './billing';
 import { audit, changed, job, notify, webhookSignature } from './events';
+import { sendCommunication } from './communications';
+import { escalateTickets } from './support';
+import { settings } from './settings';
+import { deleteObject } from './files';
 import { addDays, schoolStatus, today } from './policy';
 
 export function startWorker(store:Store) {
-  const smtp=process.env.SMTP_URL?nodemailer.createTransport(process.env.SMTP_URL):null;
   let running=false, lastSchedule=0;
   const tick=async()=>{
     if(running) return;
@@ -20,14 +22,15 @@ export function startWorker(store:Store) {
         } catch(e) { console.error('Schedule failed:',e instanceof Error?e.message:'unknown error'); }
       }
       const row=await one(store,`WITH ready AS (
-        SELECT id FROM jobs WHERE kind IN ('email','webhook') AND ((state='pending' AND available_at<=now()) OR (state='running' AND claimed_at<now()-interval '2 minutes'))
+        SELECT id FROM jobs WHERE kind IN ('email','text','webhook','report-export') AND ((state='pending' AND available_at<=now()) OR (state='running' AND claimed_at<now()-interval '2 minutes'))
         ORDER BY available_at FOR UPDATE SKIP LOCKED LIMIT 1)
         UPDATE jobs SET state='running',attempts=attempts+1,claimed_at=now() FROM ready WHERE jobs.id=ready.id RETURNING jobs.*`);
       if(!row) return;
       try {
-        if(row.kind==='email') {
-          if(smtp && process.env.SMTP_FROM) await smtp.sendMail({from:process.env.SMTP_FROM,to:row.payload.to,subject:row.payload.subject,text:row.payload.body});
-          else if(!demo) throw new Error('SMTP transport not configured');
+        if(row.kind==='email'||row.kind==='text') {
+          await sendCommunication(store,row);
+        } else if(row.kind==='report-export') {
+          await (await import('./exports')).processExport(store,row.payload.id);
         } else {
           const deployment=await one(store,'SELECT * FROM deployments WHERE id=$1 AND country=$2',[row.payload.deploymentId,row.country]);
           if (!deployment?.webhook_url) {
@@ -45,7 +48,9 @@ export function startWorker(store:Store) {
       } catch(e) {
         const delay=Math.min(3600,15*2**Math.min(row.attempts,9));
         await store.query(`UPDATE jobs SET state=$3,error=$4,available_at=now()+($5::int*interval '1 second') WHERE id=$1 AND attempts=$2`,
-          [row.id,row.attempts,row.attempts<8?'pending':'failed',e instanceof Error?e.message.slice(0,180):'Delivery failed',delay]);
+          [row.id,row.attempts,row.attempts<8?'pending':'failed',row.kind==='email'||row.kind==='text'?'Provider delivery failed':e instanceof Error?e.message.slice(0,180):'Delivery failed',delay]);
+        if(row.attempts>=8&&row.kind==='report-export') await store.query("UPDATE report_exports SET state='failed',error='Export failed' WHERE id=$1 AND state<>'ready'",[row.payload.id]);
+        if(row.attempts>=8&&(row.kind==='email'||row.kind==='text')) await store.query("UPDATE communication_deliveries SET state='failed' WHERE job_id=$1 AND state='retrying'",[row.id]);
       }
     } catch(e) {
       console.error('Worker failed:',e instanceof Error?e.message:'unknown error');
@@ -57,6 +62,14 @@ export function startWorker(store:Store) {
 }
 
 export async function schedule(store: Store) {
+  await escalateTickets(store);
+  const expired=await store.query('SELECT id,object_key FROM report_exports WHERE expires_at<=now() ORDER BY expires_at LIMIT 30');
+  for(const file of expired.rows) {
+    try {
+      if(file.object_key)await deleteObject(file.object_key);
+      await store.query('DELETE FROM report_exports WHERE id=$1 AND expires_at<=now()',[file.id]);
+    } catch {/* Retry storage cleanup on the next scheduled run. */}
+  }
   const day=today();
   const agreements=(await store.query(`SELECT id,tenant_id,country FROM agreements
     WHERE state='accepted' AND next_invoice_on<=$1 ORDER BY next_invoice_on,version DESC LIMIT 100`,[day])).rows;
@@ -80,7 +93,10 @@ export async function schedule(store: Store) {
   const reminders=(await store.query(`SELECT i.id,i.number,i.country,i.due_on,t.email,t.name FROM invoices i JOIN tenants t ON i.tenant_id=t.id
     WHERE i.state IN ('open','partial') AND t.status<>'archived' AND i.due_on IN ($1::date,$2::date,$3::date) LIMIT 400`,
     [day,addDays(day,7),addDays(day,-3)])).rows;
-  for(const invoice of reminders) await notify(store,'reminder:'+invoice.id+':'+day,invoice.email,'Invoice '+invoice.number+' reminder','Review your invoice in the school portal.',invoice.country);
+  for(const invoice of reminders) {
+    if(!(await settings(store,invoice.country)).general.sendInvoiceReminders)continue;
+    await notify(store,'reminder:'+invoice.id+':'+day,invoice.email,'Invoice '+invoice.number+' reminder','Review your invoice in the school portal.',invoice.country);
+  }
   const candidates=(await store.query(`SELECT id FROM tenants WHERE status IN ('active','trialing','grace') AND access_until<=now() LIMIT 100`)).rows;
   for(const entry of candidates) await store.transaction(async db=>{
     const tenant=await one(db,'SELECT * FROM tenants WHERE id=$1 FOR UPDATE',[entry.id]);

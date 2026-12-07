@@ -155,7 +155,7 @@ test('gateway adapters create checkout and verify merchant confirmations before 
     const route=await saveRoute(store,owner,{
       country:opt.country,currency:opt.currency,provider:opt.provider,method:opt.method,enabled:true,
       merchant:opt.provider==='interswitch'?'MXTEST':opt.provider+' merchant',priority:opt.provider==='interswitch'?0:10,secretRef:'TEST_GATEWAY_KEY',
-      bridgeUrl:opt.provider==='coralpay'?'https://merchant.example.test':'',mode:'test',payItemId:'123456',
+      bridgeUrl:opt.provider==='coralpay'?'https://merchant.example.test':'',mode:'live',payItemId:'123456',
     });
     const realFetch=globalThis.fetch;
     let reference='';
