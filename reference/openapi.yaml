@@ -1,0 +1,153 @@
+openapi: 3.1.0
+info:
+  title: SchoolOps SMS integration API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+security:
+  - deploymentToken: []
+paths:
+  /sms/{tenantId}/snapshot:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      summary: Read a tenant and its campuses and entitlements
+      responses:
+        '200': {description: Tenant snapshot and current access revision}
+        '403': {description: Tenant assigned to a different deployment}
+  /sms/{tenantId}/access-check:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    post:
+      summary: Get a fresh module access decision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [module]
+              properties:
+                module: {$ref: '#/components/schemas/Module'}
+                campusId: {type: string}
+      responses:
+        '200':
+          description: Decision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenantId, country, allowed, reason, revision, expiresAt, cacheSeconds]
+                properties:
+                  tenantId: {type: string}
+                  country: {type: string}
+                  allowed: {type: boolean}
+                  state: {type: string}
+                  reason: {type: string}
+                  revision: {type: integer}
+                  policy: {enum: [live, short, long]}
+                  issuedAt: {type: string, format: date-time}
+                  expiresAt: {type: string, format: date-time}
+                  cacheSeconds: {type: integer, maximum: 900}
+        '403': {description: Tenant or campus outside the service scope}
+  /sms/{tenantId}/readiness:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    post:
+      summary: Record a module provisioning result
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [module, state, revision]
+              properties:
+                module: {$ref: '#/components/schemas/Module'}
+                state: {enum: [pending, ready, failed]}
+                revision: {type: integer, minimum: 1}
+      responses:
+        '200': {description: Applied flag. Retries and stale revisions are ignored.}
+  /sms/{tenantId}/student-counts:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    post:
+      summary: Submit a SIS billable aggregate count
+      requestBody: {$ref: '#/components/requestBodies/Count'}
+      responses:
+        '200': {description: Applied flag and accepted revision}
+        '409': {description: Same revision already recorded with different values}
+  /sms/{tenantId}/student-counts-webhook:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/Timestamp'
+      - $ref: '#/components/parameters/Signature'
+    post:
+      summary: Submit a signed SIS aggregate event
+      requestBody: {$ref: '#/components/requestBodies/Count'}
+      responses:
+        '200': {description: Applied flag and accepted revision}
+        '403': {description: Invalid or expired signature}
+webhooks:
+  tenantChange:
+    post:
+      summary: Invalidate cached school state and fetch its latest snapshot
+      parameters:
+        - $ref: '#/components/parameters/Timestamp'
+        - $ref: '#/components/parameters/Signature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, tenantId, country, deploymentId, type, revision]
+              properties:
+                id: {type: string, format: uuid}
+                tenantId: {type: string}
+                country: {type: string}
+                deploymentId: {type: string}
+                type: {type: string}
+                revision: {type: integer}
+                status: {type: string}
+                at: {type: string, format: date-time}
+      responses:
+        '200': {description: Event accepted. Process only newer revisions.}
+components:
+  securitySchemes:
+    deploymentToken: {type: http, scheme: bearer}
+  parameters:
+    Tenant:
+      name: tenantId
+      in: path
+      required: true
+      schema: {type: string}
+    Timestamp:
+      name: X-Event-Timestamp
+      in: header
+      required: true
+      schema: {type: string}
+      description: Unix timestamp in seconds with a five-minute acceptance window.
+    Signature:
+      name: X-Event-Signature
+      in: header
+      required: true
+      schema: {type: string}
+      description: Hex HMAC SHA-256 of the timestamp, a period, and the exact request body.
+  requestBodies:
+    Count:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [count, period, revision, observedAt]
+            properties:
+              count: {type: integer, minimum: 0}
+              period: {type: string, format: date}
+              revision: {type: integer, minimum: 1}
+              observedAt: {type: string, format: date-time}
+  schemas:
+    Module:
+      type: string
+      enum: [Enrolments, SIS, LMS, CBT/Exams]

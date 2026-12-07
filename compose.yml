@@ -1,0 +1,57 @@
+services:
+  proxy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      PORTAL_DOMAIN: ${PORTAL_DOMAIN:?Set PORTAL_DOMAIN}
+      AUTH_DOMAIN: ${AUTH_DOMAIN:?Set AUTH_DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web: { condition: service_healthy }
+      api: { condition: service_healthy }
+  web:
+    image: ${PORTAL_IMAGE:?Set PORTAL_IMAGE}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+  api:
+    image: ${PORTAL_IMAGE:?Set PORTAL_IMAGE}
+    restart: unless-stopped
+    command: ["npm","run","api"]
+    env_file: [.env.api]
+    environment: {API_HOST: "0.0.0.0"}
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+  worker:
+    image: ${PORTAL_IMAGE:?Set PORTAL_IMAGE}
+    restart: unless-stopped
+    command: ["npm","run","worker"]
+    env_file: [.env.api]
+    depends_on:
+      api: { condition: service_healthy }
+  identity:
+    image: quay.io/keycloak/keycloak:26.4
+    restart: unless-stopped
+    command: ["start","--import-realm"]
+    env_file: [.env.identity]
+    environment:
+      KC_DB: postgres
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HOSTNAME: https://${AUTH_DOMAIN:?Set AUTH_DOMAIN}
+      PORTAL_DOMAIN: ${PORTAL_DOMAIN:?Set PORTAL_DOMAIN}
+    volumes:
+      - ./deploy/keycloak-realm.json:/opt/keycloak/data/import/schoolops-realm.json:ro
+volumes:
+  caddy_data: {}
+  caddy_config: {}

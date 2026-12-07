@@ -1,0 +1,71 @@
+import { createServer } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
+import { webhookSignature } from '../server/events';
+import { countryCode } from '../server/policy';
+
+type Decision={tenantId:string;country:string;allowed:boolean;revision:number;expiresAt:string;reason:string};
+const country=process.env.REFERENCE_COUNTRY||'NG';
+const service=process.env.REFERENCE_SMS_TOKEN;
+const signing=process.env.REFERENCE_SIGNING_SECRET;
+const api=(process.env.REFERENCE_PORTAL_API||'http://127.0.0.1:4000/api/v1').replace(/\/$/,'');
+if(!countryCode.test(country)||!service||!signing) throw new Error('Set a country, service token, and webhook signing secret.');
+const cache=new Map<string,Decision>();
+const revisions=new Map<string,number>();
+
+async function decision(tenant:string,module:string,campusId:string|null,existingSession:boolean) {
+  const key=JSON.stringify([tenant,module,campusId]);
+  const old=cache.get(key);
+  try {
+    const response=await fetch(api+'/sms/'+encodeURIComponent(tenant)+'/access-check',{
+      method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+service},
+      body:JSON.stringify({module,campusId:campusId||undefined}),signal:AbortSignal.timeout(3000),
+    });
+    if(!response.ok && response.status<500) return {allowed:false,reason:'tenant_not_authorized'};
+    if(!response.ok) throw new Error('Portal unavailable');
+    const fresh=await response.json() as Decision;
+    if(fresh.country!==country || fresh.revision<(revisions.get(tenant)||0)) return {allowed:false,reason:'tenant_state_changed'};
+    if(cache.size>=10000) cache.clear();
+    cache.set(key,fresh);
+    return fresh;
+  } catch {
+    if(existingSession && old?.allowed && Date.parse(old.expiresAt)>Date.now() && old.revision>=(revisions.get(tenant)||0)) return {...old,cached:true};
+    return {allowed:false,reason:'portal_unavailable'};
+  }
+}
+
+const server=createServer(async(req,res)=>{
+  const send=(status:number,value:unknown)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(value));};
+  try {
+    const url=new URL(req.url||'/','http://localhost');
+    if(req.method==='GET' && url.pathname==='/health') return send(200,{country});
+    if(req.method==='POST' && url.pathname==='/events') {
+      const chunks:Buffer[]=[];let bytes=0;
+      for await(const chunk of req) {
+        bytes+=chunk.length;
+        if(bytes>32768) return send(413,{error:'Request too large'});
+        chunks.push(chunk);
+      }
+      const raw=Buffer.concat(chunks).toString();
+      const timestamp=String(req.headers['x-event-timestamp']||'');
+      const supplied=Buffer.from(String(req.headers['x-event-signature']||''));
+      const expected=Buffer.from(webhookSignature(signing,timestamp,raw));
+      if(!/^\d+$/.test(timestamp)||Math.abs(Date.now()/1000-Number(timestamp))>300||
+          supplied.length!==expected.length||!timingSafeEqual(supplied,expected)) return send(403,{error:'Invalid signature'});
+      const event=JSON.parse(raw);
+      if(event.country!==country || typeof event.tenantId!=='string'||!Number.isInteger(event.revision)) return send(403,{error:'Event outside scope'});
+      if(event.revision>(revisions.get(event.tenantId)||0)) {
+        revisions.set(event.tenantId,event.revision);
+        for(const [key,cached] of cache) if(cached.tenantId===event.tenantId && cached.revision<event.revision) cache.delete(key);
+      }
+      return send(200,{received:true});
+    }
+    if(req.method==='GET' && url.pathname==='/decision') {
+      if(req.headers.authorization!=='Bearer '+service) return send(403,{error:'Reference credentials required'});
+      const tenant=url.searchParams.get('tenant'),module=url.searchParams.get('module');
+      if(!tenant||!module) return send(400,{error:'Tenant and module are required'});
+      return send(200,await decision(tenant,module,url.searchParams.get('campus'),url.searchParams.get('existingSession')==='true'));
+    }
+    return send(404,{error:'Unknown route'});
+  } catch {return send(400,{error:'Invalid request'});}
+});
+server.listen(Number(process.env.REFERENCE_PORT||4100),process.env.REFERENCE_HOST||'127.0.0.1');

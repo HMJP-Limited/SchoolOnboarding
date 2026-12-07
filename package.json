@@ -1,0 +1,45 @@
+{
+  "name": "school-operations",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 0.0.0.0",
+    "api": "TSX_TSCONFIG_PATH=tsconfig.api.json node --import tsx server/main.ts",
+    "worker": "TSX_TSCONFIG_PATH=tsconfig.api.json node --import tsx server/worker.ts",
+    "build": "next build",
+    "typecheck": "tsc --noEmit && tsc --project tsconfig.api.json --noEmit",
+    "test": "TSX_TSCONFIG_PATH=tsconfig.api.json node --import tsx --test --test-isolation=none test/*.test.ts",
+    "reference": "TSX_TSCONFIG_PATH=tsconfig.api.json node --import tsx reference/consumer.ts",
+    "start": "next start -H 0.0.0.0"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.972.0",
+    "@electric-sql/pglite": "^0.3.14",
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/platform-express": "^11.1.0",
+    "jose": "^6.1.0",
+    "lucide-react": "^0.562.0",
+    "next": "^16.2.0",
+    "nodemailer": "^7.0.0",
+    "pg": "^8.16.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "tsx": "^4.21.0",
+    "zod": "^4.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/nodemailer": "^7.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=22.21.0"
+  },
+  "type": "module"
+}

@@ -1,0 +1,28 @@
+{
+  "realm": "schoolops",
+  "enabled": true,
+  "displayName": "SchoolOps",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": true,
+  "resetPasswordAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "verifyEmail": true,
+  "bruteForceProtected": true,
+  "sslRequired": "external",
+  "smtpServer": {
+    "host": "${KEYCLOAK_SMTP_HOST}", "port": "${KEYCLOAK_SMTP_PORT}", "from": "${KEYCLOAK_SMTP_FROM}",
+    "user": "${KEYCLOAK_SMTP_USER}", "password": "${KEYCLOAK_SMTP_PASSWORD}", "auth": "true", "starttls": "true"
+  },
+  "requiredActions": [
+    { "alias": "CONFIGURE_TOTP", "name": "Configure OTP", "providerId": "CONFIGURE_TOTP", "enabled": true, "defaultAction": true, "priority": 10, "config": {} },
+    { "alias": "VERIFY_EMAIL", "name": "Verify Email", "providerId": "VERIFY_EMAIL", "enabled": true, "defaultAction": true, "priority": 20, "config": {} }
+  ],
+  "clients": [{
+    "clientId": "school-portal", "enabled": true, "protocol": "openid-connect", "publicClient": false,
+    "secret": "${OIDC_CLIENT_SECRET}", "standardFlowEnabled": true, "directAccessGrantsEnabled": false,
+    "redirectUris": ["https://${PORTAL_DOMAIN}/api/auth/callback"], "webOrigins": ["https://${PORTAL_DOMAIN}"],
+    "attributes": {"pkce.code.challenge.method":"S256"},
+    "defaultClientScopes":["profile","email","roles","web-origins"]
+  }]
+}

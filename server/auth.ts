@@ -1,0 +1,112 @@
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { demo, type Store } from './db';
+import { digest, same, type Actor } from './policy';
+
+export type Request = { method:string; url:string; originalUrl:string; headers:Record<string, string|string[]|undefined>; body:unknown; rawBody?: Buffer };
+export type Response = { setHeader(name:string,value:string|string[]):void; redirect(url:string):void; status(code:number):Response; send(value:unknown):void; json(value:unknown):void };
+const cookie = 'ops_session';
+const lifetime = 60*60*8;
+const issuer = process.env.OIDC_ISSUER?.replace(/\/$/,'');
+const client = process.env.OIDC_CLIENT_ID || 'school-portal';
+const publicUrl = () => process.env.PUBLIC_URL?.replace(/\/$/,'') || 'http://localhost:3000';
+const authSecret = process.env.AUTH_SECRET || (demo ? randomBytes(32).toString('hex') : '');
+const keyset = issuer ? createRemoteJWKSet(new URL(issuer+'/protocol/openid-connect/certs')) : undefined;
+export const token = () => randomBytes(32).toString('base64url');
+export function header(req: Request, name: string) {
+  const value = req.headers[name];
+  return typeof value === 'string' ? value : undefined;
+}
+function readCookie(req: Request, name: string) {
+  return header(req,'cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith(name+'='))?.slice(name.length+1) || '';
+}
+function sign(value: object) {
+  if (!authSecret) throw new Error('AUTH_SECRET is required');
+  const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
+  return payload+'.'+mac(payload);
+}
+const mac = (payload:string) => createHmac('sha256',authSecret).update(payload).digest('base64url');
+function read<T extends { expiry:number }>(value: string): T | undefined {
+  try {
+    const [payload, signature] = value.split('.');
+    if (!payload || !signature || !authSecret || !same(signature,mac(payload))) return;
+    const data = JSON.parse(Buffer.from(payload,'base64url').toString());
+    if (data.expiry > Date.now()) return data;
+  } catch { return; }
+}
+function cookieValue(name: string, value: string, seconds: number) {
+  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${publicUrl().startsWith('https:')?'; Secure':''}`;
+}
+export function assertSafeOrigin(req: Request) {
+  if (['GET','HEAD','OPTIONS'].includes(req.method) || !header(req,'origin')) return;
+  const origin = header(req,'origin');
+  if (demo) {
+    const host = header(req,'x-forwarded-host')?.split(',')[0].trim() || header(req,'host');
+    if (origin === publicUrl() || (host && (origin==='https://'+host || origin==='http://'+host)) || origin===process.env.DEMO_PREVIEW_ORIGIN) return;
+  } else if (origin === publicUrl()) return;
+  throw new ForbiddenException('Invalid request origin.');
+}
+
+export async function session(req: Request, store: Store): Promise<Actor | undefined> {
+  const sid = read<{ subject:string; email:string; expiry:number; demoRole?:string }>(readCookie(req,cookie));
+  if (demo && (!sid || sid.demoRole)) {
+    if (sid?.demoRole === 'school') return {subject:'demo-school',email:'school1@example.test',memberships:[{role:'school_owner',tenant_id:'demo-school-1',country:'NG'}]};
+    if (sid?.demoRole === 'nigeria') return {subject:'demo-nigeria',email:'nigeria@example.test',memberships:[{role:'ops',tenant_id:null,country:'NG'}]};
+    return {subject:'demo-owner',email:'operator@example.test',memberships:[{role:'owner',tenant_id:null,country:null}]};
+  }
+  if (!sid) return;
+  const result = await store.query('SELECT id,role,country,tenant_id FROM memberships WHERE subject=$1',[sid.subject]);
+  return {subject:sid.subject,email:sid.email,memberships:result.rows};
+}
+export async function actor(req: Request, store: Store) {
+  const person = await session(req,store);
+  if (!person) throw new UnauthorizedException('Sign in to continue.');
+  return person;
+}
+export function demoSession(role: string, res: Response) {
+  if (!demo || !['school','nigeria','owner'].includes(role)) throw new ForbiddenException();
+  res.setHeader('Set-Cookie',cookieValue(cookie,sign({subject:'demo-role',email:'demo@example.test',demoRole:role,expiry:Date.now()+lifetime*1000}),lifetime));
+  return {ok:true};
+}
+export function startLogin(req: Request,res: Response) {
+  if (!issuer) throw new BadRequestException('Sign-in is not configured.');
+  const state=token(), nonce=token(), verifier=token();
+  const returnTo = new URL(req.originalUrl,'http://local').searchParams.get('return');
+  res.setHeader('Set-Cookie',cookieValue('ops_oidc',sign({state,nonce,verifier,returnTo:returnTo?.startsWith('/') && !/^\/[\\/]/.test(returnTo)?returnTo:'/',expiry:Date.now()+600_000}),600));
+  const login = new URL(issuer+'/protocol/openid-connect/auth');
+  for(const [key,value] of Object.entries({client_id:client,response_type:'code',scope:'openid email profile',
+    redirect_uri:publicUrl()+'/api/auth/callback',state,nonce,code_challenge_method:'S256',
+    code_challenge:createHash('sha256').update(verifier).digest('base64url')})) login.searchParams.set(key,value);
+  res.redirect(login.toString());
+}
+export async function finishLogin(req: Request,res: Response,store: Store) {
+  const saved=read<{state:string;nonce:string;verifier:string;returnTo:string;expiry:number}>(readCookie(req,'ops_oidc'));
+  const query=new URL(req.originalUrl,'http://local').searchParams;
+  if (!keyset || !saved || !same(saved.state,query.get('state')||'') || !query.get('code')) throw new UnauthorizedException('Sign-in expired.');
+  const response=await fetch(issuer+'/protocol/openid-connect/token',{
+    method:'POST',body:new URLSearchParams({grant_type:'authorization_code',client_id:client,
+      ...(process.env.OIDC_CLIENT_SECRET?{client_secret:process.env.OIDC_CLIENT_SECRET}:{}),
+      code:query.get('code')!,redirect_uri:publicUrl()+'/api/auth/callback',code_verifier:saved.verifier}),signal:AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw new UnauthorizedException('Identity provider rejected sign-in.');
+  const data=await response.json();
+  const {payload}=await jwtVerify(data.id_token,keyset,{issuer,audience:client});
+  if (payload.nonce!==saved.nonce || !payload.sub || typeof payload.email!=='string' || payload.email_verified!==true) throw new UnauthorizedException('A verified email is required.');
+  const email=payload.email.toLowerCase();
+  await store.query('UPDATE memberships SET subject=$1 WHERE subject IS NULL AND email=$2 AND invite_hash IS NULL',[payload.sub,email]);
+  res.setHeader('Set-Cookie',[
+    cookieValue('ops_oidc','',0),cookieValue(cookie,sign({subject:payload.sub,email,expiry:Date.now()+lifetime*1000}),lifetime),
+  ]);
+  res.redirect(saved.returnTo);
+}
+export function logout(res: Response) {
+  res.setHeader('Set-Cookie',cookieValue(cookie,'',0));
+  return {ok:true};
+}
+export async function redeemInvite(store: Store, person: Actor, value: string) {
+  const result=await store.query(`UPDATE memberships SET subject=$1,invite_hash=NULL,invite_expires=NULL
+    WHERE invite_hash=$2 AND invite_expires>now() AND email=$3 AND subject IS NULL RETURNING id`,[person.subject,digest(value),person.email]);
+  if (!result.rows.length) throw new ForbiddenException('This invitation has expired or belongs to another email.');
+  return {ok:true};
+}

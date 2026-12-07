@@ -1,0 +1,51 @@
+name: Build and deploy
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [staging, production]
+        required: true
+      commit:
+        description: Commit SHA from this repository
+        required: true
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.image.outputs.reference }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+      - id: image
+        run: |
+          set -eu
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-$(git rev-parse HEAD)"
+          echo "reference=$image" >> "$GITHUB_OUTPUT"
+      - run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker build --tag "$IMAGE" . && docker push "$IMAGE"
+        env:
+          IMAGE: ${{ steps.image.outputs.reference }}
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    environment: ${{ inputs.target }}
+    steps:
+      - run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/school-ssh"
+          printf '%s\n' "$PRIVATE_KEY" > "$RUNNER_TEMP/school-ssh/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/school-ssh/hosts"
+          ssh -i "$RUNNER_TEMP/school-ssh/key" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/school-ssh/hosts" -- "$DEPLOY_TARGET" "cd /srv/schoolops && ./deploy/release.sh '$IMAGE'"
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
+          PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}

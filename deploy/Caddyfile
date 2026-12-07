@@ -1,0 +1,18 @@
+{$PORTAL_DOMAIN} {
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy same-origin
+        X-Frame-Options DENY
+    }
+    handle /api/* {
+        reverse_proxy api:4000
+    }
+    handle {
+        reverse_proxy web:3000
+    }
+}
+{$AUTH_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy identity:8080
+}

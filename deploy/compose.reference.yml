@@ -1,0 +1,13 @@
+services:
+  sms-ng:
+    image: ${PORTAL_IMAGE:?Set PORTAL_IMAGE}
+    command: ["npm","run","reference"]
+    env_file: [.env.reference.ng]
+    environment: {REFERENCE_COUNTRY: NG, REFERENCE_HOST: "0.0.0.0"}
+    ports: ["127.0.0.1:4101:4100"]
+  sms-gh:
+    image: ${PORTAL_IMAGE:?Set PORTAL_IMAGE}
+    command: ["npm","run","reference"]
+    env_file: [.env.reference.gh]
+    environment: {REFERENCE_COUNTRY: GH, REFERENCE_HOST: "0.0.0.0"}
+    ports: ["127.0.0.1:4102:4100"]
