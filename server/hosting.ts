@@ -1,0 +1,90 @@
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
+import { demo,id,one,type Store,type Database,type Row } from './db';
+import { credentialValue,storeCredential } from './credentials';
+import { allowedHost } from './operations';
+import { audit,changed } from './events';
+import { anyOperator,globalOwner,requireRole,secretRef,type Actor } from './policy';
+
+const text=z.string().trim().min(1).max(150);
+const optionalUrl=z.union([z.url(),z.literal('')]).default('');
+const optionalRef=z.string().regex(secretRef).or(z.literal('')).default('');
+export const hostingRegionSchema=z.object({
+  code:z.string().trim().regex(/^[a-z][a-z0-9-]{1,47}$/),name:text,provider:text,location:text,
+  state:z.enum(['active','maintenance','retired']),notes:z.string().trim().max(1200).default(''),
+});
+export const placementSchema=z.object({
+  regionId:text,label:text,portalUrl:optionalUrl,webhookUrl:optionalUrl,
+  credentialRef:optionalRef,signingRef:optionalRef,signingSecret:z.string().min(32).max(2000).or(z.literal('')).default(''),
+  confirmSwitch:z.boolean().default(false),disableLegacy:z.boolean().default(false),
+});
+function safeDeployment(row:Row,owner:boolean):Row {
+  const {credential_ref,signing_ref,...safe}=row;
+  return {...safe,credentialRef:owner&&!credential_ref?.startsWith('VAULT_')?credential_ref||'':'',
+    signingRef:owner&&!signing_ref?.startsWith('VAULT_')?signing_ref||'':'',
+    hasLegacyCredential:Boolean(credential_ref),hasSigningSecret:Boolean(signing_ref)};
+}
+export function operatorScope(actor:Actor) {
+  if(!anyOperator(actor))requireRole(actor,[]);
+  const rows=actor.memberships.filter(m=>!m.tenant_id);
+  return {owner:globalOwner(actor),global:rows.some(m=>!m.country),countries:[...new Set(rows.map(m=>m.country).filter(Boolean))]};
+}
+export async function hostingCatalog(db:Database,actor:Actor) {
+  const scope=operatorScope(actor);
+  const [regions,countries,placements]=await Promise.all([
+    db.query(`SELECT r.* FROM hosting_regions r WHERE $1::boolean OR EXISTS (
+      SELECT 1 FROM deployments d WHERE d.hosting_region_id=r.id AND d.country=ANY($2::text[])) ORDER BY r.name,r.code`,[scope.global,scope.countries]),
+    db.query('SELECT code,name,state FROM countries WHERE $1::boolean OR code=ANY($2::text[]) ORDER BY name',[scope.global,scope.countries]),
+    db.query(`SELECT d.*,r.name AS region_name,r.state AS region_state,
+      (SELECT COUNT(*)::int FROM tenants t WHERE t.deployment_id=d.id AND t.status<>'archived') AS schools
+      FROM deployments d LEFT JOIN hosting_regions r ON r.id=d.hosting_region_id
+      WHERE $1::boolean OR d.country=ANY($2::text[]) ORDER BY d.country`,[scope.global,scope.countries]),
+  ]);
+  return {regions:regions.rows,countries:countries.rows,placements:placements.rows.map(row=>safeDeployment(row,scope.owner))};
+}
+export async function saveRegion(store:Store,actor:Actor,input:z.infer<typeof hostingRegionSchema>,key?:string) {
+  requireRole(actor,[]);
+  return store.transaction(async db=>{
+    const existing=key?await one(db,'SELECT * FROM hosting_regions WHERE id=$1 FOR UPDATE',[key]):undefined;
+    if(key&&!existing)throw new NotFoundException('Hosting region not found.');
+    if(existing&&existing.code!==input.code)throw new ConflictException('The region code is permanent.');
+    if(input.state==='retired'&&existing&&await one(db,'SELECT id FROM deployments WHERE hosting_region_id=$1 LIMIT 1',[key]))throw new ConflictException('Reassign the countries in this region before retiring it.');
+    const result=await db.query(`INSERT INTO hosting_regions(id,code,name,provider,location,state,notes) VALUES($1,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,provider=EXCLUDED.provider,location=EXCLUDED.location,
+      state=EXCLUDED.state,notes=EXCLUDED.notes,updated_at=now() RETURNING *`,
+      [existing?.id||id(),input.code,input.name,input.provider,input.location,input.state,input.notes]);
+    await audit(db,actor.email,'hosting.region.saved',input.code+' · '+input.state);
+    return result.rows[0];
+  });
+}
+export async function savePlacement(store:Store,actor:Actor,country:string,input:z.infer<typeof placementSchema>) {
+  requireRole(actor,[]);
+  if(input.signingSecret&&input.signingRef)throw new BadRequestException('Use a signing secret or an environment reference.');
+  if(input.portalUrl&&new URL(input.portalUrl).protocol!=='https:')throw new BadRequestException('Use an HTTPS school management portal URL.');
+  if(input.webhookUrl&&!allowedHost(input.webhookUrl))throw new BadRequestException('Use an approved integration webhook host.');
+  return store.transaction(async db=>{
+    if(!await one(db,'SELECT code FROM countries WHERE code=$1 FOR UPDATE',[country]))throw new NotFoundException('Country not found.');
+    const current=await one(db,'SELECT * FROM deployments WHERE country=$1 FOR UPDATE',[country]);
+    const region=await one(db,'SELECT * FROM hosting_regions WHERE id=$1 FOR UPDATE',[input.regionId]);
+    if(!region)throw new NotFoundException('Hosting region not found.');
+    if(region.state==='retired'||region.state!=='active'&&current?.hosting_region_id!==region.id)throw new ConflictException('Choose an active region for a new assignment.');
+    const routeChanged=Boolean(current&&(current.hosting_region_id!==region.id||(current.portal_url||'')!==input.portalUrl||(current.webhook_url||'')!==input.webhookUrl));
+    const assigned=await one(db,`SELECT COUNT(*)::int AS total FROM tenants WHERE country=$1 AND status<>'archived'`,[country]);
+    if(routeChanged&&assigned?.total&&!input.confirmSwitch)throw new ConflictException('Confirm the routing change for the schools already assigned to this country.');
+    const credential=input.disableLegacy?'':input.credentialRef||current?.credential_ref||'';
+    const signing=input.signingSecret?await storeCredential(db,input.signingSecret):input.signingRef||current?.signing_ref||'';
+    if(input.webhookUrl&&!demo&&!await credentialValue(db,signing))throw new BadRequestException('Configure a webhook signing secret before enabling delivery.');
+    const key=current?.id||country.toLowerCase()+'-sms';
+    const result=await db.query(`INSERT INTO deployments(id,country,label,region,portal_url,webhook_url,credential_ref,signing_ref,hosting_region_id,configured_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now()) ON CONFLICT(country) DO UPDATE SET label=EXCLUDED.label,region=EXCLUDED.region,
+      portal_url=EXCLUDED.portal_url,webhook_url=EXCLUDED.webhook_url,credential_ref=EXCLUDED.credential_ref,signing_ref=EXCLUDED.signing_ref,
+      hosting_region_id=EXCLUDED.hosting_region_id,configured_at=now() RETURNING *`,
+      [key,country,input.label,region.name,input.portalUrl||null,input.webhookUrl||null,credential,signing,region.id]);
+    const linked=await db.query(`UPDATE tenants SET deployment_id=$2 WHERE country=$1 AND deployment_id IS NULL AND status<>'archived' RETURNING id`,[country,key]);
+    const activated=Boolean(input.webhookUrl&&input.webhookUrl!==(current?.webhook_url||'')||input.portalUrl&&input.portalUrl!==(current?.portal_url||''));
+    const touched=activated?(await db.query("SELECT id FROM tenants WHERE deployment_id=$1 AND status<>'archived'",[key])).rows:linked.rows;
+    for(const item of touched)await changed(db,item.id,'tenant.placement.changed');
+    await audit(db,actor.email,'hosting.country.routed',region.name+' · '+input.label,country);
+    return safeDeployment(result.rows[0],true);
+  });
+}

@@ -90,3 +90,20 @@ curl -H "Authorization: Bearer ${MCP_ACCESS_TOKEN}" \
 ```
 
 For verification against PostgreSQL, set `TEST_DATABASE_URL` and `UPGRADE_TEST_DATABASE_URL` to separate empty disposable databases before running the test suite.
+
+## Country, routing, and team administration
+
+- Use **Countries** to add and manage signup policies, currencies, and billing defaults on dedicated pages. Creating a country does not configure its deployment.
+- Use **Hosting** to register approved infrastructure regions, then assign each country's school management deployment. A routing change for a country with schools requires confirmation. Prepare the target infrastructure and data first. Each country retains its own deployment ID. Use an approved host and provision the destination webhook signing secret before switching.
+- Use **Payment routing** to create separate Paystack, Flutterwave, CoralPay, or Interswitch merchant accounts for specific countries and environments. Add rules for the currency and payment method. Lower priority numbers win among enabled accounts. An inactive account is skipped for new checkouts. Legacy routes keep working and can be linked to a saved account. Pending payment attempts retain the credential configuration used when checkout began.
+- Use **Integrations** to issue time-limited read, readiness, or count-submission tokens for a deployment. Copy tokens at creation. Its connection endpoint is `GET /api/v1/sms-deployments/{id}/connection`. Keep the legacy token available during rotation and disable it after moving callers to scoped credentials. Use signed test events, attempt history, and replay to inspect deliveries. On replay the event ID stays the same and the delivery attempt ID changes. Consumers should deduplicate using the event ID. [Integration API contract](reference/openapi.yaml)
+- Company owners can use **Company staff** to invite operations, finance, or support staff for a country or across the company. A school owner can use **Manage school team** to invite school owners, administrators, billing contacts, and support contacts. Each invitation expires after seven days and is accepted with the matching verified email. Managers can resend, change access, or revoke a grant. The last active owner is protected.
+- **Settings → Branding** previews the logo, wordmark, and assembled portal header separately on light and dark backgrounds.
+
+### Additional messaging providers
+
+Select the adapter first. The profile form shows the credentials and sender fields relevant to that adapter. Email supports SMTP, Postmark, Amazon SES, Brevo, Google Workspace/Gmail, Twilio SendGrid, Resend, and Mailgun. Text messaging supports Twilio, Termii, Africa’s Talking, Amazon SNS, and Vonage.
+
+For SES and SNS, choose an enabled AWS region and use either a scoped workload identity or an access key. With explicit AWS keys, the credential fields are the secret access key and optional session token. For a Google Workspace/Gmail sender, supply the mailbox, OAuth client ID, client secret, and refresh token authorized for SMTP. When using a server secret reference with AWS keys or Google OAuth, store a JSON value with `secret` and `extra` keys. A Google refresh token is required as `extra`. For AWS keys, `extra` supplies an optional session token. Verify sender identities, domain registration, and country coverage with the chosen provider. Postmark and Twilio have delivery callback processing. Other adapters show the provider’s acceptance result.
+
+Use `ADMIN_TEST_DATABASE_URL` as a third empty disposable PostgreSQL database to include the administration workflow suite in a PostgreSQL verification run.

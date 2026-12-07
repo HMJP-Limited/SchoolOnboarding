@@ -13,7 +13,7 @@ import { businessWindow, supportFix } from './upgrade-fixtures';
 import { type Actor,today } from '../server/policy';
 import { workbook } from '../server/xlsx';
 import { contentList,inboundReply,postReply,saveContent,saveDraft,searchSchema,searchTickets,ticketDetails } from '../server/support';
-import { listProviders,saveProvider,testProvider } from '../server/communications';
+import { listProviders,providerSchema,saveProvider,testProvider } from '../server/communications';
 import { credentialValue } from '../server/credentials';
 import { requestApproval } from '../server/operations';
 import { reports } from '../server/reports';
@@ -104,9 +104,9 @@ test('support targets respect country business hours and inbox search respects i
 });
 
 test('provider settings encrypt credentials and authenticated inbound replies deduplicate',async()=>{
-  const key=await saveProvider(store,owner,{country:'NG',channel:'email',driver:'postmark',name:'Nigeria inbound',
+  const key=await saveProvider(store,owner,providerSchema.parse({country:'NG',channel:'email',driver:'postmark',name:'Nigeria inbound',
     mode:'test',priority:10,enabled:true,sender:'sender@example.test',account:'',replyTo:'',
-    environmentRef:'',credential:'delivery-token',webhookSecret:'inbound-key',testRecipient:'test@example.test'});
+    environmentRef:'',credential:'delivery-token',webhookSecret:'inbound-key',testRecipient:'test@example.test'}));
   const stored=(await one(store,'SELECT * FROM communication_providers WHERE id=$1',[key.id]))!;
   assert.match(stored.credential_ref,/^VAULT_/);
   assert.equal(await credentialValue(store,stored.credential_ref),'delivery-token');

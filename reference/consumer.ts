@@ -5,6 +5,7 @@ import { countryCode } from '../server/policy';
 
 type Decision={tenantId:string;country:string;allowed:boolean;revision:number;expiresAt:string;reason:string};
 const country=process.env.REFERENCE_COUNTRY||'NG';
+const deploymentId=process.env.REFERENCE_DEPLOYMENT_ID||country.toLowerCase()+'-sms';
 const service=process.env.REFERENCE_SMS_TOKEN;
 const signing=process.env.REFERENCE_SIGNING_SECRET;
 const api=(process.env.REFERENCE_PORTAL_API||'http://127.0.0.1:4000/api/v1').replace(/\/$/,'');
@@ -52,7 +53,9 @@ const server=createServer(async(req,res)=>{
       if(!/^\d+$/.test(timestamp)||Math.abs(Date.now()/1000-Number(timestamp))>300||
           supplied.length!==expected.length||!timingSafeEqual(supplied,expected)) return send(403,{error:'Invalid signature'});
       const event=JSON.parse(raw);
-      if(event.country!==country || typeof event.tenantId!=='string'||!Number.isInteger(event.revision)) return send(403,{error:'Event outside scope'});
+      if(event.country!==country || event.deploymentId!==deploymentId) return send(403,{error:'Event outside scope'});
+      if(event.type==='integration.test')return send(200,{received:true,type:event.type});
+      if(typeof event.tenantId!=='string'||!Number.isInteger(event.revision))return send(400,{error:'Invalid tenant event'});
       if(event.revision>(revisions.get(event.tenantId)||0)) {
         revisions.set(event.tenantId,event.revision);
         for(const [key,cached] of cache) if(cached.tenantId===event.tenantId && cached.revision<event.revision) cache.delete(key);

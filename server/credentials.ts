@@ -17,7 +17,7 @@ function masterKey() {
   throw new ServiceUnavailableException('Set a 32-byte provider encryption key or use a server secret reference.');
 }
 export async function storeCredential(db:Database,value:string) {
-  if(!value || value.length>2000)throw new BadRequestException('A valid provider credential is required.');
+  if(!value || value.length>12000)throw new BadRequestException('A valid provider credential is required.');
   const ref='VAULT_'+id().replaceAll('-','').toUpperCase();
   const nonce=randomBytes(12);
   const cipher=createCipheriv('aes-256-gcm',masterKey(),nonce);

@@ -1,12 +1,12 @@
 'use client';
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
-import { Building2, CheckCircle2, ChevronRight, CircleDollarSign, ImagePlus, Mail, Plug2, Plus, ReceiptText, Settings2, ShieldCheck, Upload } from 'lucide-react';
+import { Building2, CheckCircle2, ChevronRight, CircleDollarSign, ImagePlus, Plug2, Plus, ReceiptText, Settings2, ShieldCheck, Upload } from 'lucide-react';
 import { api,Badge,Control,Country,currency,date,Empty,Table,title,toMinor,today,type Field,type Item,type ModalData } from './components';
 import { useBrand } from './branding';
-import type { actions as actionFactory } from './actions';
+import Link from 'next/link';
+import { emailProviders,textProviders } from './provider-editor';
 type Run=(path:string,body:unknown,message?:string)=>Promise<Item>;
 type Show=(modal:ModalData)=>void;
-type Actions=ReturnType<typeof actionFactory>;
 const asset=(id:string)=>'/api/v1/brand/assets/'+id;
 const options=(list:string[])=>list.map(value=>({value,label:title(value)}));
 const f=(name:string,label:string,value?:any,type='text'):Field=>({name,label,value,type});
@@ -41,8 +41,8 @@ const starterRules:Rule[]=[
   {code:'exempt',label:'Exempt',treatment:'exempt',pricing:'exclusive',components:[]},
 ];
 
-export function Settings({data,run,actions,show}:{data:Item;run:Run;actions:Actions;show:Show}) {
-  const [tab,setTab]=useState('general');
+export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show;initialTab?:string}) {
+  const [tab,setTab]=useState(initialTab==='providers'?'providers':'general');
   const [scope,setScope]=useState('global');
   const [config,setConfig]=useState<Item>();
   const [providers,setProviders]=useState<Item>();
@@ -50,7 +50,7 @@ export function Settings({data,run,actions,show}:{data:Item;run:Run;actions:Acti
   const [success,setSuccess]=useState('');
   const [busy,setBusy]=useState(false);
   const [revision,setRevision]=useState(0);
-  const [sandbox,setSandbox]=useState<Item>();
+  const [previewTheme,setPreviewTheme]=useState<'light'|'dark'>('light');
   const {refresh}=useBrand();
   const owner=data.actor.owner;
   const market=data.countries.find((m:Item)=>m.code===scope);
@@ -72,36 +72,10 @@ export function Settings({data,run,actions,show}:{data:Item;run:Run;actions:Acti
   const current=config?.scope===scope?config:undefined;
   const general=current?.general;
   const brand=current?.brand;
-  function changeProvider(kind:'email'|'text',existing?:Item) {
-    const cfg=existing?.config||{};
-    show({title:existing?'Edit provider':'Add '+(kind==='email'?'email':'text messaging')+' provider',
-      description:'Use an environment secret or enter a credential saved in the encrypted provider store.',
-      fields:[
-        {...f('name','Provider label',existing?.name),required:true},
-        {name:'country',label:'Country scope',value:existing?.country??(scope==='global'?'':scope),options:[{value:'',label:'Company default'},...data.countries.map((c:Item)=>({value:c.code,label:c.name}))]},
-        {name:'driver',label:'Provider',value:existing?.driver,options:options(kind==='email'?['smtp','postmark']:['twilio'])},
-        {name:'mode',label:'Environment',value:existing?.mode||'test',options:options(['test','live'])},
-        {...f('sender',kind==='email'?'Sender email':'Sender phone (E.164)',cfg.sender),required:true},
-        ...(kind==='email'?[f('replyTo','Reply-to email',cfg.replyTo,'email')]:[f('account','Twilio account SID',cfg.account)]),
-        f('priority','Routing priority',existing?.priority??10,'number'),
-        f('testRecipient','Sandbox test recipient',cfg.testRecipient),
-        f('environmentRef','Server secret environment variable',existing?.environmentRef),
-        {...f('credential','New credential',undefined,'password'),hint:existing?.hasCredential?'Leave blank to keep the existing credential.':kind==='email'?'Enter the SMTP URL or API token.':'Enter the Twilio auth token.'},
-        ...(kind==='email'?[{...f('webhookSecret','Inbound and delivery webhook secret',undefined,'password'),hint:existing?.hasWebhook?'Leave blank to retain the current webhook secret.':'For Postmark callbacks.'}]:[]),
-        {...f('enabled','Enable this profile',existing?.enabled,'checkbox')},
-      ],onSubmit:async values=>{
-        await run('/v1/providers',{...values,id:existing?.id,channel:kind},'Provider saved.');setRevision(x=>x+1);
-      }});
-  }
   function providerTest(provider:Item) {
     show({title:'Send provider test',description:provider.name,submit:'Queue test',
       fields:[{...f('to',provider.channel==='email'?'Recipient email':'Recipient phone',provider.config.testRecipient),required:true}],
       onSubmit:async values=>{await api('/v1/providers/'+provider.id+'/test',values);setSuccess('Test queued. Its status will appear in delivery activity.');setRevision(x=>x+1);}});
-  }
-  function routeTest(route:Item) {
-    show({title:'Test payment route',description:route.merchant+' · '+route.currency,submit:'Test sandbox mode',
-      fields:[{...f('email','Test customer email',data.actor.email,'email'),required:true}],
-      onSubmit:async values=>{const answer=await api('/v1/routes/'+route.id+'/test',values);setSandbox(answer);}});
   }
   useEffect(()=>{
     if(tab!=='providers'||!owner)return;
@@ -152,9 +126,25 @@ export function Settings({data,run,actions,show}:{data:Item;run:Run;actions:Acti
             <div className="dialog-actions">{scope!=='global'&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void commit(()=>api('/v1/settings/'+scope,{section:'general',reset:true}),'Country general settings reset.')}>Reset country overrides</button>}<button className="button primary" disabled={busy}>Save general settings</button></div>
           </form></Panel>:<Empty text="Loading general settings…"/>)}
         {tab==='brand'&&owner&&(brand?<Panel label="Brand identity" description="Preview how your brand appears in the portal, email, and billing documents.">
-          <div className="brand-previews">{['light','dark'].map(theme=><div className={'brand-preview '+theme} key={theme}><small>{title(theme)} preview</small>
-            <div>{brand.wordmark||brand[theme==='light'?'logoLight':'logoDark']?<img src={asset(brand.wordmark||brand[theme==='light'?'logoLight':'logoDark'])} alt={brand.name}/>:<Building2 size={22}/>}
-              {!brand.wordmark&&<strong>{brand.name}</strong>}</div></div>)}</div>
+          <div className="brand-studio padded">
+            <div className="brand-studio-head"><div><h3>Asset previews</h3><p>Check the logo, wordmark, and portal header on both background treatments.</p></div>
+              <div className="brand-preview-switch" aria-label="Preview background">
+                <button type="button" className={previewTheme==='light'?'selected':''} onClick={()=>setPreviewTheme('light')} aria-pressed={previewTheme==='light'}>Light</button>
+                <button type="button" className={previewTheme==='dark'?'selected':''} onClick={()=>setPreviewTheme('dark')} aria-pressed={previewTheme==='dark'}>Dark</button>
+              </div></div>
+            <div className={'brand-studio-grid '+previewTheme}>
+              {(['Logo','Wordmark','Portal header'] as const).map(label=>{
+                const logo=brand[previewTheme==='light'?'logoLight':'logoDark']||brand[previewTheme==='light'?'logoDark':'logoLight'];
+                const source=label==='Logo'?logo:label==='Wordmark'?brand.wordmark:brand.wordmark||logo;
+                return <div className="brand-studio-card" key={label}><small>{label}</small>
+                  <div className={'brand-studio-sample '+(label==='Logo'?'square':'')}>
+                    {source?<img src={asset(source)} alt={label+' preview'}/>:label==='Wordmark'?<span className="brand-placeholder">Upload a wordmark</span>:<Building2 size={24}/>}
+                    {label==='Portal header'&&!brand.wordmark&&<strong>{brand.name}</strong>}
+                  </div>
+                </div>;
+              })}
+            </div>
+          </div>
           <form className="padded" key={scope+revision} onSubmit={event=>{
             event.preventDefault();const form=new FormData(event.currentTarget);
             const values=fields(form,['name','accent','theme']);
@@ -176,21 +166,19 @@ export function Settings({data,run,actions,show}:{data:Item;run:Run;actions:Acti
         {tab==='invoices'&&owner&&(scope==='global'?<Panel label="Invoices and tax are configured per country" description="Select an operating country to set its issuer, tax rules, and document series."><div className="padded country-buttons">{data.countries.map((c:Item)=><button key={c.code} type="button" className="button secondary" onClick={()=>setScope(c.code)}><Country code={c.code} name={c.name}/></button>)}</div></Panel>:
           current?<InvoiceSettings key={scope+revision} scope={scope} config={current} market={market} commit={commit} busy={busy}/>:<Empty text="Loading invoice settings…"/>)}
         {tab==='providers'&&owner&&<div className="settings-stack">
-          <Panel label="Payment gateways" description="Route checkouts by country, currency, and payment method." actions={<button className="button secondary small" onClick={()=>actions.route()}><Plus size={15}/>Add route</button>}>
-            {sandbox&&<div className="padded notice">{sandbox.message} {sandbox.url&&<a className="link-button" href={sandbox.url} target="_blank" rel="noreferrer">Open sandbox checkout</a>}</div>}
-            {data.routes.length?<Table head={['Route','Market','Status','Actions']}>{data.routes.map((r:Item)=><tr key={r.id}><td><strong>{title(r.provider)}</strong><small className="block">{r.merchant} · {title(r.method)}</small></td><td>{r.country} · {r.currency}</td><td><Badge value={r.enabled?'active':'disabled'}/><small className="block">{title(r.config?.mode||'live')}</small></td><td><div className="inline-tools"><button className="button secondary small" onClick={()=>actions.route(r)}>Edit</button>{r.config?.mode==='test'&&<button className="button secondary small" onClick={()=>routeTest(r)}>Test</button>}</div></td></tr>)}</Table>:<Empty text="Add a payment route for a merchant account."/>}
-          </Panel>
+          <Panel label="Payment routing" description="Manage provider-specific merchant accounts and checkout rules in the dedicated workspace."
+            actions={<Link className="button secondary small" href="/payment-routing">Open payment routing<ChevronRight size={15}/></Link>}/>
           {(['email','text'] as const).map(kind=><Panel key={kind} label={kind==='email'?'Email providers':'Text messaging providers'}
             description={kind==='email'?'Manage SMTP and Postmark senders, routing, and test profiles.':'Configure Twilio delivery for opted-in schools.'}
-            actions={<button className="button secondary small" onClick={()=>changeProvider(kind)}><Plus size={15}/>Add provider</button>}>
-            {providers?.providers.some((p:Item)=>p.channel===kind)?<Table head={['Provider','Scope','Status','Actions']}>{providers.providers.filter((p:Item)=>p.channel===kind).map((p:Item)=><tr key={p.id}><td><strong>{p.name}</strong><small className="block">{title(p.driver)} · {p.config.sender}</small></td><td>{p.country||'Company default'}</td><td><Badge value={p.enabled?'active':'disabled'}/><small className="block">{title(p.mode)}</small></td><td><div className="inline-tools"><button className="button secondary small" onClick={()=>changeProvider(kind,p)}>Edit</button><button className="button secondary small" onClick={()=>providerTest(p)}>Test</button></div></td></tr>)}</Table>:<Empty text={kind==='email'?'SMTP server defaults apply until you enable an email provider.':'No text messaging profiles yet.'}/>}
+            actions={<Link className="button secondary small" href={'/settings/providers/new/'+kind}><Plus size={15}/>Add provider</Link>}>
+            {providers?.providers.some((p:Item)=>p.channel===kind)?<Table head={['Provider','Scope','Status','Actions']}>{providers.providers.filter((p:Item)=>p.channel===kind).map((p:Item)=><tr key={p.id}><td><strong>{p.name}</strong><small className="block">{(p.channel==='email'?emailProviders:textProviders)[p.driver]||title(p.driver)} · {p.config.sender||'Provider default'}</small></td><td>{p.country||'Company default'}</td><td><Badge value={p.enabled?'active':'disabled'}/><small className="block">{title(p.mode)}</small></td><td><div className="inline-tools"><Link className="button secondary small" href={'/settings/providers/'+p.id}>Edit</Link><button className="button secondary small" onClick={()=>providerTest(p)}>Test</button></div></td></tr>)}</Table>:<Empty text={kind==='email'?'SMTP server defaults apply until you enable an email provider.':'No text messaging profiles yet.'}/>}
           </Panel>)}
           <Panel label="Delivery activity" description="See accepted, delivered, bounced, failed, and simulated messages.">
             {providers?.deliveries.length?<Table head={['Provider','Channel','Country','Status','Updated']}>{providers.deliveries.map((row:Item)=><tr key={row.id}><td>{row.name||'Server default'}</td><td>{title(row.channel)}</td><td>{row.country||'—'}</td><td><Badge value={row.state}/></td><td>{date(row.updated_at)}</td></tr>)}</Table>:<Empty text="No recorded deliveries."/>}
           </Panel>
         </div>}
         {(tab==='policies'||!owner)&&<div className="settings-stack">
-          {owner&&<Panel label="Staff access" description="Assign permissions and country scope." actions={<button className="button secondary small" onClick={actions.staff}><Plus size={15}/>Grant staff access</button>}/>}
+          {owner&&<Panel label="Staff access" description="Assign permissions and country scope." actions={<Link href="/staff" className="button secondary small">Manage staff<ChevronRight size={15}/></Link>}/>}
           <Panel label="Approval and module policies" description="Choose who can approve sensitive actions and how existing sessions behave during an outage.">
             <div className="padded form-grid">{[
               {key:'approvals',label:'Approval mode',values:[['two_person','Two-person approval'],['direct','Authorized staff act directly'],['owner','Owner-only approval']]},

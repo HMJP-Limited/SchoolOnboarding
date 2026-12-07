@@ -1,8 +1,8 @@
 import { pathToFileURL } from 'node:url';
-import { type Store, Store as DatabaseStore, demo, id, one } from './db';
-import { allowedHost } from './operations';
+import { type Store, Store as DatabaseStore, one } from './db';
+import { deliverIntegrationWebhook } from './integration-operations';
 import { applyAgreement, issueInvoice } from './billing';
-import { audit, changed, job, notify, webhookSignature } from './events';
+import { audit, changed, job, notify } from './events';
 import { sendCommunication } from './communications';
 import { escalateTickets } from './support';
 import { settings } from './settings';
@@ -32,17 +32,7 @@ export function startWorker(store:Store) {
         } else if(row.kind==='report-export') {
           await (await import('./exports')).processExport(store,row.payload.id);
         } else {
-          const deployment=await one(store,'SELECT * FROM deployments WHERE id=$1 AND country=$2',[row.payload.deploymentId,row.country]);
-          if (!deployment?.webhook_url) {
-            if(!demo) throw new Error('No SMS webhook endpoint is configured');
-          } else {
-            const secret=process.env[deployment.signing_ref];
-            if(!secret || !allowedHost(deployment.webhook_url)) throw new Error('Webhook endpoint or credential is unavailable');
-            const timestamp=String(Math.floor(Date.now()/1000)), body=JSON.stringify(row.payload);
-            const res=await fetch(deployment.webhook_url,{method:'POST',body,redirect:'error',signal:AbortSignal.timeout(10_000),
-              headers:{'content-type':'application/json','x-event-id':row.payload.id,'x-event-timestamp':timestamp,'x-event-signature':webhookSignature(secret,timestamp,body)}});
-            if(!res.ok) throw new Error('Webhook returned HTTP '+res.status);
-          }
+          await deliverIntegrationWebhook(store,row);
         }
         await store.query("UPDATE jobs SET state='delivered',error=NULL WHERE id=$1 AND attempts=$2",[row.id,row.attempts]);
       } catch(e) {

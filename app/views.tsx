@@ -1,9 +1,9 @@
 'use client';
-import { useEffect,useState,type ReactNode } from 'react';
+import { useState,type ReactNode } from 'react';
 import Link from 'next/link';
-import { Activity, ArrowLeft, ArrowRight, Building2, ChevronRight, ClipboardList, Globe2, Headphones, Layers3, Plus, ReceiptText, RefreshCw, Server, ShieldCheck, Upload, Webhook } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, Plus, ReceiptText, ShieldCheck } from 'lucide-react';
 import { actions as actionFactory } from './actions';
-import { api, Avatar, Badge, Control, Country, currency, date, download, Empty, Export, flag, Go, moduleOptions, SearchField, Table, title, type Item, type ModalData } from './components';
+import { api, Badge, Country, currency, date, download, Empty, Export, Go, moduleOptions, SearchField, Table, title, type Item, type ModalData } from './components';
 
 type MarketName=(code:string)=>string;
 type Actions=ReturnType<typeof actionFactory>;
@@ -22,28 +22,6 @@ function amountGroups(rows:Item[],field='amount') {
   const totals:Record<string,number>={};
   for(const row of rows)totals[row.currency]=(totals[row.currency]||0)+Number(row[field]||0);
   return Object.entries(totals).sort(([a],[b])=>a.localeCompare(b));
-}
-
-export function Countries({data,actions}:{data:Item;actions:Actions}) {
-  return <><Heading name="Countries" sub="Manage signup, local billing rules, and dedicated SMS deployments.">{data.actor.owner&&<button className="button primary" onClick={()=>actions.market()}><Plus size={17}/>Add country</button>}</Heading>
-    <div className="market-grid">{data.countries.map((item:Item)=>{
-      const deployment=data.deployments.find((row:Item)=>row.country===item.code);
-      const total=data.tenants.filter((row:Item)=>row.country===item.code).length;
-      return <section className="card country-card" key={item.code}><div className="country-card-top"><span className="market-flag">{flag(item.code)}</span><div><h2>{item.name}</h2><p>{item.code} · {item.config.timezone}</p></div><Badge value={item.state}/></div>
-        <div className="country-details"><Name label="Schools">{total}</Name><Name label="Default currency">{item.config.defaultCurrency}</Name>
-          <Name label="Supported currencies">{item.config.currencies.join(', ')}</Name><Name label="Invoice issuer">{item.config.issuer||'Awaiting configuration'}</Name></div>
-        <div className="country-deployment"><Server size={18}/><span><strong>{deployment?.label||'Unassigned SMS deployment'}</strong><small>{deployment?.region||'Select an approved hosting region'}</small></span></div>
-        {data.actor.owner&&<button className="button secondary" onClick={()=>actions.market(item)}>Configure country<ArrowRight size={16}/></button>}
-      </section>;
-    })}</div>
-    {!data.countries.length&&<Empty text="No countries have been configured."/>}
-    {data.actor.owner&&<div className="stack-section"><Card name="Payment routes" sub="Each route applies to a specific country, currency, merchant, and payment method." tools={<button className="button secondary" onClick={()=>actions.route()}><Plus size={16}/>Add route</button>}>
-      {data.routes.length?<Table head={['Country','Currency','Provider','Merchant','Method','Priority','Status','']}>{data.routes.map((row:Item)=><tr key={row.id}>
-        <td><Country code={row.country}/></td><td>{row.currency}</td><td>{title(row.provider)}</td><td>{row.merchant}</td><td>{title(row.method)}</td><td>{row.priority}</td><td><Badge value={row.enabled?'active':'disabled'}/></td>
-        <td><Go label={'Edit '+row.provider+' payment route'} onClick={()=>actions.route(row)}/></td>
-      </tr>)}</Table>:<Empty text="No payment routes configured. Add a route for a verified merchant account."/>}
-    </Card></div>}
-  </>;
 }
 
 export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;data:Item;actions:Actions;countryName:MarketName}) {
@@ -73,7 +51,7 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
         <div className="card-footer">{(schoolOwner||data.actor.operator&&canEdit)&&<button className="button secondary" onClick={()=>void api('/v1/tenants/'+tenant.id+'/export',{}).then(report=>{
           const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
           const link=document.createElement('a');link.href=url;link.download=tenant.id+'-export.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),500);
-        }).catch(e=>setExportError(e.message))}>Export school account</button>}{(schoolOwner||data.actor.operator&&canEdit)&&<button className="button secondary" onClick={()=>actions.invite(tenant)}><Plus size={15}/>Invite administrator</button>}</div>
+        }).catch(e=>setExportError(e.message))}>Export school account</button>}{(schoolOwner||data.actor.owner)&&<Link className="button secondary" href={'/schools/'+tenant.id+'/team'}>Manage school team<ChevronRight size={15}/></Link>}</div>
       </Card><Card name="Onboarding checklist"><ul className="check-status">{checks.map(([item,done])=><li key={item}><span className={done?'complete':'incomplete'}>{done?'✓':'○'}</span>{item}</li>)}</ul></Card>
       <Card name="Campuses" tools={canEdit?<button className="button secondary small" onClick={()=>actions.campus(tenant)}><Plus size={15}/>Add campus</button>:undefined}>
         {campuses.length?<Table head={['Campus','Address']}>{campuses.map((row:Item)=><tr key={row.id}><td>{row.name}</td><td>{row.address}</td></tr>)}</Table>:<Empty text="No campuses recorded."/>}
@@ -142,24 +120,6 @@ export function Billing({data,countryName,actions,run,show}:{data:Item;countryNa
     {tab==='Approvals'&&<Card name="Approval queue" sub="Review financial and tenant access requests.">
       {data.approvals.length?<Table head={['School','Action','Reason','Mode','Status','']}>{data.approvals.map((row:Item)=><tr key={row.id}><td>{school(row.tenant_id)?.name||'—'}</td><td>{title(row.kind)}</td><td className="wrap">{row.reason}</td><td>{title(row.mode)}</td><td><Badge value={row.state}/></td><td>{row.state==='pending'&&<button className="button secondary small" onClick={()=>actions.decide(row)}>Review</button>}</td></tr>)}</Table>:<Empty text="There are no approval requests."/>}
     </Card>}
-  </>;
-}
-
-export function Integrations({data,countryName,run}:{data:Item;countryName:MarketName;run:Run}) {
-  const [error,setError]=useState('');
-  return <><Heading name="Integrations" sub="Track the dedicated SMS deployment and delivery queue for each country."/>
-    <div className="market-grid">{data.deployments.map((item:Item)=>{
-      const schoolIds=new Set(data.tenants.filter((school:Item)=>school.country===item.country).map((school:Item)=>school.id));
-      const modules=data.grants.filter((grant:Item)=>schoolIds.has(grant.tenant_id)&&grant.enabled);
-      return <section className="card country-card" key={item.id}><div className="country-card-top"><span className="metric-icon mint"><Server size={21}/></span><div><h2>{item.label}</h2><p>{countryName(item.country)} · {item.region}</p></div></div>
-        <div className="country-details"><Name label="Deployment ID">{item.id}</Name><Name label="Tenant assignments">{schoolIds.size}</Name>
-          <Name label="Module grants">{modules.length}</Name><Name label="Provisioning failures">{modules.filter((row:Item)=>row.readiness==='failed').length}</Name></div></section>;
-    })}</div>
-    <div className="stack-section"><Card name="Delivery and exceptions" sub="Review failed deliveries and requeue them after the issue is resolved.">
-      {error&&<p className="error padded">{error}</p>}{data.jobs.some((j:Item)=>j.state!=='delivered')?<Table head={['Job','Country','Topic','Attempts','State','']}>
-        {data.jobs.filter((j:Item)=>j.state!=='delivered').map((j:Item)=><tr key={j.id}><td>{title(j.kind)}</td><td><Country code={j.country} name={countryName(j.country)}/></td><td>{j.topic}</td><td>{j.attempts}</td><td><Badge value={j.state}/></td><td>{j.state==='failed'&&<button className="button secondary small" onClick={()=>{setError('');void run('/v1/jobs/'+j.id,{},'Delivery requeued.').catch(e=>setError(e.message));}}><RefreshCw size={14}/>Replay</button>}</td></tr>)}
-      </Table>:<Empty text="No failed deliveries or unresolved background tasks."/>}
-    </Card></div>
   </>;
 }
 

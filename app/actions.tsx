@@ -29,47 +29,6 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
         submit:'Save review',onSubmit:async (values:Item)=>{await run('/v1/applications/'+item.id+'/review',values,'Application review saved.');}}:{cancel:'Close'}),
     });
   }
-  function market(existing?:Item) {
-    const cfg=existing?.config||{};
-    const placement=data.deployments.find((item:Item)=>item.country===existing?.code)||{};
-    show({title:existing?'Configure '+existing.name:'Add a country',description:'Set signup, billing, and the school management deployment for this market.',
-      fields:[
-        field('code','ISO country code',existing?.code),field('name','Country name',existing?.name),choose('state','Signup status',['draft','pilot','open','paused'],existing?.state),
-        field('locale','Locale',cfg.locale||'en'),field('timezone','Timezone',cfg.timezone||'Africa/Lagos'),
-        field('currencies','Currency codes',cfg.currencies?.join(', ')),field('defaultCurrency','Default currency',cfg.defaultCurrency),
-        field('issuer','Invoice issuer',cfg.issuer,false),field('taxNumber','Tax registration',cfg.taxNumber,false),
-        {...field('taxRate','Tax rate (%)',(cfg.taxBps||0)/100),type:'number'},
-        {...field('graceDays','Payment grace (days)',cfg.graceDays??7),type:'number'},
-        {...field('retentionDays','Retention review (days)',cfg.retentionDays??365),type:'number'},
-        field('termsVersion','Terms version',cfg.termsVersion||'1'),note('termsText','Country terms',cfg.termsText),
-        note('verificationRequirements','Verification requirements',cfg.verificationRequirements),
-        note('pilotEmails','Pilot email addresses (comma-separated)',cfg.pilotEmails?.join(', ')),
-        field('label','SMS deployment name',placement.label),field('region','Approved hosting region',placement.region),
-        {...field('portalUrl','SMS portal URL',placement.portal_url,false),type:'url'}, {...field('webhookUrl','SMS webhook URL',placement.webhook_url,false),type:'url'},
-        field('credentialRef','Service token environment variable',placement.credential_ref,false),
-        field('signingRef','Webhook signing environment variable',placement.signing_ref,false),
-      ],onSubmit:async values=>{
-        const code=values.code.toUpperCase();
-        if(existing && code!==existing.code) throw new Error('An existing country code is permanent. Add a new country instead.');
-        await run('/v1/countries',{...values,code,currencies:values.currencies.toUpperCase().split(',').map((value:string)=>value.trim()).filter(Boolean),
-          defaultCurrency:values.defaultCurrency.toUpperCase(),taxBps:Math.round(values.taxRate*100),
-          pilotEmails:values.pilotEmails.split(/[\s,]+/).filter(Boolean),
-          deployment:{label:values.label,region:values.region,portalUrl:values.portalUrl,webhookUrl:values.webhookUrl,
-            credentialRef:values.credentialRef||'SMS_'+code+'_TOKEN',signingRef:values.signingRef||'SMS_'+code+'_SIGNING_SECRET'}},'Country configuration saved.');
-      }});
-  }
-  function route(existing?:Item) {
-    show({title:existing?'Edit payment route':'Add payment route',description:'Only enable routes with a verified merchant account for this country, currency, and method.',
-      fields:[choose('country','Country',data.countries.map((m:Item)=>m.code),existing?.country),field('currency','Currency',existing?.currency),
-        choose('provider','Provider',['paystack','flutterwave','coralpay','interswitch'],existing?.provider),field('merchant','Merchant account label',existing?.merchant),
-        choose('method','Method',['card','bank_transfer','mobile_money'],existing?.method),{...field('priority','Routing priority',existing?.priority??10),type:'number'},
-        field('secretRef','Merchant credential environment variable',existing?.secret_ref,false),
-        {...field('credential','New encrypted merchant credential',undefined,false),type:'password'},
-        {...field('webhookSecret','New encrypted callback secret',undefined,false),type:'password'},
-        field('payItemId','Interswitch pay item ID',existing?.config?.payItemId,false),choose('mode','Interswitch environment',['test','live'],existing?.config?.mode),{...field('bridgeUrl','Merchant integration URL',existing?.config?.bridgeUrl,false),type:'url'},
-        yes('enabled','Enable payment route',existing?.enabled)],
-      onSubmit:async values=>{await run('/v1/routes',{...values,currency:values.currency.toUpperCase()},'Payment route saved.');}});
-  }
   function offer(tenant:Item) {
     const market=getMarket(tenant.country);
     show({title:'Offer school agreement',description:tenant.name,
@@ -104,10 +63,6 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
   function campus(tenant:Item) {
     show({title:'Add campus',description:tenant.name,fields:[field('name','Campus name'),note('address','Campus address',undefined,true)],
       onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/campuses',values,'Campus added.');}});
-  }
-  function invite(tenant:Item) {
-    show({title:'Invite school user',description:tenant.name,fields:[{...field('email','Email'),type:'email'},choose('role','School role',['school_admin','school_billing','school_support'])],
-      onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/invite',values,'Invitation sent.');}});
   }
   function count(tenant:Item,row?:Item) {
     show({title:row?'Review student count':'Record student count',description:tenant.name,
@@ -146,15 +101,10 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
     show({title:'Pay invoice',description:invoice.number,fields:[choose('method','Payment method',['card','bank_transfer','mobile_money'])],submit:'Continue to checkout',
       onSubmit:async values=>{const response=await api('/v1/invoices/'+invoice.id+'/checkout',values);window.location.assign(response.url);}});
   }
-  function staff() {
-    show({title:'Grant operator access',fields:[{...field('email','Verified email'),type:'email'},choose('role','Staff role',['ops','finance','support']),
-      {name:'country',label:'Country scope',options:[{value:'',label:'All countries'},...data.countries.map((m:Item)=>({value:m.code,label:m.name}))]}],
-      onSubmit:async values=>{await run('/v1/staff',{...values,country:values.country||null},'Staff access configured.');}});
-  }
   function group() {
     show({title:'Link a school group',description:'Link country operations while keeping each tenant and agreement separate.',
       fields:[{...field('name','Group name'),full:true},...data.tenants.filter((t:Item)=>!t.group_id).map((t:Item)=>yes('tenant'+t.id,t.name+' · '+t.country))],
       onSubmit:async values=>{await run('/v1/groups',{name:values.name,tenants:data.tenants.filter((t:Item)=>values['tenant'+t.id]).map((t:Item)=>t.id)},'School group created.');}});
   }
-  return {application,market,route,offer,accept,schoolProfile,campus,invite,count,approval,decide,createTicket,transfer,pay,staff,group};
+  return {application,offer,accept,schoolProfile,campus,count,approval,decide,createTicket,transfer,pay,group};
 }

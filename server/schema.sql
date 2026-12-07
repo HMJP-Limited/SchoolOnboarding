@@ -223,3 +223,46 @@ CREATE TABLE IF NOT EXISTS payment_route_tests (
   country text NOT NULL REFERENCES countries(code), currency text NOT NULL, amount bigint NOT NULL,
   route_snapshot jsonb NOT NULL, state text NOT NULL DEFAULT 'pending', created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS payment_accounts (
+  id text PRIMARY KEY, country text NOT NULL REFERENCES countries(code), provider text NOT NULL,
+  mode text NOT NULL CHECK (mode IN ('test','live')), name text NOT NULL, merchant text NOT NULL,
+  enabled boolean NOT NULL DEFAULT false, secret_ref text NOT NULL DEFAULT '',
+  config jsonb NOT NULL DEFAULT '{}', revision int NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(id,country)
+);
+ALTER TABLE routes ADD COLUMN IF NOT EXISTS account_id text REFERENCES payment_accounts(id);
+CREATE INDEX IF NOT EXISTS routes_payment_account ON routes(account_id);
+CREATE INDEX IF NOT EXISTS payment_accounts_market ON payment_accounts(country,provider,mode);
+CREATE TABLE IF NOT EXISTS hosting_regions (
+  id text PRIMARY KEY, code text NOT NULL UNIQUE, name text NOT NULL, provider text NOT NULL,
+  location text NOT NULL, state text NOT NULL CHECK(state IN ('active','maintenance','retired')),
+  notes text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS hosting_region_id text REFERENCES hosting_regions(id);
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS configured_at timestamptz;
+CREATE INDEX IF NOT EXISTS deployments_hosting_region ON deployments(hosting_region_id);
+CREATE TABLE IF NOT EXISTS deployment_credentials (
+  id text PRIMARY KEY, deployment_id text NOT NULL REFERENCES deployments(id), label text NOT NULL,
+  token_hash text NOT NULL UNIQUE, scopes text[] NOT NULL,
+  issued_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL,
+  last_used_at timestamptz, revoked_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS deployment_credentials_placement ON deployment_credentials(deployment_id);
+CREATE TABLE IF NOT EXISTS integration_attempts (
+  id text PRIMARY KEY, job_id text NOT NULL REFERENCES jobs(id), country text NOT NULL REFERENCES countries(code),
+  deployment_id text NOT NULL, attempt int NOT NULL, state text NOT NULL,
+  http_status int, duration_ms int NOT NULL, detail text, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS integration_attempts_job ON integration_attempts(job_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS integration_attempts_country ON integration_attempts(country,created_at DESC);
+INSERT INTO hosting_regions(id,code,name,provider,location,state)
+  SELECT DISTINCT 'legacy-'||md5(d.region),'legacy-'||substr(md5(d.region),1,12),d.region,'Existing infrastructure',d.region,'active'
+  FROM deployments d WHERE d.hosting_region_id IS NULL AND trim(d.region) NOT IN ('','Unassigned','Demo region')
+  ON CONFLICT DO NOTHING;
+UPDATE deployments d SET hosting_region_id=r.id FROM hosting_regions r
+  WHERE d.hosting_region_id IS NULL AND r.id='legacy-'||md5(d.region);
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS revoked_at timestamptz;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+CREATE INDEX IF NOT EXISTS memberships_active_actor ON memberships(subject) WHERE revoked_at IS NULL;

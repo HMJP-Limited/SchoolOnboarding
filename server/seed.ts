@@ -18,7 +18,7 @@ export async function seed(store: Store, withDemo: boolean) {
         })],
       );
       await db.query(
-        'INSERT INTO deployments VALUES($1,$2,$3,$4,NULL,NULL,$5,$6) ON CONFLICT DO NOTHING',
+        'INSERT INTO deployments(id,country,label,region,portal_url,webhook_url,credential_ref,signing_ref) VALUES($1,$2,$3,$4,NULL,NULL,$5,$6) ON CONFLICT DO NOTHING',
         [country.code.toLowerCase()+'-sms',country.code,country.label,withDemo?'Demo region':'Unassigned',
           'SMS_'+country.code+'_TOKEN','SMS_'+country.code+'_SIGNING_SECRET'],
       );
@@ -29,8 +29,19 @@ export async function seed(store: Store, withDemo: boolean) {
       await db.query(`INSERT INTO memberships(id,email,role) VALUES($1,$2,'owner') ON CONFLICT DO NOTHING`,[id(),ownerEmail]);
     }
     if (!withDemo) return;
+    await db.query(`INSERT INTO hosting_regions(id,code,name,provider,location,state,notes)
+      VALUES('demo-region','demo-eu','Demo region','Demo infrastructure','Europe','active','Private preview example')
+      ON CONFLICT(id) DO NOTHING`);
+    await db.query("UPDATE deployments SET hosting_region_id='demo-region' WHERE hosting_region_id IS NULL AND region='Demo region'");
+    await db.query(`INSERT INTO memberships(id,subject,email,role)
+      VALUES('demo-company-owner','demo-owner','operator@example.test','owner') ON CONFLICT DO NOTHING`);
     const marker = await db.query(`INSERT INTO controls VALUES ('demo_seeded','true') ON CONFLICT DO NOTHING RETURNING key`);
-    if (!marker.rows.length) return;
+    if (!marker.rows.length) {
+      await db.query(`INSERT INTO memberships(id,subject,email,country,tenant_id,role)
+        SELECT 'demo-school-owner','demo-school','school1@example.test',country,id,'school_owner'
+        FROM tenants WHERE id='demo-school-1' ON CONFLICT DO NOTHING`);
+      return;
+    }
 
     const entries = [
       {name:'Greensprings School',country:'NG',city:'Lagos',person:'Amara Okafor',initials:'GS',type:'K–12 school',state:'active'},
@@ -52,6 +63,8 @@ export async function seed(store: Store, withDemo: boolean) {
         [tenant,entry.country,application,entry.country.toLowerCase()+'-sms',entry.name,email,entry.state,json(profile),
           entry.state==='suspended'?'Account review':null,
           addDays(today(),entry.state==='grace'?-2:30),entry.state==='grace'?addDays(today(),5):null,3+index*4]);
+      if(index===0)await db.query(`INSERT INTO memberships(id,subject,email,country,tenant_id,role)
+        VALUES('demo-school-owner','demo-school','school1@example.test','NG',$1,'school_owner') ON CONFLICT DO NOTHING`,[tenant]);
       await db.query('INSERT INTO campuses VALUES($1,$2,$3,$4,$5)',[id(),tenant,entry.country,'Main campus',entry.city]);
       for(const module of ['SIS','LMS']) await db.query(`INSERT INTO grants(tenant_id,country,module,readiness) VALUES($1,$2,$3,'ready')`,[tenant,entry.country,module]);
       const agreement = id();

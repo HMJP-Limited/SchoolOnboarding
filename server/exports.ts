@@ -25,7 +25,7 @@ export async function requestExport(store:Store,actor:Actor,input:z.infer<typeof
 async function currentOperator(store:Store,subject:string):Promise<Actor> {
   if(demo&&subject==='demo-owner')return {subject,email:'operator@example.test',memberships:[{role:'owner',country:null,tenant_id:null}]};
   if(demo&&subject==='demo-nigeria')return {subject,email:'nigeria@example.test',memberships:[{role:'ops',country:'NG',tenant_id:null}]};
-  const result=await store.query('SELECT * FROM memberships WHERE subject=$1',[subject]);
+  const result=await store.query('SELECT * FROM memberships WHERE subject=$1 AND revoked_at IS NULL',[subject]);
   return {subject,email:result.rows[0]?.email||subject,memberships:result.rows};
 }
 export async function exportStatus(store:Store,actor:Actor) {

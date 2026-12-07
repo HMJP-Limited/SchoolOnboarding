@@ -8,6 +8,7 @@ import { applyPayment } from './billing';
 import { audit } from './events';
 import { header, type Request } from './auth';
 import { credentialValue,storeCredential } from './credentials';
+import { resolvePaymentRule,selectPaymentRule } from './payment-routing';
 
 export const routeSchema=z.object({
   country:z.string().regex(/^[A-Z]{2}$/),currency:z.string().regex(currencyCode),
@@ -58,7 +59,7 @@ async function credential(db:Database,route:Row) {
   return value;
 }
 async function paymentRoute(db:Database,key:string,attempt?:Row) {
-  return attempt?.route_snapshot||one(db,'SELECT * FROM routes WHERE id=$1',[key]);
+  return attempt?.route_snapshot||resolvePaymentRule(db,await one(db,'SELECT * FROM routes WHERE id=$1',[key]));
 }
 function major(amount:number,currency:string) {
   return amount/(10**(new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits??2));
@@ -139,8 +140,7 @@ export async function checkout(store:Store,actor:Actor,invoiceId:string,method:s
       if (pending.detail?.startsWith('https://') || pending.detail?.startsWith('/checkout-interswitch?')) return {checkoutUrl:pending.detail};
       throw new ConflictException('A payment attempt already exists. Finance can reconcile the reference before a retry.');
     }
-    const route=await one(db,`SELECT * FROM routes WHERE country=$1 AND currency=$2 AND method=$3 AND enabled=true AND ($4 OR mode='live')
-      ORDER BY priority,id LIMIT 1`,[invoice.country,invoice.currency,method,demo]);
+    const route=await selectPaymentRule(db,invoice.country,invoice.currency,method,demo);
     if(!route) throw new ServiceUnavailableException('This payment method is not enabled for this currency.');
     const key=id(), reference='sms-'+id();
     const payment=(await db.query(`INSERT INTO payments(id,invoice_id,country,route_id,provider,reference,currency,amount,state,route_snapshot)
@@ -249,8 +249,8 @@ export async function paymentWebhook(store:Store,routeId:string,req:Request) {
 
 export async function testPaymentRoute(store:Store,operator:Actor,key:string,email:string) {
   requireRole(operator,[]);
-  const route=await one(store,'SELECT * FROM routes WHERE id=$1',[key]);
-  if(!route)throw new NotFoundException('Payment route not found.');
+  const route=await resolvePaymentRule(store,await one(store,'SELECT * FROM routes WHERE id=$1',[key]),true);
+  if(!route)throw new NotFoundException('Payment route or active merchant account not found.');
   if(route.config.mode!=='test')throw new BadRequestException('Choose a sandbox route for a checkout test.');
   const reference='test-'+id();
   let url:string|undefined;

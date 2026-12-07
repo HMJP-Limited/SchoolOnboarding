@@ -1,17 +1,29 @@
 openapi: 3.1.0
 info:
   title: SchoolOps SMS integration API
-  version: 1.0.0
+  version: 1.1.0
 servers:
   - url: /api/v1
 security:
   - deploymentToken: []
 paths:
+  /sms-deployments/{deploymentId}/connection:
+    parameters:
+      - name: deploymentId
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      summary: Verify the deployment and scopes for the supplied service token
+      responses:
+        '200': {description: Deployment ID, country, API version, and authorized scopes}
+        '401': {description: Bearer credential required}
+        '403': {description: Credential invalid, expired, revoked, or outside the deployment scope}
   /sms/{tenantId}/snapshot:
     parameters:
       - $ref: '#/components/parameters/Tenant'
     get:
-      summary: Read a tenant and its campuses and entitlements
+      summary: Read a tenant and its campuses and entitlements (tenant:read)
       responses:
         '200': {description: Tenant snapshot and current access revision}
         '403': {description: Tenant assigned to a different deployment}
@@ -19,7 +31,7 @@ paths:
     parameters:
       - $ref: '#/components/parameters/Tenant'
     post:
-      summary: Get a fresh module access decision
+      summary: Get a fresh module access decision (tenant:read)
       requestBody:
         required: true
         content:
@@ -54,7 +66,7 @@ paths:
     parameters:
       - $ref: '#/components/parameters/Tenant'
     post:
-      summary: Record a module provisioning result
+      summary: Record a module provisioning result (readiness:write)
       requestBody:
         required: true
         content:
@@ -72,7 +84,7 @@ paths:
     parameters:
       - $ref: '#/components/parameters/Tenant'
     post:
-      summary: Submit a SIS billable aggregate count
+      summary: Submit a SIS billable aggregate count (counts:write)
       requestBody: {$ref: '#/components/requestBodies/Count'}
       responses:
         '200': {description: Applied flag and accepted revision}
@@ -83,15 +95,34 @@ paths:
       - $ref: '#/components/parameters/Timestamp'
       - $ref: '#/components/parameters/Signature'
     post:
-      summary: Submit a signed SIS aggregate event
+      summary: Submit a signed SIS aggregate event (counts:write)
       requestBody: {$ref: '#/components/requestBodies/Count'}
       responses:
         '200': {description: Applied flag and accepted revision}
         '403': {description: Invalid or expired signature}
 webhooks:
+  connectionTest:
+    post:
+      summary: Acknowledge an authenticated integration.test event for this deployment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, type, country, deploymentId, at]
+              properties:
+                id: {type: string, format: uuid}
+                type: {const: integration.test}
+                country: {type: string}
+                deploymentId: {type: string}
+                at: {type: string, format: date-time}
+      responses:
+        '200': {description: Test event accepted without changing tenant state}
   tenantChange:
     post:
       summary: Invalidate cached school state and fetch its latest snapshot
+      description: Deduplicate by X-Event-Id. X-Delivery-Id identifies this attempt. X-Event-Version is 1.
       parameters:
         - $ref: '#/components/parameters/Timestamp'
         - $ref: '#/components/parameters/Signature'

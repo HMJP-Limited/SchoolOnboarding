@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowUpRight, Building2, ChevronRight, CircleAlert, Search, X } from 'lucide-react';
 
 import { useBrand } from './branding';
@@ -107,13 +107,15 @@ export function Modal({data,onClose}:{data:ModalData;onClose:()=>void}) {
   </dialog>;
 }
 export function Control({field:f}:{field:Field}) {
+  const label=useId(),hint=label+'-hint';
+  const accessibility={'aria-labelledby':label,'aria-describedby':f.hint?hint:undefined};
   return <label className={'field '+(f.full?'full ':'')+(f.type==='checkbox'?'check ':'')}>{f.type==='checkbox'?<>
-    <input name={f.name} type="checkbox" defaultChecked={Boolean(f.value)} required={f.required}/><span>{f.label}</span>
-  </>:<><span>{f.label}{f.required&&<span className="required"> *</span>}</span>{f.options?
-    <select name={f.name} defaultValue={String(f.value??f.options[0]?.value??'')} required={f.required}>{f.options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>:
-    f.type==='textarea'?<textarea name={f.name} defaultValue={String(f.value??'')} required={f.required} rows={3}/>:
-    <input name={f.name} type={f.type||'text'} step={f.type==='number'?'any':undefined} defaultValue={String(f.value??'')} required={f.required}/>}</>}
-    {f.hint&&<small>{f.hint}</small>}
+    <input {...accessibility} name={f.name} type="checkbox" defaultChecked={Boolean(f.value)} required={f.required}/><span id={label}>{f.label}</span>
+  </>:<><span id={label}>{f.label}{f.required&&<span className="required" aria-hidden="true"> *</span>}</span>{f.options?
+    <select {...accessibility} name={f.name} defaultValue={String(f.value??f.options[0]?.value??'')} required={f.required}>{f.options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>:
+    f.type==='textarea'?<textarea {...accessibility} name={f.name} defaultValue={String(f.value??'')} required={f.required} rows={3}/>:
+    <input {...accessibility} name={f.name} type={f.type||'text'} step={f.type==='number'?'any':undefined} defaultValue={String(f.value??'')} required={f.required}/>}</>}
+    {f.hint&&<small id={hint}>{f.hint}</small>}
   </label>;
 }
 export async function api<T=Item>(path:string,body?:unknown):Promise<T> {

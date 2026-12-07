@@ -24,6 +24,10 @@ import { invoiceDocument } from './documents';
 import { handleMcp,protectedResource } from './mcp';
 import { editSchema, readApplicationUpdate, saveApplicationUpdate } from './application-updates';
 import { startWorker } from './worker';
+import { inviteTeam,manageMember,memberActionSchema,teamInviteSchema,teamMembers } from './team';
+import { merchantAccountSchema,paymentRuleSchema,paymentRouting,saveMerchantAccount,savePaymentRule } from './payment-routing';
+import { hostingCatalog,hostingRegionSchema,placementSchema,savePlacement,saveRegion } from './hosting';
+import { deliveryFilters,deliveryHistory,deploymentIdentity,integrationOverview,issueCredentialSchema,issueDeploymentCredential,queueTestWebhook,replayDelivery,revokeDeploymentCredential } from './integration-operations';
 
 let store:Store;
 const short=z.string().trim().min(1).max(180);
@@ -62,6 +66,7 @@ async function handle(req:Request,res:Response) {
   if(area==='apply' && method==='POST' && key==='update') return saveApplicationUpdate(store,editSchema.parse(req.body));
   if(area==='apply' && method==='POST' && key==='verify') return verifyApplication(store,z.object({token:short}).parse(req.body).token);
   if(area==='payments' && key==='webhook' && action && method==='POST') return paymentWebhook(store,action,req);
+  if(area==='sms-deployments'&&key&&action==='connection'&&method==='GET')return deploymentIdentity(store,req,key);
   if(area==='sms' && key && action) return integration(req,store,key,action);
   if(area==='brand'&&key==='assets'&&action&&method==='GET'){
     const file=await one(store,`SELECT a.* FROM brand_assets a WHERE a.id=$1 AND EXISTS (
@@ -77,6 +82,38 @@ async function handle(req:Request,res:Response) {
   if(area==='communications'&&key==='webhook'&&action&&method==='POST')return communicationWebhook(store,action,req);
   if(area==='communications'&&key==='inbound'&&action&&method==='POST')return inboundReply(store,action,req);
   const user=await actor(req,store);
+  if(area==='team'){
+    const school=key==='schools'?action:undefined;
+    const command=school?next:key;
+    if(command==='invite'&&method==='POST')return inviteTeam(store,user,teamInviteSchema.parse(req.body),school);
+    if(command==='members'&&method==='POST'){
+      const member=school?path[5]:action;
+      if(member)return manageMember(store,user,member,memberActionSchema.parse(req.body),school);
+    }
+    if(!command&&method==='GET')return teamMembers(store,user,school);
+  }
+  if(area==='payment-routing'){
+    if(method==='GET'&&!key)return paymentRouting(store,user);
+    if(method==='POST'&&key==='accounts')return saveMerchantAccount(store,user,merchantAccountSchema.parse(req.body),action);
+    if(method==='POST'&&key==='rules'&&action&&next==='test')return testPaymentRoute(store,user,action,z.object({email:z.email()}).parse(req.body).email);
+    if(method==='POST'&&key==='rules')return savePaymentRule(store,user,paymentRuleSchema.parse(req.body),action);
+  }
+  if(area==='hosting'){
+    if(method==='GET'&&!key)return hostingCatalog(store,user);
+    if(method==='POST'&&key==='regions')return saveRegion(store,user,hostingRegionSchema.parse(req.body),action);
+    if(method==='POST'&&key==='placements'&&action)return savePlacement(store,user,countrySchema.parse(action),placementSchema.parse(req.body));
+  }
+  if(area==='integration-ops'){
+    if(method==='GET'&&!key)return integrationOverview(store,user,deliveryFilters.parse(Object.fromEntries(url.searchParams)));
+    if(method==='GET'&&key==='deliveries'&&action)return deliveryHistory(store,user,action);
+    if(method==='POST'&&key==='deliveries'&&action&&next==='replay')return replayDelivery(store,user,action);
+    if(method==='POST'&&key==='deployments'&&action&&next==='test')return queueTestWebhook(store,user,action);
+    if(method==='POST'&&key==='deployments'&&action&&next==='credentials'){
+      const credential=path[5];
+      if(credential&&path[6]==='revoke')return revokeDeploymentCredential(store,user,action,credential);
+      if(!credential)return issueDeploymentCredential(store,user,action,issueCredentialSchema.parse(req.body));
+    }
+  }
   if(area==='settings'&&key){
     requireRole(user,[]);
     const scope=scopeSchema.parse(key);
@@ -132,7 +169,24 @@ async function handle(req:Request,res:Response) {
   if(area==='tickets'&&!key&&method==='GET')return searchTickets(store,user,searchSchema.parse(Object.fromEntries(url.searchParams)));
   if(area==='dashboard' && method==='GET') return snapshot(store,user,url.searchParams.get('country')?countrySchema.parse(url.searchParams.get('country')):undefined);
   if(area==='invite' && method==='POST') return redeemInvite(store,user,z.object({token:short}).parse(req.body).token);
-  if(area==='countries' && method==='POST') return saveMarket(store,user,marketSchema.parse(req.body));
+  if(area==='countries'&&key&&method==='GET'){
+    const country=countrySchema.parse(key);
+    requireRole(user,['ops','finance','support'],country);
+    const market=await one(store,'SELECT * FROM countries WHERE code=$1',[country]);
+    if(!market)throw new NotFoundException('Country not found.');
+    const placement=await one(store,'SELECT id,label,region,hosting_region_id FROM deployments WHERE country=$1',[country]);
+    const counts=await one(store,`SELECT (SELECT COUNT(*)::int FROM tenants WHERE country=$1) AS schools,
+      (SELECT COUNT(*)::int FROM applications WHERE country=$1 AND status IN ('submitted','needs_info')) AS applications,
+      (SELECT COUNT(*)::int FROM routes WHERE country=$1 AND enabled) AS rules`,[country]);
+    return {market:{...market,config:{...market.config,pilotEmails:can(user,[])?market.config.pilotEmails:undefined}},placement,counts};
+  }
+  if(area==='countries'&&method==='POST'){
+    const market=marketSchema.parse(req.body);
+    if(!key)return saveMarket(store,user,market);
+    if(key==='create')return saveMarket(store,user,{...market,deployment:undefined},'create');
+    if(countrySchema.parse(key)!==market.code)throw new BadRequestException('Country code is permanent.');
+    return saveMarket(store,user,{...market,deployment:undefined},'update');
+  }
   if(area==='routes' && method==='POST') return saveRoute(store,user,routeSchema.parse(req.body));
   if(area==='applications' && key && action==='files' && method==='GET') {
     const app=await one(store,'SELECT country FROM applications WHERE id=$1',[key]);
@@ -177,12 +231,9 @@ async function handle(req:Request,res:Response) {
       return {id:group};
     });
   }
-  if(area==='staff' && method==='POST') {
-    requireRole(user,[]);
-    const input=z.object({email:z.email().transform(s=>s.toLowerCase()),role:z.enum(['ops','finance','support']),country:countrySchema.nullable()}).parse(req.body);
-    const result=await store.query('INSERT INTO memberships(id,email,country,role) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id',[id(),input.email,input.country,input.role]);
-    if(input.country) await audit(store,user.email,'staff.granted',input.email+' · '+input.role,input.country);
-    return {ok:true,id:result.rows[0]?.id};
+  if(area==='staff'&&method==='POST'){
+    const input=z.object({email:z.email(),role:z.enum(['ops','finance','support']),country:countrySchema.nullable()}).parse(req.body);
+    return inviteTeam(store,user,teamInviteSchema.parse({emails:[input.email],role:input.role,country:input.country}));
   }
   if(area==='approvals' && key && method==='POST') return decideApproval(store,user,key,z.object({action:z.enum(['approve','reject']),overrideReason:short.optional()}).parse(req.body));
   if(area==='payments' && key==='interswitch-form' && method==='POST') {

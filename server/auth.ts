@@ -56,7 +56,7 @@ export async function session(req: Request, store: Store): Promise<Actor | undef
     return {subject:'demo-owner',email:'operator@example.test',memberships:[{role:'owner',tenant_id:null,country:null}]};
   }
   if (!sid) return;
-  const result = await store.query('SELECT id,role,country,tenant_id FROM memberships WHERE subject=$1',[sid.subject]);
+  const result = await store.query('SELECT id,role,country,tenant_id FROM memberships WHERE subject=$1 AND revoked_at IS NULL',[sid.subject]);
   return {subject:sid.subject,email:sid.email,memberships:result.rows};
 }
 export async function actor(req: Request, store: Store) {
@@ -94,7 +94,7 @@ export async function finishLogin(req: Request,res: Response,store: Store) {
   const {payload}=await jwtVerify(data.id_token,keyset,{issuer,audience:client});
   if (payload.nonce!==saved.nonce || !payload.sub || typeof payload.email!=='string' || payload.email_verified!==true) throw new UnauthorizedException('A verified email is required.');
   const email=payload.email.toLowerCase();
-  await store.query('UPDATE memberships SET subject=$1 WHERE subject IS NULL AND email=$2 AND invite_hash IS NULL',[payload.sub,email]);
+  await store.query('UPDATE memberships SET subject=$1 WHERE subject IS NULL AND email=$2 AND invite_hash IS NULL AND revoked_at IS NULL',[payload.sub,email]);
   res.setHeader('Set-Cookie',[
     cookieValue('ops_oidc','',0),cookieValue(cookie,sign({subject:payload.sub,email,expiry:Date.now()+lifetime*1000}),lifetime),
   ]);
@@ -106,7 +106,7 @@ export function logout(res: Response) {
 }
 export async function redeemInvite(store: Store, person: Actor, value: string) {
   const result=await store.query(`UPDATE memberships SET subject=$1,invite_hash=NULL,invite_expires=NULL
-    WHERE invite_hash=$2 AND invite_expires>now() AND email=$3 AND subject IS NULL RETURNING id`,[person.subject,digest(value),person.email]);
+    WHERE invite_hash=$2 AND invite_expires>now() AND email=$3 AND subject IS NULL AND revoked_at IS NULL RETURNING id`,[person.subject,digest(value),person.email]);
   if (!result.rows.length) throw new ForbiddenException('This invitation has expired or belongs to another email.');
   return {ok:true};
 }
@@ -123,7 +123,7 @@ export async function mcpActor(req:Request,store:Store) {
     const {payload}=await jwtVerify(bearer,keyset,{issuer,audience:process.env.MCP_AUDIENCE||'schoolops-admin-mcp'});
     const scopes=typeof payload.scope==='string'?payload.scope.split(/\s+/):[];
     if(!payload.sub||!scopes.includes('schoolops.read'))throw new Error('Read scope required');
-    const memberships=(await store.query('SELECT id,role,country,tenant_id,email FROM memberships WHERE subject=$1 AND tenant_id IS NULL',[payload.sub])).rows;
+    const memberships=(await store.query('SELECT id,role,country,tenant_id,email FROM memberships WHERE subject=$1 AND tenant_id IS NULL AND revoked_at IS NULL',[payload.sub])).rows;
     if(!memberships.length)throw new Error('Operator membership required');
     return {subject:payload.sub,email:memberships[0].email,memberships,scopes};
   }catch{throw new UnauthorizedException('An authorized operator access token is required.');}

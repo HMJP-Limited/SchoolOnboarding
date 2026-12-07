@@ -2,12 +2,15 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardList, Globe2, Headphones, LayoutDashboard, Menu, Plus, ReceiptText, Settings2, ShieldCheck, SquareChartGantt, Webhook, X } from 'lucide-react';
+import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardList, CreditCard, Globe2, Headphones, LayoutDashboard, Menu, Plus, ReceiptText, Server, Settings2, ShieldCheck, SquareChartGantt, Users, Webhook, X } from 'lucide-react';
 import { actions } from './actions';
 import { useBrand } from './branding';
 import { api, Avatar, Badge, Brand, Country, date, download, Empty, Export, flag, Go, LinkButton, Modal, SearchField, Table, title, type Item, type ModalData } from './components';
 import { Apply, ApplicationUpdate, Confirm, InterswitchCheckout, PublicShell } from './public';
-import { Billing, Countries, Integrations, Reports, SchoolDetails, Settings, Support } from './views';
+import { Billing, Reports, SchoolDetails, Settings, Support } from './views';
+import { CountriesPage,HostingPage,IntegrationsPage,PaymentRoutingPage } from './admin-pages';
+import { ProviderEditor } from './provider-editor';
+import { TeamPage } from './team-page';
 
 const navigation=[
   {label:'Overview',href:'/',icon:LayoutDashboard},
@@ -16,13 +19,16 @@ const navigation=[
   {label:'Billing',href:'/billing',icon:ReceiptText},
   {label:'Support',href:'/support',icon:Headphones},
   {label:'Countries',href:'/countries',icon:Globe2},
+  {label:'Payment routing',href:'/payment-routing',icon:CreditCard},
+  {label:'Hosting',href:'/hosting',icon:Server},
   {label:'Integrations',href:'/integrations',icon:Webhook},
   {label:'Reports',href:'/reports',icon:SquareChartGantt},
+  {label:'Company staff',href:'/staff',icon:Users},
   {label:'Settings',href:'/settings',icon:Settings2},
 ];
 const names:Record<string,string>={
   '/':'Overview','/applications':'Applications','/schools':'Schools','/billing':'Billing','/support':'Support',
-  '/countries':'Countries','/integrations':'Integrations','/reports':'Reports','/settings':'Settings',
+  '/countries':'Countries','/payment-routing':'Payment routing','/hosting':'Hosting','/integrations':'Integrations','/reports':'Reports','/staff':'Company staff','/settings':'Settings',
 };
 function PageHead({heading,body,children}:{heading:string;body:string;children?:ReactNode}) {
   return <div className="page-head"><div><h1>{heading}</h1><p>{body}</p></div>{children&&<div className="page-actions">{children}</div>}</div>;
@@ -93,7 +99,7 @@ export default function Portal() {
   const operator=data.actor.operator;
   const currentTenant=data.tenants.find((school:Item)=>school.id===pathname.split('/')[2]);
   const labels:Item[]=allCountries.length?allCountries:data.countries;
-  const menu=operator?navigation:navigation.filter(item=>['/','/schools','/billing','/support'].includes(item.href));
+  const menu=operator?navigation.filter(item=>!['/payment-routing','/staff'].includes(item.href)||data.actor.owner):navigation.filter(item=>['/','/schools','/billing','/support'].includes(item.href));
   const pending=data.applications.filter((r:Item)=>['submitted','needs_info'].includes(r.status));
   const active=data.tenants.filter((t:Item)=>t.effectiveStatus==='active');
   const openTickets=data.tickets.filter((r:Item)=>r.state!=='resolved');
@@ -105,15 +111,20 @@ export default function Portal() {
   if(section==='/')view=operator?<Overview {...{data,pending,active,openTickets,countryName,controls,exports,router}} selectCountry={setCountry}/>:
     <><PageHead heading="School overview" body="Manage your school account, invoices, and support."/><div className="card"><CardHead title="Your schools"/>{!data.tenants.length?<Empty text="Accept a school invitation to see your account here."/>:data.tenants.map((school:Item)=><Link className="school-link" key={school.id} href={'/schools/'+school.id}><Avatar name={school.name} country={school.country}/><span><strong>{school.name}</strong><small>{countryName(school.country)}</small></span><Badge value={school.effectiveStatus}/><ChevronRight size={18}/></Link>)}</div></>;
   else if(section==='/applications'&&operator)view=<><PageHead heading="Applications" body="Review and track school applications across your countries."><Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead><Applications data={data.applications} countryName={countryName} onOpen={controls.application}/></>;
+  else if(section==='/schools'&&pathname.split('/')[3]==='team')view=<TeamPage key={pathname} data={data} tenant={pathname.split('/')[2]} run={run} show={setModal}/>;
   else if(section==='/schools')view=pathname.split('/')[2]?(currentTenant?<SchoolDetails tenant={currentTenant} data={data} actions={controls} countryName={countryName}/>:<Empty text="No school found in the selected country."/>):
     <><PageHead heading={operator?'Schools':'My schools'} body={operator?'Manage school accounts, campuses, and activation.':'Manage your school profile and contacts.'}><Export onClick={exports}/>{data.actor.owner&&<button className="button primary" onClick={controls.group}><Plus size={17}/>Link school group</button>}</PageHead>
       <Schools schools={data.tenants} countryName={countryName} groups={data.groups}/></>;
   else if(section==='/billing')view=<Billing {...{data,countryName,run}} actions={controls} show={setModal}/>;
   else if(section==='/support')view=<Support {...{data,country,countryName,run}} actions={controls} ticketId={pathname.split('/')[2]} show={setModal}/>;
-  else if(section==='/countries'&&operator)view=<Countries data={data} actions={controls}/>;
-  else if(section==='/integrations'&&operator)view=<Integrations {...{data,countryName,run}}/>;
+  else if(section==='/countries'&&operator)view=<CountriesPage data={data} code={pathname.split('/')[2]} run={run}/>;
+  else if(section==='/integrations'&&operator)view=<IntegrationsPage {...{data,country,run}} path={pathname.split('/').slice(2)}/>;
+  else if(section==='/hosting'&&operator)view=<HostingPage {...{data,country,run}} path={pathname.split('/').slice(2)}/>;
+  else if(section==='/payment-routing'&&data.actor.owner)view=<PaymentRoutingPage data={{...data,countries:labels}} country={query.get('country')||country} run={run} initialTab={query.get('tab')||undefined} preferredAccount={query.get('account')||undefined} path={pathname.split('/').slice(2)}/>;
   else if(section==='/reports'&&operator)view=<Reports {...{country,countryName}}/>;
-  else if(section==='/settings'&&operator)view=<Settings {...{data,run}} actions={controls} show={setModal}/>;
+  else if(section==='/staff'&&data.actor.owner)view=<TeamPage data={{...data,countries:labels}} run={run} show={setModal}/>;
+  else if(section==='/settings'&&operator&&pathname.split('/')[2]==='providers'&&pathname.split('/')[3])view=<ProviderEditor data={{...data,countries:labels}} identifier={pathname.split('/')[3]} channel={pathname.split('/')[4]} run={run}/>;
+  else if(section==='/settings'&&operator)view=<Settings {...{data,run}} show={setModal} initialTab={query.get('tab')||undefined}/>;
   else view=<Empty text="This page is outside your account scope."/>;
   return <div className="shell">
     {mobile&&<button className="mobile-scrim" aria-label="Close navigation" onClick={()=>setMobile(false)}/>}

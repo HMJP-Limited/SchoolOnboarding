@@ -24,7 +24,7 @@ export const marketSchema=z.object({
   termsVersion:text(40), termsText:optionalText(8000), verificationRequirements:optionalText(3000),
   graceDays:z.number().int().min(0).max(90).default(7), retentionDays:z.number().int().min(1).max(3650).default(365), pilotEmails:z.array(email).max(500).default([]),
   deployment:z.object({label:text(),region:text(),portalUrl:optionalUrl,webhookUrl:optionalUrl,
-    credentialRef:z.string().regex(secretRef), signingRef:z.string().regex(secretRef)}),
+    credentialRef:z.string().regex(secretRef), signingRef:z.string().regex(secretRef)}).optional(),
 }).refine(market=>market.currencies.includes(market.defaultCurrency),'The default currency must be enabled.');
 export const applicationSchema=z.object({
   country:countrySchema,name:text(),legalName:text(),type:text(),address:text(500),city:text(),contactName:text(),email,
@@ -47,18 +47,24 @@ export async function publicMarkets(store: Store) {
     verificationRequirements:row.config.verificationRequirements,locale:row.config.locale}));
 }
 
-export async function saveMarket(store: Store, actor: Actor, market: z.infer<typeof marketSchema>) {
+export async function saveMarket(store: Store, actor: Actor, market: z.infer<typeof marketSchema>, intent?:'create'|'update') {
   requireRole(actor,[]);
-  if (market.state!=='draft' && !demo && (!market.issuer || !market.termsText)) throw new BadRequestException('Set an issuer and terms before opening this country.');
-  for(const url of [market.deployment.portalUrl,market.deployment.webhookUrl]) {
+  if (['open','pilot'].includes(market.state) && !demo &&
+      (!market.termsText || !market.issuer && !await one(store,'SELECT id FROM invoice_profiles WHERE country=$1 AND effective_on<=CURRENT_DATE',[market.code]))) {
+    throw new BadRequestException('Set signup terms and an invoice issuer before opening this country.');
+  }
+  for(const url of [market.deployment?.portalUrl,market.deployment?.webhookUrl]) {
     if (url && new URL(url).protocol!=='https:' && !demo) throw new BadRequestException('Deployment URLs must use HTTPS.');
   }
-  if (market.deployment.webhookUrl && !allowedHost(market.deployment.webhookUrl)) throw new BadRequestException('Webhook host is not approved.');
+  if (market.deployment?.webhookUrl && !allowedHost(market.deployment.webhookUrl)) throw new BadRequestException('Webhook host is not approved.');
   const {code,name,state,deployment,...config}=market;
   return store.transaction(async db=>{
-    await db.query(`INSERT INTO countries VALUES($1,$2,$3,$4) ON CONFLICT(code) DO UPDATE SET name=EXCLUDED.name,state=EXCLUDED.state,config=EXCLUDED.config`,
+    if(intent==='update'&&!await one(db,'SELECT code FROM countries WHERE code=$1 FOR UPDATE',[code]))throw new NotFoundException('Country not found.');
+    const result=await db.query(`INSERT INTO countries VALUES($1,$2,$3,$4) ON CONFLICT(code) ${intent==='create'?'DO NOTHING':'DO UPDATE SET name=EXCLUDED.name,state=EXCLUDED.state,config=EXCLUDED.config'} RETURNING code`,
       [code,name,state,json({...config,currencies:[...new Set(config.currencies)]})]);
-    await db.query(`INSERT INTO deployments VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(country) DO UPDATE
+    if(intent==='create'&&!result.rows.length)throw new ConflictException('This country already exists.');
+    if(deployment)await db.query(`INSERT INTO deployments(id,country,label,region,portal_url,webhook_url,credential_ref,signing_ref)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(country) DO UPDATE
       SET label=EXCLUDED.label,region=EXCLUDED.region,portal_url=EXCLUDED.portal_url,webhook_url=EXCLUDED.webhook_url,credential_ref=EXCLUDED.credential_ref,signing_ref=EXCLUDED.signing_ref`,
       [code.toLowerCase()+'-sms',code,deployment.label,deployment.region,deployment.portalUrl||null,deployment.webhookUrl||null,deployment.credentialRef,deployment.signingRef]);
     await audit(db,actor.email,'country.updated',name+' configuration updated',code);
@@ -106,7 +112,7 @@ export async function schoolInvite(db: Database, tenant: Row, address: string, r
   const result=await db.query(`INSERT INTO memberships(id,email,country,tenant_id,role,invite_hash,invite_expires)
     VALUES($1,$2,$3,$4,$5,$6,now()+interval '7 days')
     ON CONFLICT(email,country,tenant_id,role) DO UPDATE SET invite_hash=EXCLUDED.invite_hash,invite_expires=EXCLUDED.invite_expires
-    WHERE memberships.subject IS NULL RETURNING id`,[key,address,tenant.country,tenant.id,role,digest(invite)]);
+    WHERE memberships.subject IS NULL AND memberships.revoked_at IS NULL RETURNING id`,[key,address,tenant.country,tenant.id,role,digest(invite)]);
   if (!result.rows.length) throw new ConflictException('This account already has that role.');
   await notify(db,'invite:'+key,address,'Your school portal invitation',
     'Sign in with this email to accept. '+(process.env.PUBLIC_URL||'http://localhost:3000')+'/invite?token='+encodeURIComponent(invite),tenant.country);
