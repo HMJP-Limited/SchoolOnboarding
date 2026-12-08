@@ -120,6 +120,12 @@ For SES and SNS, choose an enabled AWS region and use either a scoped workload i
 
 Use `ADMIN_TEST_DATABASE_URL` as a third empty disposable PostgreSQL database to include the administration workflow suite in a PostgreSQL verification run.
 
+## Using the portal guides
+
+Schools can read the searchable registration guide at `/guide` before signing in. In the applicant workspace, **Onboarding guide** opens the same instructions with links scoped to the selected application. After approval, **Portal guides** at `/help` covers the school team, agreements, implementation, billing and support. Operations staff see guides for their roles.
+
+Applicants use single-use email links. Invited school users and operations staff use the hosted identity service. Its registration and update-password forms show an advisory strength meter and confirmation feedback. The estimator runs in the browser using the bundled [zxcvbn 4.4.2](https://www.npmjs.com/package/zxcvbn/v/4.4.2) and its [MIT license](deploy/themes/schoolops/login/resources/js/zxcvbn-LICENSE.txt). Keycloak enforces the realm's password policy. Registration, sign-in and password changes have individual show/hide buttons.
+
 ## Pilot onboarding
 
 Schools start at `/apply`. **Save draft** keeps a local copy and sends an expiring resume link when a valid work email is supplied. The emailed draft works across devices. Applicants select required documents again after resuming. Operations can list up to five required documents in each country editor. The application accepts PDFs, PNGs, and JPEGs totaling up to 2 MB. Production uploads require the configured private object store.

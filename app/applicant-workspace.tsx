@@ -2,8 +2,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowRight, ArrowUpRight, Building2, ChevronDown, CircleUserRound, FilePenLine, FileText, FolderOpen, Globe2, LayoutDashboard, LogOut, MessageSquare, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, BookOpen, Building2, ChevronDown, CircleUserRound, FilePenLine, FileText, FolderOpen, Globe2, LayoutDashboard, LogOut, MessageSquare, ShieldCheck, Smartphone } from 'lucide-react';
 import { api, Badge, Control, flag, moduleOptions, type Item } from './components';
+import { PortalGuide } from './portal-guide';
 import { AuthLayout } from './auth-layout';
 import { WorkspaceShell } from './workspace-shell';
 import {PackageModules} from './package-modules';
@@ -21,6 +22,7 @@ const pages=[
   {key:'drafts',label:'Saved drafts',icon:FilePenLine,divider:true},
   {key:'account',label:'My profile',icon:CircleUserRound,divider:true},
   {key:'security',label:'Sign-in & security',icon:ShieldCheck},
+  {key:'guide',label:'Onboarding guide',icon:BookOpen},
 ];
 const hints:Record<string,string>={
   unverified:'Verify your contact details to send this application for review.',
@@ -91,6 +93,7 @@ export function ApplicantWorkspace({access,initial,page}:{access:string;initial:
   else if(!page)view=<>{detail?<section className="app-summary card"><div><Badge value={detail.status}/><h2>{detail.name}</h2><p>{hints[detail.status]}</p>
           <Link className="button primary" href={detail.status==='approved'?'/sign-in':href(next)}>{detail.status==='approved'?'School portal sign-in':next==='messages'?'Read reviewer message':next==='verification'?'Open verification':'View school details'} <ArrowRight size={15}/></Link></div><div className="app-summary-image" aria-hidden="true"/></section>:noApp}
           <div className="app-shortcuts">{[{key:'documents',icon:FolderOpen,label:'Documents',value:detail?.files.length||0},{key:'messages',icon:MessageSquare,label:'Reviewer messages',value:detail?.messages.filter((m:Item)=>m.sender==='reviewer').length||0},{key:'drafts',icon:FilePenLine,label:'Saved drafts',value:data.drafts.length}].map(s=><Link href={href(s.key)} key={s.key} className="stat card"><div className="stat-top"><span className="metric-icon mint"><s.icon size={18}/></span><ArrowUpRight size={15}/></div><p>{s.label}</p><strong>{s.value}</strong></Link>)}</div></>;
+  else if(page==='guide')view=<PortalGuide audience="applicant" applicantHref={href}/>;
   else if(page==='register')view=<Apply embedded draftToken={query.get('draft')||''} account={account}/>;
   else if(page==='drafts')view=<section className="card applicant-card"><h2>Registrations in progress</h2>{data.drafts.length?data.drafts.map((d:Item)=><div className="applicant-check" key={d.id}><div><strong>{d.name||'School registration'}</strong><p>Available until {new Date(d.expires_at).toLocaleDateString()}</p></div><button className="button secondary" disabled={busy} onClick={()=>act(async()=>{const r=await api('/v1/applicant/drafts/'+d.id,{});router.push(href('register')+(params.size?'&':'?')+'draft='+encodeURIComponent(new URL(r.url,location.origin).searchParams.get('draft')!));})}>Resume draft</button></div>):<><p>You have no saved drafts in this country.</p><Link href={href('register')} className="button secondary">Start registration</Link></>}</section>;
   else if((page==='account'||page==='security')&&!account)view=<p>No applicant account is associated with this sign-in.</p>;

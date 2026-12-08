@@ -1,0 +1,228 @@
+'use client';
+import { useState } from 'react';
+import Link from 'next/link';
+import { ArrowRight, Search } from 'lucide-react';
+import './portal-guide.css';
+
+export type GuideAudience = 'applicant' | 'school' | 'operator';
+type Topic = {
+  title: string;
+  steps: string[];
+  action: string;
+  href: string;
+  roles?: string[];
+};
+
+const topics: Record<GuideAudience, Topic[]> = {
+  applicant: [
+    {
+      title: 'Register a school',
+      steps: [
+        'Choose the country where the school is registered. The country determines which institution types, packages, terms and documents are available.',
+        'Enter the school and contact details. Choose the education system that fits the institution. Use a work email you can open and a mobile number beginning with + and the country code.',
+        'Confirm the campuses and select at least one module. On Review & submit, check the details, attach the requested documents and accept the displayed terms. Use PDF, PNG or JPG files totalling up to 2 MB.',
+        'Submit once and check the work inbox for the verification message. You can return to the application while the team reviews it.'
+      ],
+      action: 'Start school registration', href: '/onboarding/register'
+    },
+    {
+      title: 'Save a draft and return to it',
+      steps: [
+        'Choose Save draft after the country step. Enter a valid work email in School details to request an emailed resume link. A device-only draft can be reopened in the same browser.',
+        'Follow the resume link or open Saved drafts in your applicant workspace. Choose the school and resume before the displayed expiry date.',
+        'Review the saved fields and select your document files again before submitting.'
+      ],
+      action: 'Open saved drafts', href: '/onboarding/drafts'
+    },
+    {
+      title: 'Sign in and verify both contacts',
+      steps: [
+        'Open the email verification link and follow the confirmation on screen. To return later, choose Applicant sign-in with the original country and work email. Open the single-use sign-in link within 15 minutes and choose Continue.',
+        'Open Contact verification for the correct school. Check the international number, choose Send SMS code and enter the six digits within 10 minutes. Choose Verify number.',
+        'Check that both contacts show Verified. If the code expires, request a new one and use the latest message. If the country is missing on applicant sign-in, choose Another country and enter its two-letter code.'
+      ],
+      action: 'Open contact verification', href: '/onboarding/verification'
+    },
+    {
+      title: 'Correct school details and replace a document',
+      steps: [
+        'Select the application in your workspace and open School details. While it is open for changes, correct the fields and save.',
+        'Open Documents to add a labelled file or select an existing file to replace. Choose the updated document, submit it and check the filename now listed.',
+        'If a reviewer requested the change, open Reviewer messages and reply so the reviewer knows the correction is ready.'
+      ],
+      action: 'Open documents', href: '/onboarding/documents'
+    },
+    {
+      title: 'Respond to a reviewer and track the decision',
+      steps: [
+        'Check Overview for the application status. Unverified means contact verification is outstanding. Submitted means the application is with the review team.',
+        'For Needs info, read the latest question in Reviewer messages. Make any requested changes, explain what you changed and choose Send reply for review.',
+        'Check that your reply appears and the application returns to review. After approval, look for the school owner invitation in the verified inbox.'
+      ],
+      action: 'Read reviewer messages', href: '/onboarding/messages'
+    },
+    {
+      title: 'Manage applicant access and move to the school portal',
+      steps: [
+        'Use My profile to manage your applicant profile. Use Sign-in & security to end applicant sessions and invalidate unused sign-in links if you lose access to a device.',
+        'After approval, open the owner invitation and sign in or create an identity using the invited email. Complete the email and authenticator prompts, then accept the invitation.',
+        'When choosing a password, use the strength indicator to check your choice. The eye button shows or hides what you typed. Re-enter the same password in the confirmation field.',
+        'For future school portal visits use School portal sign-in. Use the password recovery link on the identity sign-in screen if you forget your password.'
+      ],
+      action: 'School portal sign-in', href: '/sign-in'
+    }
+  ],
+  school: [
+    {
+      title: 'Invite colleagues with the right access',
+      steps: [
+        'Open Schools, choose the school and open its team page. Use an account with permission to manage members.',
+        'Invite the colleague using their own email and the role appropriate to their work. Ask them to open the invitation and sign in using that address.',
+        'Return to the team page to check the invitation or active membership. Review roles when responsibilities change and remove access when someone leaves.'
+      ],
+      action: 'Find your school', href: '/schools', roles: ['school_owner']
+    },
+    {
+      title: 'Track implementation and module readiness',
+      steps: [
+        'As a school owner or administrator, open Management and select Implementation. Check that the correct school is selected.',
+        'Review the implementation steps and the evidence provided by operations. Record school sign-off when the work meets the stated requirements.',
+        'Open the school record to review its module entitlements. Contact support if the education system, module or deployment differs from the agreed setup.'
+      ],
+      action: 'Open implementation', href: '/management/implementation', roles: ['school_owner','school_admin']
+    },
+    {
+      title: 'Accept an agreement and check activation',
+      steps: [
+        'Open Schools and select your school. On the Agreements tab, find the offered version and choose Review and accept.',
+        'Check the effective date, pricing model, currency and terms before accepting as the school owner. Return to Profile and check the onboarding checklist for any outstanding payment or setup.',
+        'Open Modules to see each entitlement and its availability. The school system link appears once the account is eligible and an enabled module is ready at its assigned deployment.'
+      ],
+      action: 'Review school agreements', href: '/schools', roles: ['school_owner']
+    },
+    {
+      title: 'Authorize a support inspection',
+      steps: [
+        'In Management, open Support access and select the school. Choose Authorize access and select the support operator investigating the case.',
+        'Choose the module or whole-school scope, enter the reason and set the duration. Check the recorded operator, scope and expiry.',
+        'Use Inspection history to see activity. Choose Revoke on the active authorization to end access early.'
+      ],
+      action: 'Manage support access', href: '/management/access', roles: ['school_owner','school_admin']
+    },
+    {
+      title: 'Check a bill and verify an invoice',
+      steps: [
+        'Open Billing with an account that has billing access. Locate the school invoice and check its currency, tax, total and payment status.',
+        'Download the invoice PDF. Scan its QR code to view the verification page and compare the invoice details and current status with the copy you received.',
+        'Quote the invoice reference when asking support about a payment or discrepancy.'
+      ],
+      action: 'Open billing', href: '/billing'
+    },
+    {
+      title: 'Get help and follow a support case',
+      steps: [
+        'Open Support and look for an existing ticket for the same issue. If you need a new case, select the affected school and describe the problem and its impact.',
+        'Include the module, relevant reference and what you expected to happen. Keep passwords, authentication codes and provider keys out of the conversation.',
+        'Open the ticket again to read responses and add follow-up information in the same conversation.'
+      ],
+      action: 'Open support', href: '/support'
+    }
+  ],
+  operator: [
+    {
+      title: 'Prepare a country for applications',
+      steps: [
+        'In Countries, open the market and check intake settings, terms, document requirements, currencies and the education systems you will serve.',
+        'In Hosting, assign a deployment for each supported country and education system. In Payment routing, match the country and currency to the intended provider account.',
+        'Open Country launches to inspect readiness. Test a registration through the configured market before opening intake to schools.'
+      ],
+      action: 'Review country launches', href: '/management/launch', roles: ['owner','ops']
+    },
+    {
+      title: 'Review an application and approve the right school',
+      steps: [
+        'Open Applications, filter by country and status, and select the application. Check both contact verifications, institution type, campuses, requested modules and submitted documents.',
+        'If evidence is missing, request information and describe the exact correction needed. Reopen the application after the school replies and inspect the updated files.',
+        'Use the decision available to your role and follow the configured approval policy. After approval, check the school record and owner invitation, then track setup under Implementation.'
+      ],
+      action: 'Review applications', href: '/applications', roles: ['owner','ops']
+    },
+    {
+      title: 'Troubleshoot a missing email, SMS or WhatsApp message',
+      steps: [
+        'In Settings, open Providers and choose the adapter for the channel. Check the country scope, sender and provider-specific credentials.',
+        'Send a test to an authorized recipient. Check delivery activity for the result and inspect the provider response when a delivery fails.',
+        'After correcting the configuration, request a fresh verification message from the application and confirm receipt with the recipient.'
+      ],
+      action: 'Open messaging providers', href: '/settings?tab=providers', roles: ['owner']
+    },
+    {
+      title: 'Connect a school to its services',
+      steps: [
+        'Open the school record and confirm its country, education system, state and enabled modules. Check that the matching deployment is assigned before handing over access.',
+        'In Integrations, configure the authorized consumer or webhook for its intended scope. Use delivery history to investigate failed events.',
+        'Use Management → Implementation to record the setup evidence and collect school sign-off.'
+      ],
+      action: 'Open integrations', href: '/integrations', roles: ['owner','ops']
+    },
+    {
+      title: 'Invite operations staff and restrict their access',
+      steps: [
+        'Open Company staff and start an invitation. Enter each work email and choose the operations, finance, support or owner role appropriate to the work.',
+        'For a country assignment, choose that country before sending. Company owners have company-wide access.',
+        'Track the invitation in the staff list. Resend an expired invitation, change an active role, or revoke membership when access ends.'
+      ],
+      action: 'Manage company staff', href: '/staff', roles: ['owner']
+    },
+    {
+      title: 'Set up a merchant account and route payments',
+      steps: [
+        'Open Payment routing and create the merchant account for the gateway and environment. Enter the credentials requested for that adapter. Use a separate account for each set of credentials, including separate accounts for the same gateway in different countries.',
+        'Configure the route for the intended country and currency and select that merchant account. Verify that the currency belongs to the country and matches the provider account.',
+        'Use a sandbox route to check checkout and reconciliation before configuring the corresponding live route.'
+      ],
+      action: 'Manage payment routing', href: '/payment-routing', roles: ['owner']
+    },
+    {
+      title: 'Configure brand assets and invoice presentation',
+      steps: [
+        'Open Settings and select the brand settings. Upload the light and dark logos, wordmark, favicon and invoice logo as needed. Check the previews before saving.',
+        'Open the invoice settings and confirm the issuer details, invoice identifiers and tax configuration for the intended scope.',
+        'Download an issued invoice from Billing and check its issuer, tax amounts, logo and verification QR code.'
+      ],
+      action: 'Open settings', href: '/settings', roles: ['owner']
+    },
+    {
+      title: 'Follow daily work and report by country',
+      steps: [
+        'Open Management → Work queue. Review due work, assign a permitted staff member and follow the link to the source application, ticket or invoice.',
+        'In Reports, select the country and reporting period. Check financial totals by currency before exporting.',
+        'For recurring delivery, configure the report schedule, recipients and channel. Verify the first delivery and that the intended recipient can open the report.'
+      ],
+      action: 'Open reports', href: '/reports'
+    }
+  ]
+};
+
+export function PortalGuide({audience, applicantHref, roles}:{
+  audience: GuideAudience; applicantHref?: (page: string) => string; roles?: string[];
+}) {
+  const [search, setSearch] = useState('');
+  const needle = search.trim().toLowerCase();
+  const available = topics[audience].filter(t => !roles || !t.roles || t.roles.some(r => roles.includes(r)));
+  const visible = available.filter(t => [t.title, ...t.steps].join(' ').toLowerCase().includes(needle));
+  function destination(href: string) {
+    if (applicantHref && href.startsWith('/onboarding/')) return applicantHref(href.slice('/onboarding/'.length));
+    return href === '/onboarding/register' ? '/apply' : href;
+  }
+  return <div className="portal-guide">
+    <label className="search"><Search size={16} aria-hidden="true"/><input type="search" aria-label="Search guides"
+      placeholder="Search guides…" value={search} onChange={event => setSearch(event.target.value)}/></label>
+    {visible.map(topic => <details key={topic.title} className="guide-topic">
+      <summary>{topic.title}</summary>
+      <ol>{topic.steps.map(step => <li key={step}>{step}</li>)}</ol>
+      <Link href={destination(topic.href)}>{topic.action} <ArrowRight size={15} aria-hidden="true"/></Link>
+    </details>)}
+    {!visible.length && <p role="status">No matching guides. <button type="button" className="entry-link" onClick={() => setSearch('')}>Clear search</button></p>}
+  </div>;
+}

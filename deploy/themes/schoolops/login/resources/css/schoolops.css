@@ -27,3 +27,8 @@ html.login-pf,.login-pf body{background:#fffaf2;color:#2e3129;font-family:system
   .login-pf-page .card-pf{width:min(100%,460px);padding:32px 24px;margin:auto}
   .login-pf .pf-c-form-control{font-size:16px}
 }
+.login-pf [data-password-toggle]{min-width:44px;min-height:44px}
+.password-feedback,.password-confirmation{display:grid;gap:4px;margin-top:6px;color:#514b40;font:14px/1.45 system-ui,sans-serif}
+.password-feedback small{font-size:13px}
+.password-feedback meter{width:100%;height:12px;accent-color:#47704c}
+.password-feedback [hidden],.password-confirmation:empty,.password-feedback span:empty{display:none}

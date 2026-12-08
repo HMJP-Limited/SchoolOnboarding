@@ -131,3 +131,4 @@ body:has(.entry:not(.embedded-wizard)){background:var(--panel)}
 @media(max-width:650px){.app-summary{grid-template-columns:1fr}.app-summary-image{height:108px;grid-row:1}.app-shortcuts{grid-template-columns:1fr;gap:8px}.app-shortcuts .stat{display:flex;align-items:center;gap:14px}.app-shortcuts .stat p{margin:0;flex:1}.app-shortcuts .stat-top>svg{display:none}.applicant-inline .field{flex-basis:100%}.app-work input,.app-work textarea,.app-work select{font-size:16px}}
 
 .entry.embedded-wizard{min-height:0;max-width:840px;margin:0;padding:clamp(16px,3vw,30px)}
+.wizard-guide-link {display:inline-block;margin:10px 0;font-size:13px;text-decoration:underline;text-underline-offset:3px}

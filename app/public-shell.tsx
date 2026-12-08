@@ -17,7 +17,7 @@ export function PublicShell({children, title='School portal', description, step,
     <div className="entry-layout">
       <aside className="entry-cover"><div className="cover-content">
         <p className="cover-title">{title}</p>
-        {description&&<p className="cover-description">{description}</p>}
+        {description&&<p className="cover-description">{description}</p>}{step!==undefined&&<Link className="wizard-guide-link" href="/guide" target="_blank" rel="noopener noreferrer">Registration guide (opens in a new tab)</Link>}
         {step!==undefined&&<ol className="entry-steps" aria-label="Application progress">{applicationSteps.map((label,i)=><li key={label} aria-current={i===step?'step':undefined}>
           <button type="button" disabled={i>=step} onClick={()=>onStep?.(i)}>
             <span className="step-index">{i<step?<Check size={14}/>:i+1}</span>{label}

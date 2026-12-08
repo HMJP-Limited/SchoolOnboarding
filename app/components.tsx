@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowDownToLine, ArrowUpRight, Building2, ChevronRight, CircleAlert, Search, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, Building2, ChevronRight, CircleAlert, Eye, EyeOff, Search, X } from 'lucide-react';
 
 import { useBrand } from './branding';
 
@@ -109,6 +109,19 @@ export function Modal({data,onClose}:{data:ModalData;onClose:()=>void}) {
 export function Control({field:f}:{field:Field}) {
   const label=useId(),hint=label+'-hint';
   const accessibility={'aria-labelledby':label,'aria-describedby':f.hint?hint:undefined};
+  const [revealed,setRevealed]=useState(false);
+  if(f.type==='password') {
+    const inputId=label+'-input';
+    const Icon=revealed?EyeOff:Eye;
+    return <div className={'field '+(f.full?'full':'')}>
+      <label id={label} htmlFor={inputId}>{f.label}{f.required&&<span className="required" aria-hidden="true"> *</span>}</label>
+      <div className="secret-input"><input {...accessibility} id={inputId} type={revealed?'text':'password'}
+        name={f.name} defaultValue={String(f.value??'')} required={f.required} autoComplete="off" spellCheck={false} autoCapitalize="none"/>
+        <button type="button" aria-label={(revealed?'Hide ':'Show ')+f.label} aria-controls={inputId}
+          onClick={()=>setRevealed(value=>!value)}><Icon size={17} aria-hidden="true"/></button>
+      </div>{f.hint&&<small id={hint}>{f.hint}</small>}
+    </div>;
+  }
   return <label className={'field '+(f.full?'full ':'')+(f.type==='checkbox'?'check ':'')}>{f.type==='checkbox'?<>
     <input {...accessibility} name={f.name} type="checkbox" defaultChecked={Boolean(f.value)} required={f.required}/><span id={label}>{f.label}</span>
   </>:<><span id={label}>{f.label}{f.required&&<span className="required" aria-hidden="true"> *</span>}</span>{f.options?

@@ -402,3 +402,8 @@ input[type=checkbox] {accent-color:var(--teal);}
 .management-page .stats {margin:0}
 .management-page>.button {justify-self:start}
 .management-page .card {min-width:0}
+
+.secret-input {position:relative;display:flex}
+.field .secret-input input {width:100%;min-height:44px;padding-right:48px}
+.secret-input button {position:absolute;inset:0 0 0 auto;width:44px;display:grid;place-items:center;border:0;background:transparent;color:inherit;cursor:pointer;border-radius:6px}
+.secret-input button:focus-visible {outline:2px solid currentColor;outline-offset:-3px}

@@ -1,0 +1,10 @@
+.guide-content {max-width:760px;margin:32px auto;padding-bottom:36px}
+.guide-content h1 {font-size:clamp(28px,4vw,42px);line-height:1.15;margin:0 0 12px}
+.guide-content>p {margin:0 0 24px;line-height:1.6}
+.portal-guide {display:grid;gap:12px;max-width:820px;width:100%;min-width:0}
+.portal-guide .search {width:100%;max-width:450px;min-height:42px}
+.guide-topic {border:1px solid var(--border);background:var(--panel,#fff);border-radius:10px;padding:0 18px}
+.guide-topic summary {cursor:pointer;padding:16px 0;font-size:15px;font-weight:650;line-height:1.5}
+.guide-topic ol {margin:0;padding:0 0 0 22px;line-height:1.65;font-size:14px}
+.guide-topic li {padding:0 0 8px 4px}
+.guide-topic a {display:inline-flex;align-items:center;gap:8px;margin:8px 0 16px;font-weight:650;text-decoration:underline;text-underline-offset:3px}

@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardList, CreditCard, Globe2, Headphones, LayoutDashboard, Plus, ReceiptText, Server, Settings2, ShieldCheck, SquareChartGantt, Users, Webhook, X } from 'lucide-react';
+import { Activity, ArrowRight, ArrowUpRight, Bell, BookOpen, Building2, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardList, CreditCard, Globe2, Headphones, LayoutDashboard, Plus, ReceiptText, Server, Settings2, ShieldCheck, SquareChartGantt, Users, Webhook, X } from 'lucide-react';
+import { PortalGuide } from './portal-guide';
 import {ManagementPage} from './management-page';
 import { actions } from './actions';
 import { useBrand } from './branding';
@@ -32,10 +33,11 @@ const navigation=[
   {label:'Reports',href:'/reports',icon:SquareChartGantt},
   {label:'Company staff',href:'/staff',icon:Users},
   {label:'Settings',href:'/settings',icon:Settings2},
+  {label:'Portal guides',href:'/help',icon:BookOpen},
 ];
 const names:Record<string,string>={
   '/management':'Management','/settlements':'Settlements','/':'Overview','/applications':'Applications','/schools':'Schools','/billing':'Billing','/support':'Support',
-  '/countries':'Countries','/payment-routing':'Payment routing','/hosting':'Hosting','/integrations':'Integrations','/reports':'Reports','/staff':'Company staff','/settings':'Settings',
+  '/countries':'Countries','/payment-routing':'Payment routing','/hosting':'Hosting','/integrations':'Integrations','/reports':'Reports','/help':'Portal guides','/staff':'Company staff','/settings':'Settings',
 };
 function PageHead({heading,body,children}:{heading:string;body:string;children?:ReactNode}) {
   return <div className="page-head"><div><h1>{heading}</h1><p>{body}</p></div>{children&&<div className="page-actions">{children}</div>}</div>;
@@ -122,7 +124,7 @@ export default function Portal() {
   const operator=data.actor.operator;
   const currentTenant=data.tenants.find((school:Item)=>school.id===pathname.split('/')[2]);
   const labels:Item[]=allCountries.length?allCountries:data.countries;
-  const menu=operator?navigation.filter(item=>!['/payment-routing','/staff'].includes(item.href)||data.actor.owner):navigation.filter(item=>(['/','/schools','/billing','/support'].includes(item.href)||item.href==='/management'&&data.actor.memberships.some((m:Item)=>['school_owner','school_admin'].includes(m.role))));
+  const menu=operator?navigation.filter(item=>!['/payment-routing','/staff'].includes(item.href)||data.actor.owner):navigation.filter(item=>(['/','/schools','/billing','/support','/help'].includes(item.href)||item.href==='/management'&&data.actor.memberships.some((m:Item)=>['school_owner','school_admin'].includes(m.role))));
   const pending=data.reviewQueue;
   const countryName=(code:string)=>labels.find(m=>m.code===code)?.name||code;
   const exports=async()=>{
@@ -150,6 +152,7 @@ export default function Portal() {
   else if(section==='/hosting'&&operator)view=<HostingPage {...{data,country,run}} path={pathname.split('/').slice(2)}/>;
   else if(section==='/payment-routing'&&data.actor.owner)view=<PaymentRoutingPage data={{...data,countries:labels}} country={query.get('country')||country} run={run} initialTab={query.get('tab')||undefined} preferredAccount={query.get('account')||undefined} path={pathname.split('/').slice(2)}/>;
   else if(section==='/reports'&&operator)view=<Reports {...{country,countryName}}/>;
+  else if(pathname==='/help')view=<><PageHead heading="Portal guides" body={operator?'Manage school applications and country operations.':'Manage your school workspace after approval.'}/><PortalGuide audience={operator?'operator':'school'} roles={data.actor.memberships.map((m:Item)=>m.role)}/></>;
   else if(section==='/staff'&&data.actor.owner)view=<TeamPage data={{...data,countries:labels}} run={run} show={setModal}/>;
   else if(section==='/settings'&&operator&&pathname.split('/')[2]==='providers'&&pathname.split('/')[3])view=<ProviderEditor data={{...data,countries:labels}} identifier={pathname.split('/')[3]} channel={pathname.split('/')[4]} run={run}/>;
   else if(section==='/settings'&&operator)view=<Settings {...{data,run}} show={setModal} initialTab={query.get('tab')||undefined}/>;
