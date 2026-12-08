@@ -4,7 +4,7 @@ import { Building2, CheckCircle2, ChevronRight, CircleDollarSign, ImagePlus, Plu
 import { api,Badge,Control,Country,currency,date,Empty,Table,title,toMinor,today,type Field,type Item,type ModalData } from './components';
 import { useBrand } from './branding';
 import Link from 'next/link';
-import { emailProviders,textProviders } from './provider-editor';
+import { emailProviders,textProviders,whatsappProviders } from './provider-editor';
 type Run=(path:string,body:unknown,message?:string)=>Promise<Item>;
 type Show=(modal:ModalData)=>void;
 const asset=(id:string)=>'/api/v1/brand/assets/'+id;
@@ -99,7 +99,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
             const values={...fields(form,['companyName','supportEmail','billingEmail','phone','companyAddress','locale','timezone','businessOpen','businessClose']),
               ...Object.fromEntries(['defaultGraceDays','supportReplyHours','supportResolutionHours'].map(key=>[key,Number(form.get(key))])),
               businessDays:form.getAll('businessDays').map(Number),sendInvoiceReminders:form.has('sendInvoiceReminders'),
-              supportEmailUpdates:form.has('supportEmailUpdates'),textNotifications:form.has('textNotifications')};
+              supportEmailUpdates:form.has('supportEmailUpdates'),whatsappNotifications:form.has('whatsappNotifications'),textNotifications:form.has('textNotifications')};
             const changed=scope==='global'?values:Object.fromEntries(Object.entries(values).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(general[key])));
             void commit(()=>api('/v1/settings/'+scope,{section:'general',values:changed}),'General settings saved.');
           }}>
@@ -121,6 +121,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
             <div className="form-grid">{[
               f('sendInvoiceReminders','Send invoice reminders',general.sendInvoiceReminders,'checkbox'),
               f('supportEmailUpdates','Email schools about support replies',general.supportEmailUpdates,'checkbox'),
+              f('whatsappNotifications','Send WhatsApp updates to opted-in schools',general.whatsappNotifications,'checkbox'),
               f('textNotifications','Send text updates to opted-in schools',general.textNotifications,'checkbox'),
             ].map(field=><Control key={field.name} field={field}/>)}</div>
             <div className="dialog-actions">{scope!=='global'&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void commit(()=>api('/v1/settings/'+scope,{section:'general',reset:true}),'Country general settings reset.')}>Reset country overrides</button>}<button className="button primary" disabled={busy}>Save general settings</button></div>
@@ -168,13 +169,13 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
         {tab==='providers'&&owner&&<div className="settings-stack">
           <Panel label="Payment routing" description="Manage provider-specific merchant accounts and checkout rules in the dedicated workspace."
             actions={<Link className="button secondary small" href="/payment-routing">Open payment routing<ChevronRight size={15}/></Link>}/>
-          {(['email','text'] as const).map(kind=><Panel key={kind} label={kind==='email'?'Email providers':'Text messaging providers'}
-            description={kind==='email'?'Manage SMTP and Postmark senders, routing, and test profiles.':'Configure Twilio delivery for opted-in schools.'}
+          {(['email','text','whatsapp'] as const).map(kind=><Panel key={kind} label={kind==='email'?'Email providers':kind==='text'?'Text messaging providers':'WhatsApp providers'}
+            description="Configure country routing, credentials, and test recipients."
             actions={<Link className="button secondary small" href={'/settings/providers/new/'+kind}><Plus size={15}/>Add provider</Link>}>
-            {providers?.providers.some((p:Item)=>p.channel===kind)?<Table head={['Provider','Scope','Status','Actions']}>{providers.providers.filter((p:Item)=>p.channel===kind).map((p:Item)=><tr key={p.id}><td><strong>{p.name}</strong><small className="block">{(p.channel==='email'?emailProviders:textProviders)[p.driver]||title(p.driver)} · {p.config.sender||'Provider default'}</small></td><td>{p.country||'Company default'}</td><td><Badge value={p.enabled?'active':'disabled'}/><small className="block">{title(p.mode)}</small></td><td><div className="inline-tools"><Link className="button secondary small" href={'/settings/providers/'+p.id}>Edit</Link><button className="button secondary small" onClick={()=>providerTest(p)}>Test</button></div></td></tr>)}</Table>:<Empty text={kind==='email'?'SMTP server defaults apply until you enable an email provider.':'No text messaging profiles yet.'}/>}
+            {providers?.providers.some((p:Item)=>p.channel===kind)?<Table head={['Provider','Scope','Status','Actions']}>{providers.providers.filter((p:Item)=>p.channel===kind).map((p:Item)=><tr key={p.id}><td><strong>{p.name}</strong><small className="block">{(p.channel==='email'?emailProviders:p.channel==='text'?textProviders:whatsappProviders)[p.driver]||title(p.driver)} · {p.config.sender||'Provider default'}</small></td><td>{p.country||'Company default'}</td><td><Badge value={p.enabled?'active':'disabled'}/><small className="block">{title(p.mode)}</small></td><td><div className="inline-tools"><Link className="button secondary small" href={'/settings/providers/'+p.id}>Edit</Link><button className="button secondary small" onClick={()=>providerTest(p)}>Test</button></div></td></tr>)}</Table>:<Empty text={kind==='email'?'SMTP server defaults apply until you enable an email provider.':'No provider profiles for this channel yet.'}/>}
           </Panel>)}
           <Panel label="Delivery activity" description="See accepted, delivered, bounced, failed, and simulated messages.">
-            {providers?.deliveries.length?<Table head={['Provider','Channel','Country','Status','Updated']}>{providers.deliveries.map((row:Item)=><tr key={row.id}><td>{row.name||'Server default'}</td><td>{title(row.channel)}</td><td>{row.country||'—'}</td><td><Badge value={row.state}/></td><td>{date(row.updated_at)}</td></tr>)}</Table>:<Empty text="No recorded deliveries."/>}
+            {providers?.deliveries.length?<Table head={['Provider','Channel','Country','Status','Updated','']}>{providers.deliveries.map((row:Item)=><tr key={row.id}><td>{row.name||'Server default'}</td><td>{title(row.channel)}</td><td>{row.country||'—'}</td><td><Badge value={row.state}/></td><td>{date(row.updated_at)}</td><td>{row.state==='failed'&&<button className="button secondary small" disabled={busy} onClick={()=>void commit(()=>api('/v1/jobs/'+row.job_id,{}),'Delivery queued again.')}>Retry</button>}</td></tr>)}</Table>:<Empty text="No recorded deliveries."/>}
           </Panel>
         </div>}
         {(tab==='policies'||!owner)&&<div className="settings-stack">

@@ -29,6 +29,7 @@
     "nodemailer": "^10.6.4",
     "pdf-lib": "^1.17.1",
     "pg": "^8.16.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "reflect-metadata": "^0.2.2",

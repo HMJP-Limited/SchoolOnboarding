@@ -564,7 +564,7 @@ function DeploymentTools({placement,credentials,owner,run,refresh}:{placement:It
           <Control field={field('label','Credential name','',{required:true})}/>
           <Control field={field('expiresInDays','Expires in days',90,{type:'number',required:true})}/>
         </div><div className="check-list settings-space">{[
-          ['tenant:read','Read school data and access status'],['readiness:write','Update module readiness'],['counts:write','Submit SIS counts'],
+          ['tenant:read','Read school data and access status'],['readiness:write','Update module readiness'],['counts:write','Submit SIS counts'],['events:write','Publish module events'],
         ].map(([value,label])=><label key={value}><input type="checkbox" name="scopes" value={value} defaultChecked={value==='tenant:read'}/>{label}</label>)}</div>
         <div className="dialog-actions"><button className="button primary" disabled={busy}>Create credential</button></div></form>}
         {token&&<div className="token-display padded"><div><strong>Copy your service credential</strong><p>This token is shown once.</p></div>

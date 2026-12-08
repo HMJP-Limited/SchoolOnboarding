@@ -6,11 +6,15 @@ import { ArrowLeft, Info } from 'lucide-react';
 import { api,Control,Empty,type Field,type Item } from './components';
 
 type Run=(path:string,body:unknown,message?:string)=>Promise<Item>;
-export const emailProviders:Record<string,string>={smtp:'SMTP relay',postmark:'Postmark',aws_ses:'Amazon SES',brevo:'Brevo',google:'Google Workspace / Gmail',sendgrid:'Twilio SendGrid',resend:'Resend',mailgun:'Mailgun'};
-export const textProviders:Record<string,string>={twilio:'Twilio',termii:'Termii',"africastalking":"Africa’s Talking",aws_sns:'Amazon SNS',vonage:'Vonage'};
-const all={...emailProviders,...textProviders};
+export const emailProviders:Record<string,string>={smtp:'SMTP relay',custom_http:'Custom HTTP (JSON)',postmark:'Postmark',aws_ses:'Amazon SES',brevo:'Brevo',google:'Google Workspace / Gmail',sendgrid:'Twilio SendGrid',resend:'Resend',mailgun:'Mailgun'};
+export const textProviders:Record<string,string>={twilio:'Twilio',custom_http:'Custom HTTP (JSON)',termii:'Termii',"africastalking":"Africa’s Talking",aws_sns:'Amazon SNS',vonage:'Vonage'};
+export const whatsappProviders:Record<string,string>={meta_whatsapp:'Meta WhatsApp Cloud API',twilio_whatsapp:'Twilio WhatsApp',custom_http:'Custom HTTP (JSON)'};
+const all={...emailProviders,...textProviders,...whatsappProviders};
 const field=(name:string,label:string,value?:any,extra:Partial<Field>={}):Field=>({name,label,value,...extra});
 const hints:Record<string,string>={
+  custom_http:'Allow the HTTPS host on the worker. Use {{to}}, {{sender}}, {{body}}, {{html}}, {{replyTo}} and {{subject}} in JSON string values. Credentials are sent in the selected header.',
+  meta_whatsapp:'Use an approved WhatsApp template with one body variable for the notification text.',
+  twilio_whatsapp:'Use a WhatsApp-enabled sender and an approved content template with variable 1 for the notification text.',
   smtp:'Use an SMTP connection URL, including its credentials. Use an SMTP environment reference to reuse an existing server secret.',
   postmark:'Use a Postmark server token for transactional mail. A webhook password enables delivery events and inbound replies.',
   aws_ses:'Use an IAM role on the worker or enter a scoped AWS key. Verify the sender in the selected SES region.',
@@ -40,12 +44,12 @@ export function ProviderEditor({data,identifier,channel,run}:{data:Item;identifi
   if(!creating&&!loaded)return <Empty text={error||'Loading messaging provider…'}/>;
   const profile=profiles.find(p=>p.id===identifier);
   if(!creating&&!profile)return <Empty text="Messaging provider not found."/>;
-  return <ProviderForm key={identifier} data={data} profile={profile} channel={profile?.channel||(channel==='text'?'text':'email')} run={run}/>;
+  return <ProviderForm key={identifier} data={data} profile={profile} channel={profile?.channel||(channel==='whatsapp'?'whatsapp':channel==='text'?'text':'email')} run={run}/>;
 }
 function ProviderForm({data,profile,channel,run}:{data:Item;profile?:Item;channel:string;run:Run}){
   const router=useRouter();
   const selectedChannel=profile?.channel||channel;
-  const drivers=selectedChannel==='text'?textProviders:emailProviders;
+  const drivers=selectedChannel==='whatsapp'?whatsappProviders:selectedChannel==='text'?textProviders:emailProviders;
   const [driver,setDriver]=useState(profile?.driver||Object.keys(drivers)[0]);
   const [country,setCountry]=useState(profile?.country||'');
   const [mode,setMode]=useState(profile?.mode||'test');
@@ -53,10 +57,10 @@ function ProviderForm({data,profile,channel,run}:{data:Item;profile?:Item;channe
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
   const config=profile?.config||{};
   const isAws=driver==='aws_ses'||driver==='aws_sns';
-  const credentials:Record<string,string>={smtp:'SMTP connection URL',postmark:'Postmark server token',aws_ses:'AWS secret access key',
+  const credentials:Record<string,string>={meta_whatsapp:'Meta access token',twilio_whatsapp:'Twilio auth token',custom_http:'HTTP authentication secret',smtp:'SMTP connection URL',postmark:'Postmark server token',aws_ses:'AWS secret access key',
     brevo:'Brevo API key',google:'Google OAuth client secret',sendgrid:'SendGrid API key',resend:'Resend API key',mailgun:'Mailgun private API key',
     twilio:'Twilio auth token',termii:'Termii API key',africastalking:"Africa’s Talking API key",aws_sns:'AWS secret access key',vonage:'Vonage API secret'};
-  const account:Record<string,string>={twilio:'Twilio account SID',africastalking:'Application username',aws_ses:'AWS access key ID',aws_sns:'AWS access key ID',
+  const account:Record<string,string>={twilio_whatsapp:'Twilio account SID',meta_whatsapp:'Meta phone number ID',twilio:'Twilio account SID',africastalking:'Application username',aws_ses:'AWS access key ID',aws_sns:'AWS access key ID',
     google:'Google OAuth client ID',mailgun:'Verified sending domain',vonage:'Vonage API key'};
   const senderNames:Record<string,string>={twilio:'Sender phone (E.164)',termii:'Termii sender ID',africastalking:'Sender name or shortcode (optional)',aws_sns:'SMS sender ID (optional)',vonage:'Approved sender ID'};
   const awsRegion=[field('region','AWS region',config.region,{required:true,hint:'For example, eu-west-1.'})];
@@ -71,7 +75,7 @@ function ProviderForm({data,profile,channel,run}:{data:Item;profile?:Item;channe
   }
   return <>
     <Link href="/settings?tab=providers" className="back"><ArrowLeft size={16}/>Providers</Link>
-    <div className="page-head"><div><h1>{profile?'Manage '+profile.name:selectedChannel==='email'?'Add email provider':'Add text messaging provider'}</h1>
+    <div className="page-head"><div><h1>{profile?'Manage '+profile.name:selectedChannel==='email'?'Add email provider':selectedChannel==='whatsapp'?'Add WhatsApp provider':'Add text messaging provider'}</h1>
       <p>Choose a provider and configure the sender and credentials for its country and environment.</p></div></div>
     <div className="admin-editor">
       <form className="admin-stack" onSubmit={submit}>
@@ -88,10 +92,21 @@ function ProviderForm({data,profile,channel,run}:{data:Item;profile?:Item;channe
         </section>
         <section className="card admin-panel" key={driver}><div className="card-head"><h2>{all[driver]} configuration</h2></div>
           <div className="form-grid padded">
-            <Control field={field('sender',selectedChannel==='email'?(driver==='google'?'Google mailbox email':'Sender email'):senderNames[driver],config.sender,{type:selectedChannel==='email'?'email':'text',required:!['africastalking','aws_sns'].includes(driver)})}/>
+            <Control field={field('sender',selectedChannel==='email'?(driver==='google'?'Google mailbox email':'Sender email'):senderNames[driver]||'Sender identity',config.sender,{type:selectedChannel==='email'?'email':'text',required:!['africastalking','aws_sns','meta_whatsapp','custom_http'].includes(driver)})}/>
             {selectedChannel==='email'&&<>
               <Control field={field('senderName','Sender display name',config.senderName)}/>
               <Control field={field('replyTo','Reply-to email',config.replyTo,{type:'email'})}/>
+            </>}
+            {driver==='custom_http'&&<>
+              <Control field={field('endpoint','HTTPS delivery endpoint',config.endpoint,{required:true})}/>
+              <Control field={field('headerMode','Authentication header',config.headerMode||'bearer',{options:['bearer','x-api-key','api-key'].map(value=>({value,label:value==='bearer'?'Authorization (Bearer)':value}))})}/>
+              <Control field={field('responseIdPath','Response message ID path',config.responseIdPath,{hint:'Optional JSON path, e.g. messages.0.id. Used to match delivery receipts.'})}/>
+              <Control field={field('bodyTemplate','JSON request body',config.bodyTemplate||'{"to":"{{to}}","message":"{{body}}"}',{type:'textarea',required:true})}/>
+            </>}
+            {['meta_whatsapp','twilio_whatsapp'].includes(driver)&&<Control field={field('templateName',driver==='meta_whatsapp'?'Approved template name':'Twilio Content SID',config.templateName,{required:true})}/>}
+            {driver==='meta_whatsapp'&&<>
+              <Control field={field('graphVersion','Graph API version',config.graphVersion||'v23.0',{required:true})}/>
+              <Control field={field('language','Approved template language',config.language||'en_US',{required:true})}/>
             </>}
             {isAws&&awsRegion.map(f=><Control key={f.name} field={f}/>)}
             {isAws&&<label className="field check full"><input type="checkbox" checked={workload} onChange={e=>setWorkload(e.target.checked)}/>Use the worker’s AWS workload identity</label>}
@@ -107,6 +122,9 @@ function ProviderForm({data,profile,channel,run}:{data:Item;profile?:Item;channe
             </>:null}
             {driver==='google'&&<Control field={field('credentialExtra','Google refresh token','',{type:'password',hint:'Provide it with a new client secret.'})}/>}
             {isAws&&!workload&&<Control field={field('credentialExtra','AWS session token (temporary keys)','',{type:'password'})}/>}
+            {driver==='meta_whatsapp'&&<Control field={field('verifyToken','Webhook verification token','',{type:'password'})}/>}
+            {['custom_http','meta_whatsapp'].includes(driver)&&<Control field={field('webhookSecret',driver==='meta_whatsapp'?'Meta app secret for delivery receipts':'Delivery receipt signing secret','',{type:'password'})}/>}
+            {profile&&['meta_whatsapp','custom_http','twilio_whatsapp'].includes(driver)&&<p className="field full">Delivery callback path <code>/api/v1/communications/webhook/{profile.id}</code></p>}
             {driver==='postmark'&&<Control field={field('webhookSecret','Inbound and delivery webhook password','',{type:'password'})}/>}
             {mode==='test'&&<Control field={field('testRecipient',selectedChannel==='email'?'Allowed test email':'Allowed test phone',config.testRecipient,{type:selectedChannel==='email'?'email':'text'})}/>}
           </div>

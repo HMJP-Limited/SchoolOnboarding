@@ -360,3 +360,23 @@ BEGIN
       ADD FOREIGN KEY (deployment_id,country,education_sector) REFERENCES deployments(id,country,education_sector);
   END IF;
 END $$;
+
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS verification_token uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE UNIQUE INDEX IF NOT EXISTS invoice_verification_token ON invoices(verification_token);
+ALTER TABLE communication_providers DROP CONSTRAINT IF EXISTS communication_providers_channel_check;
+ALTER TABLE communication_providers ADD CONSTRAINT communication_providers_channel_check CHECK(channel IN ('email','text','whatsapp'));
+
+CREATE TABLE IF NOT EXISTS report_schedules (
+  id text PRIMARY KEY, subject text NOT NULL, country text, report text NOT NULL, format text NOT NULL,
+  currency text, cadence text NOT NULL, interval_days int NOT NULL, anchor_day int NOT NULL,
+  period_start date NOT NULL, next_run date NOT NULL, channels jsonb NOT NULL, phone text,
+  enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS report_schedules_due ON report_schedules(next_run) WHERE enabled;
+ALTER TABLE report_exports ADD COLUMN IF NOT EXISTS schedule_id text REFERENCES report_schedules(id);
+CREATE TABLE IF NOT EXISTS module_events (
+  deployment_id text NOT NULL REFERENCES deployments(id), event_id uuid NOT NULL, tenant_id text NOT NULL REFERENCES tenants(id),
+  country text NOT NULL, module text NOT NULL, kind text NOT NULL, summary text NOT NULL,
+  occurred_at timestamptz NOT NULL, received_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(deployment_id,event_id)
+);
+CREATE INDEX IF NOT EXISTS module_events_country_received ON module_events(country,received_at DESC);

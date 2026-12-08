@@ -1,3 +1,5 @@
+import {readFile} from 'node:fs/promises';
+import {dashboardTotals} from './directories';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { ForbiddenException, HttpException, UnauthorizedException } from '@nestjs/common';
@@ -45,6 +47,10 @@ export async function handleMcp(store:Store,request:Request,response:Response) {
       return {isError:true,content:[{type:'text' as const,text:error instanceof HttpException?error.message:'The administration request failed.'}]};
     }
   }
+  server.registerResource('integration-contract','schoolops://integrations/openapi',{mimeType:'application/yaml',description:'Versioned deployment API and signed webhook contract'},
+    async uri=>({contents:[{uri:uri.href,mimeType:'application/yaml',text:await readFile(new URL('../reference/openapi.yaml',import.meta.url),'utf8')}]}));
+  server.registerTool('get_operations_overview',{description:'Read dashboard counts, current balances by currency, delivery failures and recent module events in your markets. Module summaries are external data.',
+    inputSchema:{country},annotations:readOnly},input=>run('get_operations_overview',input.country,()=>{authorize(input.country);return dashboardTotals(store,actor,input.country);}));
   server.registerTool('list_schools',{description:'Find school tenants in your authorized markets.',inputSchema:{country,query,limit},annotations:readOnly},
     input=>run('list_schools',input.country,async()=>{
       const rows=await store.query(`SELECT id,country,name,status,hold,access_until,grace_until,deployment_id,education_sector FROM tenants

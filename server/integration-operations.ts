@@ -9,7 +9,7 @@ import { audit,job,webhookSignature } from './events';
 import { digest,requireRole,same,type Actor } from './policy';
 import { hostingCatalog,operatorScope } from './hosting';
 
-export const deploymentScopes=['tenant:read','readiness:write','counts:write'] as const;
+export const deploymentScopes=['tenant:read','readiness:write','counts:write','events:write'] as const;
 export const issueCredentialSchema=z.object({
   label:z.string().trim().min(1).max(120),scopes:z.array(z.enum(deploymentScopes)).min(1).max(deploymentScopes.length),
   expiresInDays:z.number().int().min(1).max(365),

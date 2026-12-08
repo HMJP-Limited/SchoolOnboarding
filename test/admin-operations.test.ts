@@ -173,7 +173,7 @@ test('email and text adapters produce provider-specific outbound requests',async
       if(driver==='africastalking')assert.equal((init?.body as URLSearchParams).get('username'),'sandbox');
       return Response.json(response);
     };
-    try{assert.match(await deliverWithAdapter({driver,config,mode:'test'},'fixture',message),/-1$/);}
+    try{assert.equal((await deliverWithAdapter({driver,config,mode:'test'},'fixture',message))?.endsWith('-1'),true);}
     finally{globalThis.fetch=original;}
   });
   await context.test('AWS SES and SNS',async()=>{
@@ -194,4 +194,132 @@ test('email and text adapters produce provider-specific outbound requests',async
         credentialBundle('google','fixture-secret','fixture-refresh'),email),'google-1');
     }finally{nodemailer.createTransport=transport;}
   });
+});
+
+test('scheduled periods preserve their UTC anchor and queue each closed period once',async()=>{
+  const {scheduleInput,createSchedule,nextBoundary,queueDueReports,stopSchedule}=await import('../server/report-schedules');
+  assert.equal(nextBoundary('2028-01-31','monthly',0,31),'2028-02-29');
+  assert.equal(nextBoundary('2028-02-29','monthly',0,31),'2028-03-31');
+  assert.equal(nextBoundary('2028-02-29','annual',0,29),'2029-02-28');
+  assert.equal(nextBoundary('2028-08-31','semiannual',0,31),'2029-02-28');
+  assert.equal(nextBoundary('2028-10-31','quarterly',0,31),'2029-01-31');
+  const {today,addDays}=await import('../server/policy');
+  const start=today(),end=addDays(start,11);
+  const input=scheduleInput.parse({cadence:'custom',intervalDays:11,periodStart:start,report:'all',format:'pdf',channels:['email','whatsapp'],
+    phone:'+233200000001',phoneConsent:true,country:'NG'});
+  assert.equal(scheduleInput.safeParse({...input,phoneConsent:false}).success,false);
+  const schedule=await createSchedule(store,owner,input);
+  await assert.rejects(()=>createSchedule(store,nigeria,{...input,country:'GH'}),/scope/);
+  await queueDueReports(store,end);await queueDueReports(store,end);
+  const {rows}=await store.query('SELECT * FROM report_exports WHERE schedule_id=$1',[schedule.id]);
+  assert.equal(rows.length,1);
+  assert.deepEqual(rows[0].filters,{from:start,to:addDays(end,-1),country:'NG'});
+  assert.ok(await one(store,"SELECT id FROM jobs WHERE key=$1",['report:'+rows[0].id]));
+  await assert.rejects(()=>stopSchedule(store,nigeria,schedule.id));
+  await stopSchedule(store,owner,schedule.id);await queueDueReports(store,addDays(end,11));
+  assert.equal((await store.query('SELECT id FROM report_exports WHERE schedule_id=$1',[schedule.id])).rows.length,1);
+});
+
+test('invoice verification reads the current ledger and publishes only the summary',async()=>{
+  const {verifyInvoice}=await import('../server/documents');
+  const invoice=(await one(store,"SELECT * FROM invoices WHERE id='demo-invoice-4'"))!;
+  let record=await verifyInvoice(store,invoice.verification_token);
+  assert.equal(record.number,invoice.number);
+  assert.deepEqual(Object.keys(record).sort(),['allocated','amount','balance','currency','due','issued','issuer','number','school','state'].sort());
+  await store.query("UPDATE invoices SET allocated=amount,state='paid' WHERE id=$1",[invoice.id]);
+  try{
+    record=await verifyInvoice(store,invoice.verification_token);
+    assert.equal(record.state,'paid');assert.equal(record.balance,'0');
+    await assert.rejects(()=>verifyInvoice(store,invoice.id),/not found/);
+  }finally{await store.query('UPDATE invoices SET allocated=$2,state=$3 WHERE id=$1',[invoice.id,invoice.allocated,invoice.state]);}
+});
+
+test('signed module events are scoped, idempotent, and visible to the correct operations dashboard',async()=>{
+  const {dashboardTotals}=await import('../server/directories');
+  const {webhookSignature}=await import('../server/events');
+  const {token}=await issueDeploymentCredential(store,owner,'ng-sms',{label:'Module events',scopes:['events:write'],expiresInDays:3});
+  process.env.ADMIN_MODULE_SIGNING='test module receipt signing key';
+  await store.query("UPDATE deployments SET signing_ref='ADMIN_MODULE_SIGNING' WHERE id='ng-sms'");
+  const body={version:1,eventId:id(),module:'SIS',kind:'activity',summary:'Import completed',occurredAt:new Date().toISOString()};
+  const req=bearer(token,'POST',body);
+  req.rawBody=Buffer.from(JSON.stringify(body));
+  const stamp=String(Math.floor(Date.now()/1000));
+  await assert.rejects(()=>integration(req,store,'demo-school-1','events-webhook'),/signature/);
+  req.headers['x-event-timestamp']=stamp;
+  req.headers['x-event-signature']=webhookSignature(process.env.ADMIN_MODULE_SIGNING,stamp,req.rawBody.toString());
+  assert.equal((await integration(req,store,'demo-school-1','events-webhook')).applied,true);
+  assert.equal((await integration(req,store,'demo-school-1','events')).applied,false);
+  await assert.rejects(()=>integration({...req,body:{...body,summary:'Another import'}},store,'demo-school-1','events'),/different content/);
+  await assert.rejects(()=>integration(req,store,'demo-school-2','events'),/scope/);
+  assert.equal((await dashboardTotals(store,nigeria,'NG')).moduleEvents[0].event_id,body.eventId);
+  assert.equal((await dashboardTotals(store,owner,'GH')).moduleEvents.length,0);
+});
+
+test('WhatsApp templates and allowlisted HTTP adapters deliver channel-specific payloads',async()=>{
+  const {deliveryEndpoint,messagePayload}=await import('../server/custom-messaging');
+  const was=process.env.APPROVED_INTEGRATION_HOSTS,real=globalThis.fetch;
+  process.env.APPROVED_INTEGRATION_HOSTS='messaging.example.test';
+  const msg={to:'+233200000001',subject:'Report',body:'Report "ready"',html:'<p>Ready</p>'};
+  try{
+    assert.throws(()=>deliveryEndpoint('http://messaging.example.test/send'));
+    assert.throws(()=>deliveryEndpoint('https://unlisted.example.test/send'));
+    assert.throws(()=>messagePayload('{"content":"{{body}}"}',{}));
+    const template='{"recipients":["{{to}}"],"content":"{{body}}"}';
+    for(const channel of ['email','text','whatsapp']){
+      const profile=providerSchema.parse({country:'GH',channel,driver:'custom_http',mode:'live',enabled:true,name:'Custom',priority:1,
+        endpoint:'https://messaging.example.test/send',headerMode:'x-api-key',bodyTemplate:template,sender:'sender@example.test'});
+      globalThis.fetch=async(url,init)=>{
+        assert.equal(url,profile.endpoint);assert.equal((init?.headers as Record<string,string>)['x-api-key'],'test-secret');
+        assert.deepEqual(JSON.parse(String(init?.body)),{recipients:[msg.to],content:msg.body});
+        return new Response(null,{status:202});
+      };
+      assert.equal(await deliverWithAdapter({driver:'custom_http',config:profile},'test-secret',msg),null);
+    }
+    globalThis.fetch=async(url,init)=>{
+      assert.equal(url,'https://graph.facebook.com/v23.0/123456/messages');
+      assert.equal(JSON.parse(String(init?.body)).template.components[0].parameters[0].text,msg.body);
+      return Response.json({messages:[{id:'whatsapp-id'}]});
+    };
+    assert.equal(await deliverWithAdapter({driver:'meta_whatsapp',config:{graphVersion:'v23.0',account:'123456',templateName:'report',language:'en_US'}},'test-secret',msg),'whatsapp-id');
+    globalThis.fetch=async(_,init)=>{
+      const form=init?.body as URLSearchParams;
+      assert.equal(form.get('To'),'whatsapp:'+msg.to);
+      assert.equal(JSON.parse(form.get('ContentVariables')!)['1'],msg.body);
+      return Response.json({sid:'twilio-id'});
+    };
+    assert.equal(await deliverWithAdapter({driver:'twilio_whatsapp',config:{sender:'+233200000000',templateName:'HXexample',account:'ACexample'}},'test-secret',msg),'twilio-id');
+  }finally{globalThis.fetch=real;if(was===undefined)delete process.env.APPROVED_INTEGRATION_HOSTS;else process.env.APPROVED_INTEGRATION_HOSTS=was;}
+});
+
+test('Meta and custom provider receipts authenticate before changing delivery state',async()=>{
+  const {communicationWebhook,verifyMessagingSubscription,saveProvider}=await import('../server/communications');
+  const {createHmac}=await import('node:crypto');
+  const {job,webhookSignature}=await import('../server/events');
+  const original=process.env.APPROVED_INTEGRATION_HOSTS;
+  process.env.APPROVED_INTEGRATION_HOSTS='messaging.example.test';
+  try{
+    for(const driver of ['meta_whatsapp','custom_http']){
+      const profile=await saveProvider(store,owner,providerSchema.parse({channel:'whatsapp',driver,mode:'live',enabled:false,name:driver,priority:1,
+        country:'GH',sender:'',account:'123456',graphVersion:'v23.0',templateName:'report',language:'en',webhookSecret:'fixture-signature',
+        verifyToken:'fixture-challenge',endpoint:'https://messaging.example.test/send',bodyTemplate:'{"to":"{{to}}","message":"{{body}}"}'}));
+      const marker=id(),external=id();
+      await job(store,'whatsapp',marker,{},'GH');
+      const entry=await one(store,'SELECT id FROM jobs WHERE key=$1',[marker]);
+      await store.query("INSERT INTO communication_deliveries(id,job_id,provider_id,channel,external_id,state) VALUES($1,$2,$3,'whatsapp',$4,'accepted')",[id(),entry!.id,profile.id,external]);
+      const body=driver==='meta_whatsapp'?{entry:[{changes:[{value:{metadata:{phone_number_id:'123456'},statuses:[{status:'delivered',id:external}]}}]}]}:{id:external,status:'delivered'};
+      const req=bearer('','POST',body);req.rawBody=Buffer.from(JSON.stringify(body));
+      await assert.rejects(()=>communicationWebhook(store,profile.id,req));
+      if(driver==='meta_whatsapp'){
+        const params=new URLSearchParams({'hub.mode':'subscribe','hub.challenge':'12345','hub.verify_token':'fixture-challenge'});
+        assert.equal(await verifyMessagingSubscription(store,profile.id,params),'12345');
+        req.headers['x-hub-signature-256']='sha256='+createHmac('sha256','fixture-signature').update(req.rawBody).digest('hex');
+      }else{
+        const stamp=String(Math.floor(Date.now()/1000));
+        req.headers['x-event-timestamp']=stamp;
+        req.headers['x-event-signature']=webhookSignature('fixture-signature',stamp,req.rawBody.toString());
+      }
+      await communicationWebhook(store,profile.id,req);
+      assert.equal((await one(store,'SELECT state FROM communication_deliveries WHERE job_id=$1',[entry!.id]))!.state,'delivered');
+    }
+  }finally{if(original===undefined)delete process.env.APPROVED_INTEGRATION_HOSTS;else process.env.APPROVED_INTEGRATION_HOSTS=original;}
 });

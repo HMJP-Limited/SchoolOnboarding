@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SchoolOps SMS integration API
-  version: 1.2.0
+  version: 1.3.0
 servers:
   - url: /api/v1
 security:
@@ -19,6 +19,30 @@ paths:
         '200': {description: "Deployment ID, country, educationSector (k12 or higher), API version, and authorized scopes"}
         '401': {description: Bearer credential required}
         '403': {description: "Credential invalid, expired, revoked, or outside the deployment scope"}
+  /sms/{tenantId}/events:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    post:
+      summary: Publish a module event (events:write)
+      requestBody:
+        $ref: '#/components/requestBodies/ModuleEvent'
+      responses:
+        '200': {description: Returns eventId and applied. Identical retries return applied false.}
+        '403': {description: Deployment scope or enabled module entitlement missing}
+        '409': {description: Event ID reused with different data}
+  /sms/{tenantId}/events-webhook:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/Timestamp'
+      - $ref: '#/components/parameters/Signature'
+    post:
+      summary: Publish a signed module event (events:write)
+      requestBody:
+        $ref: '#/components/requestBodies/ModuleEvent'
+      responses:
+        '200': {description: Identical replay is acknowledged without creating a duplicate}
+        '403': {description: Scope, timestamp or signature rejected}
+        '409': {description: Conflicting event ID}
   /sms/{tenantId}/snapshot:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -169,6 +193,21 @@ components:
       schema: {type: string}
       description: Hex HMAC SHA-256 of the timestamp, a period, and the exact request body.
   requestBodies:
+    ModuleEvent:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, eventId, module, kind, summary, occurredAt]
+            properties:
+              version: {const: 1}
+              eventId: {type: string, format: uuid}
+              module: {$ref: '#/components/schemas/Module'}
+              kind: {type: string, enum: [activity, incident.opened, incident.resolved]}
+              summary: {type: string, minLength: 1, maxLength: 500}
+              occurredAt: {type: string, format: date-time}
     Count:
       required: true
       content:

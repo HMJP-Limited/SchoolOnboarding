@@ -4,6 +4,7 @@ import { deliverIntegrationWebhook } from './integration-operations';
 import { applyAgreement, issueInvoice } from './billing';
 import { audit, changed, job } from './events';
 import { sendCommunication } from './communications';
+import {queueDueReports} from './report-schedules';
 import { escalateTickets } from './support';
 import { warnSupportDeadlines } from './support-routing';
 import { deleteObject } from './files';
@@ -26,12 +27,12 @@ export function startWorker(store:Store) {
         } catch(e) { console.error('Schedule failed:',e instanceof Error?e.message:'unknown error'); }
       }
       const row=await one(store,`WITH ready AS (
-        SELECT id FROM jobs WHERE kind IN ('email','text','webhook','report-export') AND ((state='pending' AND available_at<=now()) OR (state='running' AND claimed_at<now()-interval '2 minutes'))
+        SELECT id FROM jobs WHERE kind IN ('email','text','whatsapp','webhook','report-export') AND ((state='pending' AND available_at<=now()) OR (state='running' AND claimed_at<now()-interval '2 minutes'))
         ORDER BY available_at FOR UPDATE SKIP LOCKED LIMIT 1)
         UPDATE jobs SET state='running',attempts=attempts+1,claimed_at=now() FROM ready WHERE jobs.id=ready.id RETURNING jobs.*`);
       if(!row) return;
       try {
-        if(row.kind==='email'||row.kind==='text') {
+        if(['email','text','whatsapp'].includes(row.kind)) {
           await sendCommunication(store,row);
         } else if(row.kind==='report-export') {
           await (await import('./exports')).processExport(store,row.payload.id);
@@ -42,9 +43,9 @@ export function startWorker(store:Store) {
       } catch(e) {
         const delay=Math.min(3600,15*2**Math.min(row.attempts,9));
         await store.query(`UPDATE jobs SET state=$3,error=$4,available_at=now()+($5::int*interval '1 second') WHERE id=$1 AND attempts=$2`,
-          [row.id,row.attempts,row.attempts<8?'pending':'failed',row.kind==='email'||row.kind==='text'?'Provider delivery failed':e instanceof Error?e.message.slice(0,180):'Delivery failed',delay]);
+          [row.id,row.attempts,row.attempts<8?'pending':'failed',['email','text','whatsapp'].includes(row.kind)?'Provider delivery failed':e instanceof Error?e.message.slice(0,180):'Delivery failed',delay]);
         if(row.attempts>=8&&row.kind==='report-export') await store.query("UPDATE report_exports SET state='failed',error='Export failed' WHERE id=$1 AND state<>'ready'",[row.payload.id]);
-        if(row.attempts>=8&&(row.kind==='email'||row.kind==='text')) await store.query("UPDATE communication_deliveries SET state='failed' WHERE job_id=$1 AND state='retrying'",[row.id]);
+        if(row.attempts>=8&&(['email','text','whatsapp'].includes(row.kind))) await store.query("UPDATE communication_deliveries SET state='failed' WHERE job_id=$1 AND state='retrying'",[row.id]);
       }
     } catch(e) {
       console.error('Worker failed:',e instanceof Error?e.message:'unknown error');
@@ -62,6 +63,7 @@ export function startWorker(store:Store) {
 }
 
 export async function schedule(store: Store) {
+  await queueDueReports(store);
   await warnSupportDeadlines(store);
   await escalateTickets(store);
   await store.query("DELETE FROM application_drafts WHERE expires_at<=now()");

@@ -55,8 +55,9 @@ function replyAddress(ticket:Row) {
 }
 export async function tenantText(db:Database,tenant:Row,key:string,body:string) {
   const {general}=await settings(db,tenant.country);
-  if(!general.textNotifications||tenant.profile?.textOptIn!==true||!/^\+[1-9]\d{6,14}$/.test(tenant.profile?.phone||''))return;
-  await job(db,'text','text:'+key,{to:tenant.profile.phone,body},tenant.country);
+  if(!/^\+[1-9]\d{6,14}$/.test(tenant.profile?.phone||''))return;
+  if(general.whatsappNotifications&&tenant.profile.whatsappOptIn===true)await job(db,'whatsapp','whatsapp:'+key,{to:tenant.profile.phone,body},tenant.country);
+  if(general.textNotifications&&tenant.profile.textOptIn===true)await job(db,'text','text:'+key,{to:tenant.profile.phone,body},tenant.country);
 }
 export async function postReply(store:Store,actor:Actor,key:string,input:z.infer<typeof replySchema>) {
   return store.transaction(async db=>{

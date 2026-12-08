@@ -13,7 +13,7 @@ const generalSchema=z.object({
   companyName:z.string().trim().max(160),supportEmail:blankEmail,billingEmail:blankEmail,
   phone:z.string().trim().max(40),companyAddress:z.string().trim().max(500),
   locale,timezone,defaultGraceDays:z.number().int().min(0).max(90),
-  sendInvoiceReminders:z.boolean(),supportEmailUpdates:z.boolean(),textNotifications:z.boolean(),
+  sendInvoiceReminders:z.boolean(),supportEmailUpdates:z.boolean(),textNotifications:z.boolean(),whatsappNotifications:z.boolean(),
   businessDays:z.array(z.number().int().min(0).max(6)).min(1).max(7),
   businessOpen:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
   businessClose:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
@@ -29,7 +29,7 @@ export const brandingUpload=z.object({slot:slotSchema,type:z.enum(['image/png','
 export const settingsPatch=z.object({section:z.enum(['general','brand']),values:z.unknown(),reset:z.boolean().default(false)});
 const defaults={companyName:'SchoolOps',supportEmail:'',billingEmail:'',phone:'',companyAddress:'',
   locale:'en',timezone:'UTC',defaultGraceDays:7,sendInvoiceReminders:true,supportEmailUpdates:true,
-  textNotifications:false,businessDays:[1,2,3,4,5],businessOpen:'08:00',businessClose:'17:00',supportReplyHours:8,supportResolutionHours:24};
+  textNotifications:false,whatsappNotifications:false,businessDays:[1,2,3,4,5],businessOpen:'08:00',businessClose:'17:00',supportReplyHours:8,supportResolutionHours:24};
 const defaultBrand={name:'SchoolOps',accent:'#185b4e',theme:'light'};
 export async function requireScope(db:Database,scope:string) {
   if(scope!=='global'&&!await one(db,'SELECT code FROM countries WHERE code=$1',[scope])) throw new NotFoundException('Country not found.');

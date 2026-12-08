@@ -8,6 +8,12 @@ export function Reports({country,countryName}:{country:string;countryName:(value
   const [report,setReport]=useState<Item>();
   const [exports,setExports]=useState<Item[]>([]);
   const [filters,setFilters]=useState({from:'',to:'',currency:''});
+  const [schedules,setSchedules]=useState<Item[]>([]);
+  const [requested,setRequested]=useState('');
+  useEffect(()=>{
+    setRequested(new URLSearchParams(window.location.search).get('export')||'');
+    api<Item[]>('/v1/reports/schedules').then(setSchedules).catch(e=>setError(e.message));
+  },[]);
   const [tab,setTab]=useState('all');
   const [error,setError]=useState('');
   const [modal,setModal]=useState<ModalData>();
@@ -42,12 +48,32 @@ export function Reports({country,countryName}:{country:string;countryName:(value
     fields:[{name:'report',label:'Report',value:tab,options:['all','operations','finance','support'].map(value=>({value,label:value==='all'?'All reports':title(value)}))},
       {name:'format',label:'File format',value:'pdf',options:[{value:'pdf',label:'PDF document'},{value:'xlsx',label:'Excel workbook'},{value:'csv',label:'CSV data'},{value:'json',label:'JSON data'}]}],
     onSubmit:async values=>{await api('/v1/reports/exports',{...values,filters:cleaned});setExports(await api<Item[]>('/v1/reports/exports'));}});
+  const choices=(entries:string[])=>entries.map(value=>({value,label:title(value)}));
+  const scheduleReport=()=>setModal({title:'Schedule report',submit:'Create schedule',
+    description:'The first report is generated after the selected period closes, at midnight UTC. Recipients receive a private download link.',
+    fields:[
+      {name:'report',label:'Report',value:tab,options:choices(['all','operations','finance','support'])},
+      {name:'format',label:'Format',value:'pdf',options:['pdf','xlsx','csv','json'].map(value=>({value,label:value.toUpperCase()}))},
+      {name:'periodStart',label:'First period starts (UTC)',type:'date',value:new Date().toISOString().slice(0,10),required:true},
+      {name:'cadence',label:'Repeat',value:'monthly',options:choices(['daily','weekly','monthly','quarterly','semiannual','annual','custom'])},
+      {name:'intervalDays',label:'Days per custom period',type:'number',value:7},
+      {name:'email',label:'Email my account',type:'checkbox',value:true},
+      {name:'text',label:'Send SMS',type:'checkbox'},{name:'whatsapp',label:'Send WhatsApp',type:'checkbox'},
+      {name:'phone',label:'Receiving phone number',hint:'Include the country code, e.g. +233…'},
+      {name:'phoneConsent',label:'I consent to receiving these reports on my phone',type:'checkbox'}],
+    onSubmit:async values=>{
+      const {email,text,whatsapp,phone,...input}=values;
+      await api('/v1/reports/schedules',{...input,country:country||undefined,currency:filters.currency||undefined,phone:phone||undefined,
+        channels:Object.entries({email,text,whatsapp}).filter(([,on])=>on).map(([name])=>name)});
+      setSchedules(await api<Item[]>('/v1/reports/schedules'));
+    }});
   const totals:Record<string,number>={};
   finance.forEach(item=>{totals[item.currency]=(totals[item.currency]||0)+Number(item.receivables);});
   return <>
     <div className="page-head"><div><h1>Reports</h1><p>Compare operations, billing, and service performance across your authorized markets.</p></div>
-      <div className="page-actions"><button className="button primary" onClick={showExport}><ArrowDownToLine size={16}/>Export report</button></div></div>
-    <form className="card report-filters" onSubmit={event=>{
+      <div className="page-actions"><button className="button secondary" onClick={scheduleReport}>Schedule report</button><button className="button primary" onClick={showExport}><ArrowDownToLine size={16}/>Export report</button></div></div>
+    {requested&&<section className="card padded"><h2>Your scheduled report</h2><a className="button primary" href={'/api/v1/reports/exports/'+encodeURIComponent(requested)}>Download report</a><p>Available to the requesting operator for two days.</p></section>}
+    <form className="card report-filters"  onSubmit={event=>{
       event.preventDefault();const form=new FormData(event.currentTarget);
       setLoading(true);setError('');setReport(undefined);setVersion(v=>v+1);
       setFilters({from:String(form.get('from')||''),to:String(form.get('to')||''),currency:String(form.get('currency')||'').toUpperCase()});
@@ -87,6 +113,13 @@ export function Reports({country,countryName}:{country:string;countryName:(value
         <td>{item.state==='ready'?<a className="button secondary small" href={'/api/v1/reports/exports/'+item.id}><ArrowDownToLine size={14}/>Download</a>:item.state==='pending'?<RefreshCw size={14} aria-label="Preparing export"/>:null}</td>
       </tr>)}</Table>:<Empty text="Generated files appear here."/>}
     </section>
+    <section className="card report-card"><div className="card-head"><h2>My report schedules</h2></div>
+      {schedules.length?<Table head={['Report','Country','Frequency','Delivery','Next run (UTC)','']} >{schedules.map(item=><tr key={item.id}>
+        <td>{title(item.report)} · {item.format.toUpperCase()}</td><td>{item.country||'Authorized markets'}</td>
+        <td>{item.cadence==='custom'?item.interval_days+' days':title(item.cadence)}</td><td>{item.channels.join(', ')}</td>
+        <td>{item.enabled?item.next_run:'Stopped'}</td><td>{item.enabled&&<button className="button secondary small" onClick={()=>setModal({
+          title:'Stop this schedule?',submit:'Stop schedule',onSubmit:async()=>{await api('/v1/reports/schedules/'+item.id+'/stop',{});setSchedules(await api<Item[]>('/v1/reports/schedules'));}
+        })}>Stop</button>}</td></tr>)}</Table>:<Empty text="No scheduled reports."/>}</section>
     {modal&&<Modal data={modal} onClose={()=>setModal(undefined)}/>}
   </>;
 }

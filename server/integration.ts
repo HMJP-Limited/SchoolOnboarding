@@ -17,7 +17,7 @@ async function handleIntegration(req:Request,db:Database,tenantId:string,action:
   const tenant=await one(db,'SELECT * FROM tenants WHERE id=$1 '+lock,[tenantId]);
   if(!tenant)throw new NotFoundException('School not found.');
   const assigned=await one(db,'SELECT * FROM deployments WHERE id=$1 AND country=$2',[tenant.deployment_id,tenant.country]);
-  const scope=action==='readiness'?'readiness:write':action.startsWith('student-counts')?'counts:write':'tenant:read';
+  const scope=['events','events-webhook'].includes(action)?'events:write':action==='readiness'?'readiness:write':action.startsWith('student-counts')?'counts:write':'tenant:read';
   await authenticateDeployment(req,db,assigned,scope);
   if(req.method==='GET' && action==='snapshot') {
     const campuses=(await db.query('SELECT id,name FROM campuses WHERE tenant_id=$1 ORDER BY id',[tenant.id])).rows;
@@ -42,14 +42,26 @@ async function handleIntegration(req:Request,db:Database,tenantId:string,action:
     }
     return {applied:Boolean(result.rows.length)};
   }
-  if(action==='student-counts' || action==='student-counts-webhook') {
-    if(action.endsWith('webhook')) {
+  if(['student-counts-webhook','events-webhook'].includes(action)) {
       const timestamp=header(req,'x-event-timestamp')||'';
       const secret=await credentialValue(db,assigned!.signing_ref);
       const now=Math.floor(Date.now()/1000);
       if(!secret || !req.rawBody || !/^\d+$/.test(timestamp) || Math.abs(now-Number(timestamp))>300 ||
         !same(header(req,'x-event-signature')||'',webhookSignature(secret,timestamp,req.rawBody.toString()))) throw new ForbiddenException('Invalid event signature.');
     }
+  if(action==='events'||action==='events-webhook'){
+    const event=z.object({version:z.literal(1),eventId:z.uuid(),module:moduleSchema,kind:z.enum(['activity','incident.opened','incident.resolved']),
+      summary:z.string().trim().min(1).max(500),occurredAt:z.iso.datetime({offset:true})}).strict().parse(req.body);
+    if(!await one(db,'SELECT module FROM grants WHERE tenant_id=$1 AND module=$2 AND enabled',[tenant.id,event.module]))
+      throw new ForbiddenException('This module is outside the school entitlement.');
+    const values=[assigned!.id,event.eventId,tenant.id,tenant.country,event.module,event.kind,event.summary,event.occurredAt];
+    const inserted=await db.query(`INSERT INTO module_events(deployment_id,event_id,tenant_id,country,module,kind,summary,occurred_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING event_id`,values);
+    if(!inserted.rows.length&&!await one(db,`SELECT event_id FROM module_events WHERE deployment_id=$1 AND event_id=$2 AND tenant_id=$3
+      AND country=$4 AND module=$5 AND kind=$6 AND summary=$7 AND occurred_at=$8`,values))throw new ConflictException('Event ID already has different content.');
+    return {eventId:event.eventId,applied:Boolean(inserted.rows.length)};
+  }
+  if(action==='student-counts' || action==='student-counts-webhook') {
     const input=countSchema.parse(req.body);
     if(!await one(db,`SELECT module FROM grants WHERE tenant_id=$1 AND enabled=true AND module='SIS'`,[tenant.id])) throw new ForbiddenException('SIS entitlement is required to report counts.');
     const previous=await one(db,'SELECT * FROM student_counts WHERE tenant_id=$1 AND period=$2 ORDER BY revision DESC LIMIT 1',[tenant.id,input.period]);

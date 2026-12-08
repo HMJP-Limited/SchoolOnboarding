@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardList, CreditCard, Globe2, Headphones, LayoutDashboard, Plus, ReceiptText, Server, Settings2, ShieldCheck, SquareChartGantt, Users, Webhook, X } from 'lucide-react';
 import { actions } from './actions';
 import { useBrand } from './branding';
-import { api, Avatar, Badge, Brand, Country, date, download, Empty, Export, flag, Go, LinkButton, Modal, SearchField, Table, title, type Item, type ModalData } from './components';
+import { api, Avatar, Badge, Brand, Country, currency, date, download, Empty, Export, flag, Go, LinkButton, Modal, SearchField, Table, title, type Item, type ModalData } from './components';
 import { exportRows,useDirectory } from './directory';
 import { educationSectors,sectorName } from '../shared/education';
 import { WorkspaceShell } from './workspace-shell';
@@ -83,6 +83,18 @@ export default function Portal() {
     const timeout=setTimeout(()=>setToast(''),4300);
     return ()=>clearTimeout(timeout);
   },[toast]);
+  useEffect(()=>{
+    if(pathname!=='/'||!data?.actor.operator)return;
+    let active=true;
+    const refresh=()=>{
+      if(document.visibilityState!=='visible')return;
+      api('/v1/operations-overview'+(country?'?country='+encodeURIComponent(country):''))
+        .then(totals=>{if(active)setData(previous=>previous?{...previous,totals}:previous);}).catch(()=>{});
+    };
+    const timer=setInterval(refresh,30000);
+    window.addEventListener('focus',refresh);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refresh);};
+  },[pathname,country,data?.actor.operator]);
   async function run(path:string,body:unknown,message?:string) {
     const result=await api(path,body);
     try{await reload(country);}catch(e){setToast('Saved. Refresh to see the updated records.');return result;}
@@ -148,8 +160,8 @@ export default function Portal() {
           <button className="user-button" aria-expanded={profile} onClick={()=>setProfile(!profile)}><span className="user-avatar">{brandName(data.actor.email).slice(0,2).toUpperCase()}</span><span><strong>{brandName(data.actor.email)}</strong><small>{operator?'Company portal':'School portal'}</small></span><ChevronDown size={14}/></button>
         </div></>}
     actions={<><label className="market-select"><Globe2 size={15}/><select aria-label="Filter by country" value={country} onChange={event=>setCountry(event.target.value)}><option value="">All countries</option>{labels.map(c=><option key={c.code} value={c.code}>{flag(c.code)} {c.name}</option>)}</select><ChevronDown size={14}/></label>
-        <div className="notification-wrap"><button className="icon-button bell" aria-label="Notifications" aria-expanded={notifications} onClick={()=>setNotifications(!notifications)}><Bell size={19}/>{Boolean(data.totals.review)&&<span/>}</button>
-          {notifications&&<div className="notifications"><h3>Notifications</h3>{data.totals.review?<Link onClick={()=>setNotifications(false)} href="/applications">{data.totals.review} applications need review <ArrowRight size={15}/></Link>:<p>You’re all caught up.</p>}</div>}
+        <div className="notification-wrap"><button className="icon-button bell" aria-label="Notifications" aria-expanded={notifications} onClick={()=>setNotifications(!notifications)}><Bell size={19}/>{Boolean(data.totals.review||data.totals.urgent||data.totals.failedDeliveries?.length)&&<span/>}</button>
+          {notifications&&<div className="notifications"><h3>Notifications</h3>{Boolean(data.totals.urgent)&&<Link href="/support">{data.totals.urgent} priority support tickets</Link>}{Boolean(data.totals.failedDeliveries?.length)&&<Link href="/">Review delivery failures in overview</Link>}{data.totals.review?<Link onClick={()=>setNotifications(false)} href="/applications">{data.totals.review} applications need review <ArrowRight size={15}/></Link>:!data.totals.urgent&&!data.totals.failedDeliveries?.length&&<p>You’re all caught up.</p>}</div>}
         </div></>}>
     {error&&<p className="error">{error}</p>}{view}</WorkspaceShell>
     {modal&&<Modal data={modal} onClose={()=>setModal(undefined)}/>}
@@ -166,6 +178,12 @@ function Overview({data,pending,countryName,controls,exports,router,selectCountr
     {title:'Active schools',count:data.totals.byState.active||0,caption:'With active subscriptions',icon:CircleCheck,tone:'violet',href:'/schools'},
     {title:'Open support tickets',count:data.totals.tickets,caption:data.totals.urgent+' high priority',icon:Headphones,tone:'blue',href:'/support'},
   ];
+  if(data.actor.owner||data.actor.memberships?.some((m:Item)=>['ops','finance'].includes(m.role))||data.totals.overdueInvoices)
+    statistics.push({title:'Overdue invoices',count:data.totals.overdueInvoices,caption:'Past due with a balance',icon:ReceiptText,tone:'gold',href:'/billing'});
+  statistics.push({title:'Modules awaiting readiness',count:data.totals.modulesPending,caption:'Enabled modules awaiting confirmation',icon:Server,tone:'blue',href:'/integrations'},
+    {title:'Failed webhooks',count:data.totals.failedDeliveries.find((r:Item)=>r.kind==='webhook')?.n||0,caption:'Integration deliveries needing attention',icon:Webhook,tone:'violet',href:'/integrations'});
+  if(data.actor.owner)statistics.push({title:'Failed notifications',count:data.totals.failedDeliveries.filter((r:Item)=>r.kind!=='webhook').reduce((n:number,r:Item)=>n+r.n,0),
+    caption:'Email, SMS and WhatsApp',icon:Bell,tone:'gold',href:'/settings?tab=providers'});
   const statuses=[{id:'active',name:'Active',tone:'active'},{id:'trialing',name:'Trial',tone:'trial'},{id:'grace',name:'Grace period',tone:'grace'},{id:'suspended',name:'Suspended',tone:'suspended'},{id:'pending',name:'Pending',tone:'pending'},{id:'expired',name:'Expired',tone:'suspended'},{id:'archived',name:'Archived',tone:'pending'}]
     .map(x=>({...x,count:data.totals.byState[x.id]||0}));
   return <>
@@ -183,6 +201,10 @@ function Overview({data,pending,countryName,controls,exports,router,selectCountr
         <div className="bar" aria-label="School status distribution">{statuses.filter(s=>s.count>0).map(s=><div key={s.id} style={{flex:s.count}} className={s.tone} title={s.name+': '+s.count}/>)}</div>
         <div className="legend">{(statuses.filter(s=>s.count>0).length?statuses.filter(s=>s.count>0):statuses.slice(0,4)).map(s=><div key={s.id}><span className={'legend-dot '+s.tone}/><span>{s.name}</span><strong>{s.count}</strong></div>)}</div>
       </section>
+    </div>
+    <div className="overview-grid">
+      <section className="card"><CardHead title="Receivables" description="Outstanding invoice balances by currency"/>{data.totals.balances.length?data.totals.balances.map((r:Item)=><Link className="market-row" href="/billing" key={r.currency}><strong>{r.currency}</strong><span>{currency(r.balance,r.currency)}</span></Link>):<Empty text="No balances in this scope."/>}</section>
+      <section className="card"><CardHead title="Module updates" description="Latest events from connected school systems"/>{data.totals.moduleEvents.length?data.totals.moduleEvents.map((r:Item)=><div className="market-row" key={r.tenant_id+r.event_id}><span><strong>{r.module} · {r.name}</strong><small className="block">{r.summary}</small></span><small>{relative(r.occurred_at)}</small></div>):<Empty text="No module events received in this scope."/>}</section>
     </div>
     <div className="overview-bottom">
       <section className="card"><CardHead title="Applications to review" description="Schools waiting for your team"><LinkButton onClick={()=>router.push('/applications')}>View all</LinkButton></CardHead>

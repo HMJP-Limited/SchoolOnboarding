@@ -80,7 +80,7 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
       field('contactName','Primary contact',tenant.profile?.contactName),field('address','School address',tenant.profile?.address),
       field('billingAddress','Billing address',tenant.profile?.billingAddress,false),{...field('billingEmail','Billing email',tenant.profile?.billingEmail,false),type:'email'},
       field('buyerTaxNumber','Buyer tax identification number',tenant.profile?.buyerTaxNumber,false),
-      field('phone','Text notification phone (E.164)',tenant.profile?.phone,false),yes('textOptIn','Receive transactional text updates',tenant.profile?.textOptIn)],
+      field('phone','Messaging phone (E.164)',tenant.profile?.phone,false),yes('textOptIn','Receive transactional text updates',tenant.profile?.textOptIn),yes('whatsappOptIn','Receive transactional WhatsApp updates',tenant.profile?.whatsappOptIn)],
       onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/profile',values,'School profile updated.');}});
   }
   function classification(tenant:Item) {

@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { PDFDocument, rgb, type PDFPage, type PDFFont, type PDFImage } from 'pdf-lib';
+import qrcode from 'qrcode-generator';
 import fontkit from '@pdf-lib/fontkit';
 import { readAttachment } from './files';
 const fontBytes=()=>readFile(new URL('./assets/DejaVuSans.ttf',import.meta.url));
 
 export type Section={title:string;headers:string[];rows:(string|number|null)[][]};
-type Branding={name?:string;accent?:string;logoKey?:string;logoType?:string};
+type Branding={verificationUrl?:string;identifiers?:string;name?:string;accent?:string;logoKey?:string;logoType?:string};
 function text(value:unknown){return String(value ?? '—').replace(/[\u0000-\u001f\u007f]/g,' ');}
 function wrap(value:string,font:PDFFont,width:number,size:number) {
   const lines:string[]=[];let line='';
@@ -44,7 +45,10 @@ export async function pdfDocument(title:string,subtitle:string,sections:Section[
       const scale=Math.min(145/logo.width,28/logo.height);
       page.drawImage(logo,{x:44,y:y-4,width:logo.width*scale,height:logo.height*scale});
     }else line(brand.name||'SchoolOps',44,y,13,primary);
-    y-=39;
+    page.drawRectangle({x:0,y:836,width:pageWidth,height:6,color:primary});
+    y-=18;
+    if(brand.identifiers)for(const part of wrap(brand.identifiers,font,width,8.5)){line(part,44,y,8.5,muted);y-=12;}
+    y-=22;
     for(const part of wrap(title,font,width,22)){line(part,44,y,22);y-=24;}
     for(const part of wrap(subtitle,font,width,9)){line(part,44,y,9,muted);y-=13;}
     y-=12;
@@ -77,6 +81,21 @@ export async function pdfDocument(title:string,subtitle:string,sections:Section[
     }
     if(!group.rows.length){line('No records',51,y-10,8.6,muted);y-=18;}
     y-=15;
+  }
+  if(brand.verificationUrl){
+    const code=qrcode(0,'M');
+    code.addData(brand.verificationUrl,'Byte');
+    code.make();
+    const count=code.getModuleCount(),unit=2,side=(count+8)*unit;
+    if(y-side<52)newPage();
+    const bottom=y-side;
+    page.drawRectangle({x:44,y:bottom,width:side,height:side,color:rgb(1,1,1)});
+    for(let r=0;r<count;r++)for(let c=0;c<count;c++)if(code.isDark(r,c))
+      page.drawRectangle({x:44+(4+c)*unit,y:bottom+(count+3-r)*unit,width:unit,height:unit,color:rgb(0,0,0)});
+    const x=60+side;
+    line('Verify this invoice',x,y-26,13,primary);
+    line('Scan to check the invoice number, status and balance.',x,y-45,9);
+    line(new URL(brand.verificationUrl).host,x,y-62,8.5,muted);
   }
   const pages=pdf.getPages();
   pages.forEach((p,i)=>p.drawText(String(i+1)+' / '+pages.length,{x:pageWidth-84,y:32,size:8,font,color:muted}));

@@ -41,7 +41,7 @@ export const applicationSchema=z.object({
 export const reviewSchema=z.object({action:z.enum(['approve','reject','needs_info','assign','withdraw']),note:optionalText(2000),owner:optionalText()});
 export const ticketSchema=z.object({tenantId:text(),title:text(180),body:text(6500),priority:z.enum(['normal','high','urgent']).default('normal'),team:z.enum(supportTeams).optional()});
 export const inviteSchema=z.object({email,role:z.enum(['school_admin','school_billing','school_support'])});
-export const tenantEditSchema=z.object({name:text(),city:text(),address:text(500),contactName:text(),billingAddress:optionalText(500),billingEmail:z.union([email,z.literal('')]).default(''),buyerTaxNumber:optionalText(90),phone:optionalText(40),textOptIn:z.boolean().optional()});
+export const tenantEditSchema=z.object({name:text(),city:text(),address:text(500),contactName:text(),billingAddress:optionalText(500),billingEmail:z.union([email,z.literal('')]).default(''),buyerTaxNumber:optionalText(90),phone:optionalText(40),textOptIn:z.boolean().optional(),whatsappOptIn:z.boolean().optional()});
 export const approvalSchema=z.object({kind:z.enum(['suspend','restore','trial','archive','non_renew','confirm_transfer','refund','credit','reversal']),
   reason:text(1000),invoiceId:optionalText(),paymentId:optionalText(),reference:optionalText(),amount:z.number().int().positive().max(1_000_000_000_000).optional(),
   days:z.number().int().min(1).max(180).optional(),creditLine:z.number().int().min(0).max(25).optional(),

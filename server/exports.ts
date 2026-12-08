@@ -7,7 +7,7 @@ import { audit,job } from './events';
 import { can, type Actor } from './policy';
 import { reportFilters,reports } from './reports';
 import { pdfDocument,type Section } from './pdf';
-import { writeObject } from './files';
+import { writeObject,deleteObject } from './files';
 import { settings } from './settings';
 
 export const exportSchema=z.object({report:z.enum(['all','operations','finance','support']),format:z.enum(['pdf','xlsx','csv','json']),filters:reportFilters});
@@ -26,7 +26,7 @@ export async function requestExport(store:Store,actor:Actor,input:z.infer<typeof
 async function currentOperator(store:Store,subject:string):Promise<Actor> {
   if(demo&&subject==='demo-owner')return {subject,email:'operator@example.test',memberships:[{role:'owner',country:null,tenant_id:null}]};
   if(demo&&subject==='demo-nigeria')return {subject,email:'nigeria@example.test',memberships:[{role:'ops',country:'NG',tenant_id:null}]};
-  const result=await store.query('SELECT * FROM memberships WHERE subject=$1 AND revoked_at IS NULL',[subject]);
+  const result=await store.query('SELECT * FROM memberships WHERE subject=$1 AND tenant_id IS NULL AND revoked_at IS NULL ORDER BY id',[subject]);
   return {subject,email:result.rows[0]?.email||subject,memberships:result.rows};
 }
 export async function exportStatus(store:Store,actor:Actor) {
@@ -96,10 +96,11 @@ export async function processExport(store:Store,key:string) {
   const format=row.format as keyof typeof types;
   const range=[row.filters.from||'Earliest',row.filters.to||'Now'].join(' – ');
   const subtitle=[row.country||'Authorized markets',range,row.filters.currency||'All currencies','Generated '+new Date().toISOString().slice(0,10)].join(' · ');
-  const {brand}=await settings(store,row.country||'global');
-  const asset=brand.logoLight?await one(store,"SELECT object_key,content_type FROM brand_assets WHERE id=$1 AND scope IN ($2,'global')",[brand.logoLight,row.country||'global']):null;
+  const {brand,general}=await settings(store,row.country||'global');
+  const logo=brand.logoLight||brand.invoiceLogo;
+  const asset=logo?await one(store,"SELECT object_key,content_type FROM brand_assets WHERE id=$1 AND scope IN ($2,'global')",[logo,row.country||'global']):null;
   let bytes:Buffer;
-  if(format==='pdf')bytes=await pdfDocument('SchoolOps '+row.report+' report',subtitle,displayAmounts(sections,true),{name:brand.name,accent:brand.accent,logoKey:asset?.object_key,logoType:asset?.content_type});
+  if(format==='pdf')bytes=await pdfDocument((row.report==='all'?'Company':row.report[0].toUpperCase()+row.report.slice(1))+' report',subtitle,displayAmounts(sections,true),{name:brand.name,identifiers:[general.companyName,general.companyAddress,general.supportEmail,general.phone].filter(Boolean).join(' · '),accent:brand.accent,logoKey:asset?.object_key,logoType:asset?.content_type});
   else if(format==='xlsx'){
     bytes=workbook([{title:'Report details',headers:['Setting','Value'],
       rows:[['Report',row.report],['Scope',row.country||'Authorized markets'],['Period',range],['Amounts','Minor units by invoice currency']]},...displayAmounts(sections,false)]);
@@ -112,6 +113,20 @@ export async function processExport(store:Store,key:string) {
     bytes=Buffer.from('\uFEFF'+flat.map(cells=>cells.map(csvValue).join(',')).join('\r\n'));
   } else bytes=Buffer.from(JSON.stringify({filters:result.filters,amounts:'minor units',reports:sections},null,2));
   const object=await writeObject('reports',types[format],bytes);
-  await store.query("UPDATE report_exports SET state='ready',object_key=$2,filters=filters||$3::jsonb WHERE id=$1 AND state<>'ready'",
-    [key,object,json({access:scopeSnapshot(operator,result)})]);
+  const saved=await store.transaction(async db=>{
+    const updated=await db.query("UPDATE report_exports SET state='ready',object_key=$2,filters=filters||$3::jsonb WHERE id=$1 AND state<>'ready' RETURNING id",
+      [key,object,json({access:scopeSnapshot(operator,result)})]);
+    if(!updated.rows.length)return false;
+    if(row.schedule_id){
+      const schedule=await one(db,'SELECT * FROM report_schedules WHERE id=$1 AND enabled',[row.schedule_id]);
+      const link=new URL('/reports',process.env.PUBLIC_URL||'http://localhost:3000');
+      link.searchParams.set('export',key);
+      for(const channel of schedule?.channels||[]){
+        await job(db,channel,'report-ready:'+key+':'+channel,{reportId:key,to:channel==='email'?operator.email:schedule!.phone,
+          subject:'Your scheduled report is ready',body:'Your '+row.report+' report for '+range+' is ready. Sign in to download within two days: '+link.href},row.country);
+      }
+    }
+    return true;
+  });
+  if(!saved)await deleteObject(object);
 }

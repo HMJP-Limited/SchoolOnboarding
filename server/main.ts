@@ -14,19 +14,20 @@ import { checkout, interswitchForm, paymentWebhook, reconcile, routeSchema, save
 import { integration } from './integration';
 import { media, readAttachment, writeAttachment } from './files';
 import { seed } from './seed';
+import {createSchedule,schedules,scheduleInput,stopSchedule} from './report-schedules';
 import { reports,reportFilters } from './reports';
 import { brandingUpload, publicBrand, removeBrand, requireScope, scopeSchema, settings, settingsPatch, slotSchema, updateSettings, uploadBrand } from './settings';
 import { calculateInvoice, invoiceProfileSchema, invoiceSettings, saveInvoiceProfile } from './tax';
-import { communicationWebhook, listProviders, providerSchema, saveProvider, testProvider } from './communications';
+import { verifyMessagingSubscription,communicationWebhook, listProviders, providerSchema, saveProvider, testProvider } from './communications';
 import { contentList,contentSchema,inboundReply,postReply,replySchema,saveContent,searchSchema,searchTickets,supportUpdate,ticketDetails,updateTicket } from './support';
 import { exportSchema,exportStatus,fetchExport,requestExport } from './exports';
-import { invoiceDocument } from './documents';
+import { invoiceDocument,verifyInvoice } from './documents';
 import { handleMcp,protectedResource } from './mcp';
 import { applicantLogin, applicantAccounts, applicantProfile, saveApplicantProfile, endApplicantSessions, applicantList, workspaceDrafts, resumeDraft, applicantDetail, applicantFile, corrections, correctApplication, mobileNumber, requestAccess, requestMobile, respond, saveDocument, thread, upload, useAccess, verifyMobile } from './applicant';
 import { startWorker } from './worker';
 import { importSettlements,reviewSettlement,settlementImport,settlementReview,settlements } from './settlements';
 import { saveSupportRule,supportRule,supportRules } from './support-routing';
-import { directory,directoryFilter,directoryKinds } from './directories';
+import { dashboardTotals,directory,directoryFilter,directoryKinds } from './directories';
 import { readiness } from './health';
 import { draftSchema,intakeDelivery,intakeRecoverySchema,intakeStatus,linkSchema,readIntakeDraft,recoverIntake,resendIntakeAsOperator,saveIntakeDraft } from './intake';
 import { inviteTeam,manageMember,memberActionSchema,teamInviteSchema,teamMembers } from './team';
@@ -70,6 +71,10 @@ async function handle(req:Request,res:Response) {
   if(path[0]==='.well-known'&&path[1]==='oauth-protected-resource'&&method==='GET')return protectedResource();
   if(path[0]!=='v1') throw new NotFoundException();
   const [,area,key,action,next]=path;
+  if(area==='invoice-verification'&&key&&!action&&method==='GET'){
+    res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex');
+    return verifyInvoice(store,key);
+  }
   if(area==='markets' && method==='GET') return publicMarkets(store);
   if(area==='apply' && method==='POST' && !key){
     const {mailbox,...result}=await submitApplication(store,applicationSchema.parse(req.body),demoMailbox(req));
@@ -110,6 +115,9 @@ async function handle(req:Request,res:Response) {
     return;
   }
   if(area==='brand'&&method==='GET')return publicBrand(store,scopeSchema.parse(url.searchParams.get('country')||'global'));
+  if(area==='communications'&&key==='webhook'&&action&&method==='GET'){
+    res.setHeader('Content-Type','text/plain');res.send(await verifyMessagingSubscription(store,action,url.searchParams));return;
+  }
   if(area==='communications'&&key==='webhook'&&action&&method==='POST')return communicationWebhook(store,action,req);
   if(area==='communications'&&key==='inbound'&&action&&method==='POST')return inboundReply(store,action,req);
   const user=await actor(req,store);
@@ -182,6 +190,10 @@ async function handle(req:Request,res:Response) {
     if(method==='POST'&&key==='regions')return saveRegion(store,user,hostingRegionSchema.parse(req.body),action);
     if(method==='POST'&&key==='placements'&&action)return savePlacement(store,user,countrySchema.parse(action),placementSchema.parse(req.body));
   }
+  if(area==='operations-overview'&&!key&&method==='GET'){
+    if(!anyOperator(user))throw new ForbiddenException();
+    return dashboardTotals(store,user,z.string().regex(/^[A-Z]{2}$/).optional().parse(url.searchParams.get('country')||undefined));
+  }
   if(area==='integration-ops'){
     if(method==='GET'&&!key)return integrationOverview(store,user,deliveryFilters.parse(Object.fromEntries(url.searchParams)));
     if(method==='GET'&&key==='deliveries'&&action)return deliveryHistory(store,user,action);
@@ -219,6 +231,9 @@ async function handle(req:Request,res:Response) {
   }
   if(area==='routes'&&key&&action==='test'&&method==='POST')return testPaymentRoute(store,user,key,z.object({email:z.email()}).parse(req.body).email);
   if(area==='reports'){
+    if(key==='schedules'&&!action&&method==='GET')return schedules(store,user);
+    if(key==='schedules'&&!action&&method==='POST')return createSchedule(store,user,scheduleInput.parse(req.body));
+    if(key==='schedules'&&action&&next==='stop'&&method==='POST')return stopSchedule(store,user,action);
     if(!key&&method==='GET')return reports(store,user,reportFilters.parse(Object.fromEntries(url.searchParams)));
     if(key==='exports'&&method==='POST')return requestExport(store,user,exportSchema.parse(req.body));
     if(key==='exports'&&!action&&method==='GET')return exportStatus(store,user);
@@ -295,7 +310,7 @@ async function handle(req:Request,res:Response) {
     const row=await one(store,'SELECT * FROM jobs WHERE id=$1',[key]);
     if(!row) throw new NotFoundException();
     requireRole(user,['ops'],row.country);
-    if(row.kind!=='webhook' && row.kind!=='email') throw new BadRequestException('This task requires finance review.');
+    if(!['webhook','email','text','whatsapp'].includes(row.kind)) throw new BadRequestException('This task requires finance review.');
     await store.query(`UPDATE jobs SET state='pending',attempts=0,available_at=now() WHERE id=$1 AND state='failed'`,[key]);
     await audit(store,user.email,'delivery.replayed',row.kind,row.country);
     return {ok:true};

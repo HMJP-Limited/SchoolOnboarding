@@ -1,11 +1,13 @@
+import {deliveryEndpoint,messagePayload} from './custom-messaging';
 import nodemailer from 'nodemailer';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
 import type { Row } from './db';
 
-export const emailDrivers=['smtp','postmark','aws_ses','brevo','google','sendgrid','resend','mailgun'] as const;
-export const textDrivers=['twilio','termii','africastalking','aws_sns','vonage'] as const;
-export const communicationDrivers=[...emailDrivers,...textDrivers] as const;
+export const emailDrivers=['smtp','postmark','aws_ses','brevo','google','sendgrid','resend','mailgun','custom_http'] as const;
+export const textDrivers=['twilio','termii','africastalking','aws_sns','vonage','custom_http'] as const;
+export const whatsappDrivers=['meta_whatsapp','twilio_whatsapp','custom_http'] as const;
+export const communicationDrivers=[...emailDrivers,...textDrivers,...whatsappDrivers] as const;
 export const awsDrivers=['aws_ses','aws_sns'];
 type Message={to:string;subject:string;body:string;html:string;replyTo?:string};
 function required(value:unknown,label:string) {
@@ -47,6 +49,34 @@ export async function deliverWithAdapter(provider:Row,secret:string|undefined,me
   if(!secret&&!awsDrivers.includes(driver))throw new Error('Provider credentials are unavailable.');
   const key=secret||'';
   switch(driver){
+    case 'custom_http':{
+      const headers=c.headerMode==='bearer'?bearer(key):{[c.headerMode]:key};
+      const payload=messagePayload(c.bodyTemplate,{...message,replyTo:message.replyTo||'',sender:c.sender});
+      const response=await request(deliveryEndpoint(c.endpoint),headers,payload);
+      // A successful response can be empty. Retrying would send a duplicate.
+      const headerId=response.headers.get('x-message-id');
+      if(headerId||!c.responseIdPath)return headerId;
+      try{
+        let value:unknown=await response.json();
+        for(const part of c.responseIdPath.split('.')){
+          if(!value||typeof value!=='object'||!Object.hasOwn(value,part))return null;
+          value=(value as Record<string,unknown>)[part];
+        }
+        return typeof value==='string'||typeof value==='number'?String(value).slice(0,256)||null:null;
+      }catch{return null;}
+    }
+    case 'meta_whatsapp':{
+      const result=await data(await request('https://graph.facebook.com/'+c.graphVersion+'/'+c.account+'/messages',bearer(key),{
+        messaging_product:'whatsapp',to:message.to.replace(/^\+/,''),type:'template',template:{name:c.templateName,
+          language:{code:c.language},components:[{type:'body',parameters:[{type:'text',text:message.body}]}]}}));
+      return required(result.messages?.[0]?.id,'WhatsApp message ID');
+    }
+    case 'twilio_whatsapp':{
+      const result=await data(await request('https://api.twilio.com/2010-04-01/Accounts/'+c.account+'/Messages.json',basic(c.account,key),
+        new URLSearchParams({From:'whatsapp:'+c.sender,To:'whatsapp:'+message.to,ContentSid:c.templateName,
+          ContentVariables:JSON.stringify({'1':message.body}),StatusCallback:(process.env.PUBLIC_URL||'http://localhost:3000')+'/api/v1/communications/webhook/'+provider.id})));
+      return required(result.sid,'Twilio WhatsApp message SID');
+    }
     case 'smtp':{
       const url=new URL(key);
       if(!['smtp:','smtps:'].includes(url.protocol))throw new Error('Set an SMTP or SMTPS connection URL.');
