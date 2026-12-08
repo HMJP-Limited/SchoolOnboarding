@@ -1,3 +1,4 @@
+import {admissionIdentity,decisionInput,queueFilter,savePolicyInput} from './admission';
 import {z} from 'zod';
 import type {McpRole} from '../shared/mcp-access';
 import {countrySchema,marketSchema,reviewSchema,inviteSchema,tenantEditSchema,ticketSchema} from './operations';
@@ -53,6 +54,13 @@ const manage=(name:string,label:string,roles:McpRole[],path:string,body?:z.ZodTy
 // Only these fixed portal routes are callable with an operator token. File responses
 // use the portal's authenticated reader. Callers never supply a URL or HTTP method.
 export const workflows=[
+  read('get_admission_policies','Read registration policies and country overrides',owner,'admissions/policy'),
+  manage('set_admission_policy','Configure a registration policy',owner,'admissions/policy',savePolicyInput),
+  read('list_admission_cases','List registration requests, invitations and payments',billing,'admissions/queue',queueFilter),
+  manage('issue_admission_invite','Invite an institution to start registration',operations,'admissions/invite',admissionIdentity),
+  manage('review_admission_request','Review a request or manage an invitation',operations,'admissions/cases/:caseId',decisionInput),
+  manage('verify_admission_payment','Reconcile a registration payment with its gateway',finance,'admissions/payments/:reference/verify'),
+  manage('record_admission_refund','Record an externally completed refund of the unallocated balance',finance,'admissions/payments/:reference/refund',z.object({receipt:key})),
   read('get_mcp_access_catalog','Read the administration MCP access matrix',owner,'mcp-access'),
   read('get_school_geography','List regions or the districts of a region',everyone,'school-geography/:country/:region?'),
   read('list_operating_countries','List accessible operating markets including closed markets',everyone,'operations-records/countries',optionalCountry),

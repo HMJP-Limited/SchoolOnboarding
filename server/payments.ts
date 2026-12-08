@@ -82,7 +82,7 @@ function verifyAddress(url:unknown) {
   if(typeof url!=='string' || !url.startsWith('https://')) throw new BadGatewayException('Invalid checkout URL returned by merchant.');
   return url;
 }
-const directInterswitch=(route:Row)=>route.provider==='interswitch' && !route.config.bridgeUrl;
+export const directInterswitch=(route:Row)=>route.provider==='interswitch' && !route.config.bridgeUrl;
 
 export async function interswitchForm(store:Store,actor:Actor,routeId:string,reference:string) {
   const test=reference.startsWith('test-');
@@ -93,18 +93,21 @@ export async function interswitchForm(store:Store,actor:Actor,routeId:string,ref
   requireRole(actor,test?[]:['finance','school_owner','school_admin','school_billing'],payment.country,payment.tenant_id);
   if(!demo&&!test&&route.mode==='test')throw new ConflictException('Sandbox attempts use the isolated test workflow.');
   if(payment.state!=='pending') throw new ConflictException('This payment attempt is closed.');
+  return interswitchFields(route,payment,actor.email);
+}
+export function interswitchFields(route:Row,payment:Row,email:string){
   const host=route.config.mode==='live'?'newwebpay.interswitchng.com':'newwebpay-sandbox.interswitchng.com';
   return { action:'https://'+host+'/collections/w/pay', fields:{
     merchant_code:route.merchant,pay_item_id:route.config.payItemId,txn_ref:payment.reference,amount:String(payment.amount),
-    currency:'566',cust_email:actor.email,
+    currency:'566',cust_email:email,
     site_redirect_url:(process.env.PUBLIC_URL||'http://localhost:3000')+'/api/v1/payments/interswitch-return/'+route.id,
   } };
 }
 
-async function init(db:Database,route:Row, invoice:Row, payment:Row, email:string) {
+export async function initializeGateway(db:Database,route:Row, invoice:Row, payment:Row, email:string,returnUrl?:string) {
   const secret=await credential(db,route);
   if(directInterswitch(route)) return '/checkout-interswitch?route='+route.id+'&reference='+payment.reference;
-  const callback=(process.env.PUBLIC_URL||'http://localhost:3000')+'/checkout-return?route='+route.id+'&reference='+payment.reference;
+  const callback=returnUrl||(process.env.PUBLIC_URL||'http://localhost:3000')+'/checkout-return?route='+route.id+'&reference='+payment.reference;
   if (route.provider==='paystack') {
     const data=await merchantRequest('https://api.paystack.co/transaction/initialize',secret,{
       email,amount:Number(payment.amount),currency:invoice.currency,reference:payment.reference,callback_url:callback,
@@ -148,12 +151,12 @@ export async function checkout(store:Store,actor:Actor,invoiceId:string,method:s
     return {invoice,route,payment};
   });
   if ('checkoutUrl' in result) return {url:result.checkoutUrl};
-  const url=await init(store,result.route,result.invoice,result.payment,actor.email);
+  const url=await initializeGateway(store,result.route,result.invoice,result.payment,actor.email);
   await store.query('UPDATE payments SET detail=$2 WHERE id=$1 AND state=\'pending\'',[result.payment.id,url]);
   return {url};
 }
 
-async function verifyMerchant(db:Database,route:Row,reference:string,amount:number,transaction?:string,signedCurrency?:string) {
+export async function verifyMerchant(db:Database,route:Row,reference:string,amount:number,transaction?:string,signedCurrency?:string) {
   const secret=await credential(db,route);
   if (route.provider==='paystack') {
     const response=await merchantRequest('https://api.paystack.co/transaction/verify/'+encodeURIComponent(reference),secret);
@@ -216,7 +219,7 @@ export async function paymentWebhook(store:Store,routeId:string,req:Request) {
   if(!raw) throw new BadRequestException();
   const reference=payload?.data?.reference||payload?.data?.tx_ref||payload?.data?.merchantReference||payload?.reference;
   if(typeof reference!=='string'||reference.length>100)throw new BadRequestException('Missing payment reference.');
-  const attempt=await one(store,'SELECT route_snapshot FROM '+(reference.startsWith('test-')?'payment_route_tests':'payments')+' WHERE route_id=$1 AND reference=$2',[routeId,reference]);
+  const attempt=await one(store,'SELECT route_snapshot FROM '+(reference.startsWith('test-')?'payment_route_tests':reference.startsWith('adm-')?'admission_payments':'payments')+' WHERE route_id=$1 AND reference=$2',[routeId,reference]);
   const route=await paymentRoute(store,routeId,attempt);
   if(!route) throw new NotFoundException();
   const key=await credential(store,route);
@@ -244,6 +247,10 @@ export async function paymentWebhook(store:Store,routeId:string,req:Request) {
 
   }
   if(typeof reference!=='string' || reference.length>100) throw new BadRequestException('Missing payment reference.');
+  if(reference.startsWith('adm-')){
+    const {verifyAdmissionPayment}=await import('./admission-payments');
+    return verifyAdmissionPayment(store,reference,routeId,transaction,signedCurrency);
+  }
   return reconcile(store,routeId,reference,undefined,transaction,signedCurrency);
 }
 
@@ -258,7 +265,7 @@ export async function testPaymentRoute(store:Store,operator:Actor,key:string,ema
     const amount=10000;
     await store.query(`INSERT INTO payment_route_tests(id,route_id,reference,country,currency,amount,route_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7)`,
       [id(),route.id,reference,route.country,route.currency,amount,json(route)]);
-    url=await init(store,route,{currency:route.currency},{amount,reference},email);
+    url=await initializeGateway(store,route,{currency:route.currency},{amount,reference},email);
   }
   await audit(store,operator.email,'payment.route.tested',route.provider+' · '+reference,route.country);
   return {reference,url,simulated:demo,message:url?'Sandbox checkout created.': 'Sandbox route validated in demo.'};

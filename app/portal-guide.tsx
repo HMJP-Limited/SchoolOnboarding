@@ -27,6 +27,13 @@ const corporateSignIn: Topic = {
 const topics: Record<GuideAudience, Topic[]> = {
   applicant: [
     {
+      title: 'Start with an invitation or registration payment',
+      steps: ['Choose the country where your institution is registered. Enter your registered school name and work email if the country requires an access request.',
+        'Open your emailed invitation or enter its single-use code within 14 days. Keep the private resume link to continue on another device.',
+        'If a charge applies, review the currency and terms, complete checkout and check the payment status. Then continue to School details.'],
+      action: 'Open registration', href: '/apply'
+    },
+    {
       title: 'Register a school',
       steps: [
         'Choose the country where the school is registered. The country determines which institution types, packages, terms and documents are available.',
@@ -163,6 +170,20 @@ const topics: Record<GuideAudience, Topic[]> = {
     }
   ],
   operator: [
+    {
+      title: 'Set a country’s admission policy',
+      steps: ['In Settings, open Admission policy. Choose the company default or a country and select its admission mode.',
+        'Choose a registration charge. Enter the amount in minor units, a supported currency and the payment and refund terms. Check the effective policy table after saving.',
+        'Use the country override to adapt an individual market. Existing invitations and registration starts retain their original terms.'],
+      action: 'Open admission policy', href: '/settings/admission', roles: ['owner']
+    },
+    {
+      title: 'Review registration requests and payments',
+      steps: ['In Applications, open Registration requests and filter by country. Review a school’s name and contact, then approve or reject its request. You can also issue an invitation directly.',
+        'Reissue or revoke unused invitations as needed. Rejections and revocations require a reason shared with the school.',
+        'Finance can verify a payment with the gateway or record a completed external refund. Deposits credit eligible invoices automatically in the same currency.'],
+      action: 'Open registration requests', href: '/applications/admissions', roles: ['owner','ops','finance']
+    },
     corporateSignIn,
     {
       title: 'Choose school IDs and manage institution types',

@@ -116,7 +116,7 @@ await withPortal(async(browser,origin,mcpToken)=>{
   await operator.getByLabel(/^Secret key/).fill('test-secret');
   await operator.getByRole('button',{name:'Save registration protection'}).click();
   await operator.getByText('Registration protection saved.').waitFor();
-  for(const path of ['/apply','/apply/draft','/apply/recover','/applicant/access']){
+  for(const path of ['/apply','/apply/draft','/apply/recover','/applicant/access','/admission/request','/admission/begin','/admission/redeem']){
     await api(origin,operator,path,{},403);
   }
   const applicantCheck=await browser.newPage();
@@ -130,6 +130,35 @@ await withPortal(async(browser,origin,mcpToken)=>{
   await applicantCheck.getByText('Challenge for test-public / school_onboarding').waitFor();
   await applicantCheck.close();
   await api(origin,operator,'/captcha-settings',{provider:'off'});
+  await operator.goto(origin+'/settings/admission');
+  const marketPolicy=operator.getByLabel('Policy scope');
+  await marketPolicy.selectOption('GH');
+  await operator.getByLabel('Admission mode').selectOption('request');
+  await operator.getByRole('button',{name:'Save admission policy'}).click();
+  await operator.getByText('Admission policy saved.').waitFor();
+  const prospect=await browser.newPage();
+  await prospect.goto(origin+'/apply');
+  await prospect.getByText('Ghana',{exact:true}).click();
+  await prospect.getByLabel('Institution name',{exact:true}).fill('Admission journey school');
+  await prospect.getByLabel('Institution work email').fill('admission-journey@example.test');
+  await prospect.getByRole('button',{name:'Request registration access'}).click();
+  await prospect.getByText(/Request received/).waitFor();
+  await operator.getByRole('link',{name:'Registration requests'}).click();
+  await operator.getByRole('row').filter({hasText:'Admission journey school'}).getByRole('button',{name:'approve',exact:true}).click();
+  await operator.getByRole('button',{name:'Confirm approve'}).click();
+  const issued=operator.getByText(/Invitation emailed/);
+  await issued.waitFor();
+  const invite=(await issued.innerText()).match(/[0-9A-F]{4}(?:-[0-9A-F]{4}){7}/)[0];
+  await prospect.getByLabel('Registration code').fill(invite);
+  await prospect.getByRole('button',{name:'Redeem code'}).click();
+  await prospect.getByText(/Registration cleared for Admission journey school/).waitFor();
+  await next(prospect);
+  assert.equal(await prospect.locator('[name=legalName]').inputValue(),'Admission journey school');
+  await prospect.close();
+  await operator.goto(origin+'/settings/admission');
+  await marketPolicy.selectOption('GH');
+  await operator.getByRole('button',{name:'Use company default'}).click();
+  await operator.getByText('Admission policy saved.').waitFor();
   await operator.goto(origin+'/staff');
   await operator.getByRole('button',{name:'New group'}).click();
   await operator.getByLabel('Group name',{exact:true}).fill('Regional review team');

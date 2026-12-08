@@ -1,3 +1,4 @@
+import {admit,effectivePolicy,resumeKey,findStart} from './admission';
 import {geographyLabels} from '../shared/school-registry';
 import {answersSchema,pickRules,sectorOptions,validateAnswers} from './intake-rules';
 import {createApprovedSchool,resolveSchoolType,schoolTypes} from './school-registry';
@@ -18,7 +19,7 @@ import { applyPayment } from './billing';
 import { calculateCredit,nextDocumentNumber } from './tax';
 import { supportDeadline } from './support-time';
 import { settings } from './settings';
-import { documentLabels, intakeAllowance, intakeDocuments, openForApplication, sendApplicationLink } from './intake';
+import { documentLabels, intakeAllowance, intakeDocuments, sendApplicationLink } from './intake';
 import { deleteObject, writeAttachment } from './files';
 import { assignSupport,supportTeams } from './support-routing';
 
@@ -43,7 +44,7 @@ export const applicationSchema=z.object({
   country:countrySchema,name:text(),legalName:text(),type:text(),typeCode:z.string().max(10).optional(),regionCode:z.string().max(16).optional(),districtCode:z.string().max(40).optional(),educationSector:z.enum(educationSectors).optional(),address:text(500),city:text(),contactName:text(),email,
   phone:z.string().trim().regex(/^\+[1-9]\d{6,14}$/,"Use an international mobile number including + and the country code."),website:optionalUrl, enrolment:z.number().int().min(0).max(1_000_000),
   modules:z.array(z.enum(modules)).min(1).max(modules.length),campuses:z.array(campusSchema).min(1).max(30),
-  confirmSector:z.boolean().optional(),intakeTicket:z.string().max(24000).optional(),answers:answersSchema.optional(),termsVersion:text(40),accepted:z.literal(true),documents:intakeDocuments.optional(),draftToken:z.string().max(180).optional(),
+  admissionToken:resumeKey.optional(),confirmSector:z.boolean().optional(),intakeTicket:z.string().max(24000).optional(),answers:answersSchema.optional(),termsVersion:text(40),accepted:z.literal(true),documents:intakeDocuments.optional(),draftToken:z.string().max(180).optional(),
 });
 export const reviewSchema=z.object({action:z.enum(['approve','reject','needs_info','assign','withdraw']),note:optionalText(2000),owner:optionalText()});
 export const ticketSchema=z.object({tenantId:text(),title:text(180),body:text(6500),priority:z.enum(['normal','high','urgent']).default('normal'),team:z.enum(supportTeams).optional()});
@@ -54,10 +55,10 @@ export const approvalSchema=z.object({kind:z.enum(['suspend','restore','trial','
   until:z.iso.date().optional(),days:z.number().int().min(1).max(180).optional(),creditLine:z.number().int().min(0).max(25).optional(),
 }).refine(v=>v.kind!=='extend_grace'||Boolean(v.until&&v.until>today()&&v.until<=addDays(today(),90)),'Choose a grace deadline within the next 90 days.');
 
-export async function publicMarkets(store: Store) {
-  const result=await store.query(`SELECT c.code,c.name,c.state,c.config,l.sectors FROM countries c LEFT JOIN launch_scopes l ON l.country=c.code WHERE c.state IN ('open','pilot') AND coalesce((c.config->>'onboardingEnabled')::boolean,true) ORDER BY name`);
+export async function publicMarkets(store: Store,continuingCountry?:string) {
+  const result=await store.query(`SELECT c.code,c.name,c.state,c.config,l.sectors FROM countries c LEFT JOIN launch_scopes l ON l.country=c.code WHERE (c.state IN ('open','pilot') AND coalesce((c.config->>'onboardingEnabled')::boolean,true)) OR c.code=$1 ORDER BY name`,[continuingCountry||null]);
   const types=await schoolTypes(store);
-  return Promise.all(result.rows.map(async row=>({types,intake:await sectorOptions(store,row.code),sectors:row.sectors||['k12','higher'],packages:await applicationPackages(store,row.code),code:row.code,name:row.name,state:row.state,termsVersion:row.config.termsVersion,termsText:row.config.termsText,
+  return Promise.all(result.rows.map(async row=>({admission:(await effectivePolicy(store,row)).policy,types,intake:await sectorOptions(store,row.code),sectors:row.sectors||['k12','higher'],packages:await applicationPackages(store,row.code),code:row.code,name:row.name,state:row.state,termsVersion:row.config.termsVersion,termsText:row.config.termsText,
     verificationRequirements:row.config.verificationRequirements,requiredDocuments:row.config.requiredDocuments||[],locale:row.config.locale})));
 }
 
@@ -70,6 +71,8 @@ export async function saveMarket(store: Store, actor: Actor, market: z.infer<typ
   const {code,name,state,deployment,...config}=market;
   return store.transaction(async db=>{
     const existingMarket=await one(db,'SELECT state,config FROM countries WHERE code=$1 FOR UPDATE',[code]);
+    const {policy}=await effectivePolicy(db,{code,state,config});
+    if(policy.charge!=='none'&&!config.currencies.includes(policy.currency))throw new ConflictException('Update the admission charge currency before removing it from this country.');
     config.onboardingEnabled??=existingMarket?.config.onboardingEnabled??true;
     if(config.onboardingEnabled&&['open','pilot'].includes(state)&&!demo&&
       (!config.termsText||!config.issuer&&!await one(db,'SELECT id FROM invoice_profiles WHERE country=$1 AND effective_on<=CURRENT_DATE',[code])))
@@ -109,20 +112,25 @@ export async function submitApplication(store: Store, input: z.infer<typeof appl
   const objects:string[]=[];
   try {return await store.transaction(async db=>{
     const market=await one(db,'SELECT * FROM countries WHERE code=$1 FOR SHARE',[input.country]);
-    if (!market || !openForApplication(market,input.email)) throw new ForbiddenException('Applications are not open for this address and country.');
+    if(!market)throw new ForbiddenException('Applications are not open for this country.');
+    if(input.admissionToken){
+      const started=await findStart(db,input.admissionToken,true);
+      if(started.application_id&&started.country===input.country&&started.email===input.email&&started.institution.toLowerCase()===input.legalName.toLowerCase())return {id:started.application_id,mailbox:undefined,verificationUrl:undefined,statusUrl:undefined};
+    }
     if (market.config.termsVersion!==input.termsVersion) throw new ConflictException('Country terms changed. Reload and review the latest version.');
     const classification=await resolveSchoolType(db,input.type,input.educationSector,input.typeCode);
     const location=schoolLocation(input.country,input.regionCode,input.districtCode);
     await validateSelection(db,input.country,classification.educationSector,input.modules);
     const key=id(), verification=token();
-    const {name,email,country,termsVersion,documents=[],draftToken,intakeTicket,confirmSector,answers=[],...profile}=input;
+    const {name,email,country,termsVersion,documents=[],draftToken,admissionToken,intakeTicket,confirmSector,answers=[],...profile}=input;
     if(!await intakeAllowance(db,'application',country+':'+email,3,3600))throw new BadRequestException('Too many applications were submitted. Try again later.');
-    let pinned;
+    let pinned,draftRecord;
     if(draftToken){
-      const draft=await db.query('DELETE FROM application_drafts WHERE (secret_hash=$1 OR workspace_hash=$1) AND country=$2 AND email=$3 AND expires_at>now() RETURNING intake_snapshot',[digest(draftToken),country,email]);
+      const draft=await db.query('DELETE FROM application_drafts WHERE (secret_hash=$1 OR workspace_hash=$1) AND country=$2 AND email=$3 AND expires_at>now() RETURNING intake_snapshot,admission_id',[digest(draftToken),country,email]);
       if(!draft.rows.length)throw new ConflictException('The draft link is expired or the country or email has changed.');
-      pinned=draft.rows[0].intake_snapshot;
+      draftRecord=draft.rows[0];pinned=draftRecord.intake_snapshot;
     }
+    const admission=await admit(db,market,{...input,name:input.legalName},draftRecord);
     const sector=classification.educationSector;
     if(pinned&&pinned.sector!==sector&&(!confirmSector||!intakeTicket))throw new ConflictException('Review the new education system requirements and confirm the change.');
     const intake=await pickRules(db,country,sector,intakeTicket,pinned);
@@ -133,6 +141,7 @@ export async function submitApplication(store: Store, input: z.infer<typeof appl
     await db.query(`INSERT INTO applications(id,country,name,email,status,profile,verification_hash,verification_expires,terms_version)
       VALUES($1,$2,$3,$4,'unverified',$5,$6,now()+interval '2 days',$7)`,
       [key,country,name,email,json({...profile,...location,...classification,intake,answers,termsText:market.config.termsText}),digest(verification),termsVersion]);
+    if(admission)await db.query("UPDATE admission_cases SET state='submitted',application_id=$2,updated_at=now() WHERE id=$1",[admission,key]);
     for(const file of documents){
       const object=await writeAttachment(country,file.type,file.data);
       objects.push(object);
@@ -198,7 +207,7 @@ export async function reviewApplication(store: Store, actor: Actor, key: string,
       if (!application.owner && !input.owner) input.owner=actor.email;
       const sector=application.profile.educationSector||classifyInstitution(application.profile.type||'');
       const market=await one(db,'SELECT state,config FROM countries WHERE code=$1 FOR SHARE',[application.country]);
-      if(!openForApplication(market,application.email))throw new ConflictException('Onboarding is disabled for this school in its country.');
+      if(!market||market.config.onboardingEnabled===false||!['open','pilot'].includes(market.state))throw new ConflictException('Onboarding is disabled for this school in its country.');
       const deployment=await one(db,'SELECT id FROM deployments WHERE country=$1 AND education_sector=$2',[application.country,sector]);
       tenantId=id();
       const duplicates=await one(db,`SELECT id FROM tenants WHERE country=$1 AND lower(name)=lower($2) AND status<>'archived' LIMIT 1`,[application.country,application.name]);

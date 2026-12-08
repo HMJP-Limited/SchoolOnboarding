@@ -18,6 +18,7 @@ import {DocumentDesk,RequirementsPage} from './intake-pages';
 import { CountriesPage,HostingPage,IntegrationsPage,PaymentRoutingPage } from './admin-pages';
 import {McpAccessPage} from './mcp-access';
 import {SchoolIdentityPage} from './school-identity';
+import {AdmissionSettings,AdmissionQueue} from './admissions';
 import {SchoolRegistrySettings,GeographicReport} from './school-registry';
 import { ProviderEditor } from './provider-editor';
 import { HealthCard,Settlements,SupportRouting } from './pilot-operations';
@@ -126,6 +127,7 @@ export default function Portal() {
   const controls=actions(data,run,setModal);
   const section='/'+(pathname.split('/')[1]||'');
   const operator=data.actor.operator;
+  const admissionsAccess=operator&&data.actor.memberships.some((m:Item)=>!m.tenant_id&&['owner','ops','finance'].includes(m.role));
   const currentTenant=data.tenants.find((school:Item)=>school.id===pathname.split('/')[2]);
   const labels:Item[]=allCountries.length?allCountries:data.countries;
   const menu=operator?navigation.filter(item=>!['/payment-routing','/staff'].includes(item.href)||data.actor.owner):navigation.filter(item=>(['/','/schools','/billing','/support','/help'].includes(item.href)||item.href==='/management'&&data.actor.memberships.some((m:Item)=>['school_owner','school_admin'].includes(m.role))));
@@ -143,7 +145,8 @@ export default function Portal() {
     <><PageHead heading="School overview" body="Manage your school account, invoices, and support."/><div className="card"><CardHead title="Your schools"/>{!data.tenants.length?<Empty text="Accept a school invitation to see your account here."/>:data.tenants.map((school:Item)=><Link className="school-link" key={school.id} href={'/schools/'+school.id}><Avatar name={school.name} country={school.country}/><span><strong>{school.name}</strong><small>{countryName(school.country)}</small></span><Badge value={school.effectiveStatus}/><ChevronRight size={18}/></Link>)}</div></>;
   else if(section==='/management')view=<ManagementPage area={pathname.split('/')[2]||''} data={data} country={country} show={setModal}/>;
   else if((section==='/schools'||section==='/applications'&&operator)&&pathname.split('/')[3]==='documents')view=<DocumentDesk key={pathname} id={pathname.split('/')[2]} school={section==='/schools'}/>;
-  else if(section==='/applications'&&operator)view=<><PageHead heading="Applications" body="Review and track school applications across your countries."><Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead><Applications data={data} country={country} countryName={countryName} onOpen={controls.application}/></>;
+  else if(pathname==='/applications/admissions')view=admissionsAccess?<AdmissionQueue countries={labels} memberships={data.actor.memberships} owner={data.actor.owner}/>:<Empty text="Operations or finance access is required."/>;
+  else if(section==='/applications'&&operator)view=<><PageHead heading="Applications" body="Review and track school applications across your countries.">{admissionsAccess&&<Link className="button secondary" href="/applications/admissions">Registration requests</Link>}<Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead><Applications data={data} country={country} countryName={countryName} onOpen={controls.application}/></>;
   else if(section==='/schools'&&pathname.split('/')[3]==='identity'&&currentTenant)view=<SchoolIdentityPage key={currentTenant.id} tenant={currentTenant}/>;
   else if(section==='/schools'&&pathname.split('/')[3]==='team')view=<TeamPage key={pathname} data={data} tenant={pathname.split('/')[2]} run={run} show={setModal}/>;
   else if(section==='/schools')view=pathname.split('/')[2]?(currentTenant?<SchoolDetails tenant={currentTenant} data={data} actions={controls} countryName={countryName}/>:<Empty text="No school found in the selected country."/>):
@@ -163,6 +166,7 @@ export default function Portal() {
   else if(section==='/reports'&&operator)view=<Reports {...{country,countryName}}/>;
   else if(pathname==='/help')view=<><PageHead heading="Portal guides" body={operator?'Manage school applications and country operations.':'Manage your school workspace after approval.'}/><PortalGuide audience={operator?'operator':'school'} roles={data.actor.memberships.map((m:Item)=>m.role)}/></>;
   else if(section==='/staff'&&data.actor.owner)view=<TeamPage data={{...data,countries:labels}} run={run} show={setModal}/>;
+  else if(pathname==='/settings/admission')view=data.actor.owner?<AdmissionSettings/>:<Empty text="Company owner access is required."/>;
   else if(pathname==='/settings/school-registry'&&data.actor.owner)view=<SchoolRegistrySettings/>;
   else if(section==='/settings'&&operator&&pathname.split('/')[2]==='providers'&&pathname.split('/')[3])view=<ProviderEditor data={{...data,countries:labels}} identifier={pathname.split('/')[3]} channel={pathname.split('/')[4]} run={run}/>;
   else if(section==='/settings'&&operator)view=<Settings {...{data,run}} show={setModal} initialTab={query.get('tab')||undefined}/>;

@@ -532,3 +532,29 @@ CREATE OR REPLACE VIEW effective_memberships AS
     FROM memberships m JOIN access_group_members gm ON gm.member_id=m.id JOIN access_groups g ON g.id=gm.group_id
     WHERE m.revoked_at IS NULL AND m.subject IS NOT NULL AND m.tenant_id IS NOT DISTINCT FROM g.tenant_id
       AND (g.country IS NULL OR m.country IS NULL OR m.country=g.country);
+
+CREATE TABLE IF NOT EXISTS admission_policies (
+  scope text PRIMARY KEY, policy jsonb NOT NULL, revision integer NOT NULL DEFAULT 1,
+  changed_by text NOT NULL, changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS admission_cases (
+  id text PRIMARY KEY, country text NOT NULL REFERENCES countries(code), institution text NOT NULL,
+  email text NOT NULL, state text NOT NULL CHECK(state IN ('requested','invited','rejected','revoked','started','submitted')),
+  invite_hash text UNIQUE, expires_at timestamptz, resume_hash text UNIQUE, policy jsonb,
+  application_id text UNIQUE REFERENCES applications(id), note text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS admission_pending_identity ON admission_cases(country,email,lower(institution)) WHERE state IN ('requested','invited');
+CREATE INDEX IF NOT EXISTS admission_review ON admission_cases(country,state,created_at);
+ALTER TABLE application_drafts ADD COLUMN IF NOT EXISTS admission_id text REFERENCES admission_cases(id);
+CREATE UNIQUE INDEX IF NOT EXISTS admission_case_draft ON application_drafts(admission_id) WHERE admission_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS admission_payments (
+  reference text PRIMARY KEY, case_id text NOT NULL REFERENCES admission_cases(id), route_id text NOT NULL REFERENCES routes(id),
+  route_snapshot jsonb NOT NULL, currency text NOT NULL, amount bigint NOT NULL CHECK(amount>0),
+  state text NOT NULL CHECK(state IN ('pending','paid','failed','exception')), checkout_url text,
+  credited bigint NOT NULL DEFAULT 0, refunded bigint NOT NULL DEFAULT 0, refund_reference text, reported_amount bigint, reported_currency text,
+  created_at timestamptz NOT NULL DEFAULT now(), paid_at timestamptz,
+  CHECK(credited>=0 AND refunded>=0 AND credited+refunded<=amount)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS admission_active_payment ON admission_payments(case_id) WHERE state IN ('pending','paid','exception');
+CREATE UNIQUE INDEX IF NOT EXISTS admission_refund_receipt ON admission_payments(route_id,refund_reference) WHERE refund_reference IS NOT NULL;

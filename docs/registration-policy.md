@@ -1,24 +1,33 @@
-# Choosing how a school can start registration
+# School registration policy
 
-The portal already supports a different launch policy per country. An open country accepts applications for review. A pilot country accepts applications from its configured email allowlist. Pausing a country or disabling its onboarding stops new submissions. Email and mobile verification, document review and the approval that creates the school tenant still apply.
+Company owners choose how schools enter registration in **Settings → Admission policy**. Select **Company default** or a country, choose its admission mode and charge, then save. The effective policy table shows which rule applies to each market. The change log identifies the operator and time. A country override takes precedence over the company default. **Use company default** removes that override. Without an explicit policy, an open market uses open registration and a pilot uses its existing approved email list.
 
-CAPTCHA can reduce automated submissions and unwanted email traffic. A person who completes a challenge can still be acting without the institution’s permission. The admission decision should reflect whether the company wants to accept inbound enquiries, whether a fee is commercially justified, and who verifies the school.
+## Admission modes
 
-| Admission option | Advantage | Cost or limitation | Fit |
-|---|---|---|---|
-| Open applications with CAPTCHA, verification and review | Schools can apply immediately, including schools without a managed email domain. | Staff must assess unsolicited applications submitted by people. | Public launches where reviewers can handle the volume. |
-| Country pilot email allowlist | Available today. Staff can admit a known registrar in a specific market. | Each address needs maintenance. A change of contact needs staff help. | A small pilot or named partner cohort. |
-| Institution-bound, single-use invitation | Limits starts to a known institution and gives staff an issuance and redemption record. | Someone must vet recipients and handle expired, forwarded or lost invitations. | Recommended admission gate for a controlled launch. |
-| Public request-to-register form followed by an invitation | Preserves a route for legitimate new schools while keeping full applications restricted. | Adds a review queue and a wait for the school. The enquiry form itself needs rate limits. | Recommended companion to invitation-only onboarding. |
-| Verified registry number, official domain or institutional SSO | Can qualify institutions and reduce manual review where reliable directories exist. | Registry coverage varies. Shared domains and free mail are common. A staff account alone does not prove authority to register a school. | Fast-track eligible institutions and give others a manual route. |
-| Authorized partner nomination or bulk roster | A ministry, association or reseller can onboard a defined cohort efficiently. | Ownership of the roster, correction, expiry and partner offboarding need clear controls. | Large institutional rollouts. |
-| Nonrefundable registration fee | Discourages low-intent applicants and can cover a disclosed review cost. | Excludes some genuine schools. Creates tax, receipt, dispute and chargeback obligations. Payment does not verify institutional authority. | Markets where application review is itself a paid service. |
-| Refundable deposit or a payment credited to the first invoice | Demonstrates purchasing intent and gives an approved school value for its payment. | Refund operations, abandoned applications, reconciliation, country rules and payment failures add work. | Paid procurement programmes with a published refund or credit policy. |
-| Risk-based or hybrid admission | Known partners receive invitations, ordinary applicants request access, and uncertain cases receive more scrutiny. | Staff need documented rules, an exception path and reporting on false rejections. | A growing multi-country service. |
-| Temporarily closed or scheduled intake | Gives the company predictable intake windows and a way to pause during an incident. | Genuine applicants must wait. | Capacity-limited pilots or launch preparation. |
+| Mode | What a new school does | When to use it |
+| --- | --- | --- |
+| Open registration | Chooses a country and starts the application. A paid open market first sends an invitation to verify the payment contact. | Public recruitment where staff can review the expected volume. |
+| Request access, then invitation | Sends its registered name and work email. Operations reviews the request and emails an invitation on approval. | Recommended for a public launch that needs screening before document review. It adds a staff decision to each new request. |
+| Invitation or code only | Redeems a code issued by operations. | Partner rollouts and pilots with a known list of schools. Prospects need an outside contact to obtain a code. |
+| Approved email list | Requests an invitation at a work email on the country’s list, then redeems it. Manage one address per line in the country policy. | Small cohorts with named contacts. The list needs maintenance as contacts change. |
+| Intake paused | New schools wait. Holders of a valid invitation, private resume link or existing server-issued draft can continue under their terms. | Temporary capacity limits. Use the country onboarding switch to close the country to submission and approval. |
 
-**Recommended starting point.** Use the existing country pilot allowlist now. For a wider controlled rollout, offer a short request-access form and issue a single-use invitation bound to country, institution and verified contact. Offer a staff-assisted route for schools using personal email or assistive technology. Keep fees for the countries and programmes that have a commercial reason to collect them.
+**Applications → Registration requests** is the operations and finance workspace. Operations can approve or reject a request, issue a direct invitation or revoke and reissue an unused code within its assigned countries. Rejections and revocations require a reason that is emailed to the institution. Only an approved address can receive an invitation in an allowlisted country.
 
-If invitations are chosen, store only a hash of each random token, expire and revoke invitations, rate-limit attempts, and redeem each invitation atomically against a single school application. Allow an authorized school to resume that same application after a dropped connection. Measure starts, completions, duplicate submissions, review effort and time to approval by country.
+Invitations expire after 14 days and bind to the country, registered institution name and contact email. Redeeming one reserves one registration. Reopening the private resume link continues it on another device. An invitation retains the policy offered at issue. Explicit reissue replaces the old code with a new offer under current terms. Free open applications retain their policy after the school details step. An existing server-issued draft can also continue. Applicants still complete email and mobile verification and application review before receiving school portal access.
 
-If payment is chosen, define the fee, currency, tax treatment, exemptions and refund terms per market before checkout. Maintain a pre-application payment reference, verify the provider’s signed notification, settle the expected amount and currency once, and let the same applicant resume after network failure. Specify who resolves disputed, duplicate, delayed or reversed payments and how a rejected school receives a refund or credit.
+## Registration charges
+
+| Charge | Effect |
+| --- | --- |
+| No charge | Registration continues after admission. This is the recommended starting choice for most markets. |
+| Deposit | The gateway must confirm payment before the applicant continues. After approval the deposit credits issued invoices for that school in the same currency. Any unused balance carries forward. |
+| Nonrefundable registration fee | The gateway must confirm the fee before registration continues. Fees are separate from invoice payments. |
+
+For a paid market, enter the amount in the currency’s minor units, select a currency supported by the country, and publish the payment and refund terms. For example, 2500 in GHS is GH₵25.00. Configure an enabled merchant and payment rule under **Payment routing** for the country, currency, environment and method before accepting payments. Use the provider’s hosted checkout. Its return page lets the school check the payment status. The system checks the gateway reference, amount and currency, and accepts signed webhook notifications independently of the browser.
+
+In **Registration requests**, finance can verify a pending payment, inspect a gateway mismatch or record a completed external refund using the gateway refund reference. Refund money through the merchant first. For a confirmed charge, record the full unallocated balance. For a mismatched charge, return the full amount reported by the gateway before recording its refund and allowing another attempt. Keep the payment reference for reconciliation. An allocated deposit appears in the invoice payment ledger with its receipt.
+
+Company owners manage policies. Operations personnel handle invitations and decisions, and finance personnel reconcile funds. Country-scoped staff see their assigned markets. The same permissions protect the API and the seven admission MCP tools listed under **Integrations → MCP access**.
+
+Configure CAPTCHA independently in **Settings → General → Registration protection**. A challenge applies to admission requests, code redemption, registration starts and the protected application and recovery forms.

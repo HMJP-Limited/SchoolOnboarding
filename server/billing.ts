@@ -110,6 +110,8 @@ export async function issueInvoice(db: Database, agreement: Row, tenant: Row, pe
     await db.query(`UPDATE tenants SET grace_until=GREATEST(COALESCE(grace_until,access_until),$2::date) WHERE id=$1`,[tenant.id,addDays(period,terms.graceDays??7)]);
     await changed(db,tenant.id,'tenant.access.changed');
   }
+  const {creditAdmissionDeposit}=await import('./admission-payments');
+  await creditAdmissionDeposit(db,tenant,key,terms.currency,total);
   await notify(db,'invoice:'+key,tenant.profile?.billingEmail||tenant.email,'Invoice '+number,'There is a new invoice in your school portal.',tenant.country);
   const {tenantText}=await import('./support');
   await tenantText(db,tenant,'invoice:'+key,'SchoolOps invoice '+number+' is available in your school portal.');

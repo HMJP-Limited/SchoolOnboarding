@@ -1,4 +1,6 @@
 'use client';
+import {AdmissionGate,newResumeKey} from './admission-gate';
+import {admissionModes} from '../shared/admission';
 import {useSecurityCheck} from './captcha';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -30,6 +32,15 @@ const instructions=['Choose the country where your institution is registered. We
 export function Apply({draftToken,account,embedded=false}:{draftToken:string;account?:Item;embedded?:boolean}) {
   const security=useSecurityCheck();
   const draftKey='schoolops-application-draft'+(account?'-'+account.id:'');
+  const storageKey=draftKey+'-admission';
+  const [admission,setAdmission]=useState<Item>(),[pass,setPass]=useState(''),[inviteCode,setInviteCode]=useState(''),[draftInstitution,setDraftInstitution]=useState('');
+  async function resumeAdmission(secret:string){
+    const r=await api('/v1/admission/resume',{resume:secret});
+    if(account&&(account.country!==r.country||account.email!==r.email))throw new Error('This registration belongs to another applicant.');
+    setAdmission(r);setPass(secret);sessionStorage.setItem(storageKey,secret);setCountry(r.country);
+    setDraft(d=>({...d,name:d.name||r.institution,legalName:r.institution,email:r.email,country:r.country}));
+    if(r.market)setMarkets(list=>list.some(m=>m.code===r.country)?list:[...list,r.market]);
+  }
   const start=embedded?'/onboarding/register'+(account?'?account='+encodeURIComponent(account.id):''):'/apply';
   const {setScope}=useBrand();
   const [markets,setMarkets]=useState<Item[]>([]);
@@ -49,10 +60,11 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
   const form=useRef<HTMLFormElement>(null);
   useEffect(()=>{
     let current=true;
-    Promise.all([api<Item[]>('/v1/markets'),draftToken?api('/v1/apply/draft/read',{token:draftToken}):null]).then(([list,resume])=>{
+    Promise.all([api<Item[]>('/v1/markets'),draftToken?api('/v1/apply/draft/read',{token:draftToken}):null]).then(async ([list,resume])=>{
       if(!current)return;
+      if(resume?.market&&!list.some(m=>m.code===resume.country))list.push(resume.market);
       let restored:Item={};
-      if(resume)restored={...resume.fields,country:resume.country,email:resume.email};
+      if(resume){restored={...resume.fields,country:resume.country,email:resume.email};setDraftInstitution(resume.registeredInstitution||'');}
       else {try{restored=JSON.parse(localStorage.getItem(draftKey)||'{}')||{};}catch{}}
       if((resume||account)&&!list.some(m=>m.code===(resume?.country||account?.country)))throw new Error('Applications for this country are closed.');
       if(account&&resume&&(resume.email!==account.email||resume.country!==account.country))throw new Error('This draft belongs to a different applicant account.');
@@ -62,17 +74,28 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       }
       setSector(restored.educationSector||knownSector(restored.type||'')||'');setDraft(restored);setMarkets(account?list.filter(m=>m.code===account.country):list);setCountry(list.some(m=>m.code===restored.country)?restored.country:'');
       setCampusCount(Math.min(30,Math.max(1,Number(restored.campusCount)||1)));
+      const fragment=new URLSearchParams(location.hash.slice(1));
+      const invitation=fragment.get('invite')||'';
+      const savedPass=fragment.get('resume')||(!invitation&&!draftToken&&sessionStorage.getItem(storageKey));
+      if(!draftToken&&savedPass){
+        try{await resumeAdmission(savedPass);}catch(e){sessionStorage.removeItem(storageKey);throw e;}
+      }else if(invitation){setInviteCode(invitation);setCountry(new URLSearchParams(location.search).get('country')||'');}
+      else if(new URLSearchParams(location.search).has('admissionReturn'))setSaved('Open the private registration resume link in your email to check your payment.');
+      if(fragment.has('resume'))history.replaceState(null,'',location.pathname+location.search);
+
     }).catch(e=>{if(current)setError(e.message);}).finally(()=>{if(current)setReady(true);});
     return ()=>{current=false;};
   },[draftToken,draftKey,account?.id]);
   useEffect(()=>{setScope(country||'global');return ()=>setScope('global');},[country,setScope]);
   const market=markets.find(m=>m.code===country);
+  const needsGate=!!market&&!draftToken&&(!!admission||!!inviteCode||market.admission.mode!=='open'||market.admission.charge!=='none');
+  const cleared=!!admission&&admission.state==='started'&&admission.countryEnabled&&(admission.policy.charge==='none'||admission.payment?.state==='paid'&&!Number(admission.payment.refunded));
   const pinned=draft.intake?.country===country&&draft.intake?.sector===sector;
   const changedSector=!!draft.intake&&draft.intake.country===country&&!!sector&&draft.intake.sector!==sector;
   const intake=pinned?draft.intake:market?.intake?.[sector];
   const labels:string[]=intake?.rules.documents.map((document:Item)=>document.label)||market?.requiredDocuments||[];
   function move(next:number){
-    if(busy)return;
+    if(busy||needsGate&&!cleared&&next>0)return;
     setStep(next);setError('');setSaved('');setEmailDraft('');
     requestAnimationFrame(()=>heading.current?.focus());
   }
@@ -98,7 +121,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
     }
     setBusy(true);
     try{
-      const response=await api('/v1/apply/draft',{captchaToken:security.token,country,email,fields,answers,confirmSector,intakeTicket:intake?.ticket,token:draftToken||undefined});
+      const response=await api('/v1/apply/draft',{admissionToken:pass||undefined,captchaToken:security.token,country,email,fields,answers,confirmSector,intakeTicket:intake?.ticket,token:draftToken||undefined});
       if(response.saved&&intake)setDraft(d=>({...d,intake,answers}));
       setSaved(response.saved?'Draft updated. You can reuse your email link.':(local?'Draft saved on this device. ':'')+'If eligible, you’ll receive a resume link by email.');
       setEmailDraft(response.draftUrl||'');
@@ -118,6 +141,15 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
     if(step===2&&!entries.getAll('modules').length){
       setError('Select at least one module.');group.querySelector<HTMLInputElement>('[name=modules]')?.focus();return;
     }
+    if(step===0&&needsGate&&!cleared){setError('Complete the admission step to continue.');return;}
+    if(step===1&&!pass&&!draftToken){
+      setBusy(true);setError('');
+      try{
+        const secret=newResumeKey();
+        await api('/v1/admission/begin',{country,institution:String(entries.get('legalName')),email:String(entries.get('email')),resume:secret,captchaToken:security.token});
+        await resumeAdmission(secret);
+      }catch(e){setError((e as Error).message);return;}finally{setBusy(false);security.reset();}
+    }
     if(step<3){
       if(step===2)setSummary({...Object.fromEntries(entries),location:['regionCode','districtCode'].map(key=>(node.elements.namedItem(key) as HTMLSelectElement|null)?.selectedOptions[0]?.text).filter(Boolean).join(', '),modules:entries.getAll('modules')});
       move(step+1);return;
@@ -129,8 +161,8 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       const files=labels.map((_,i)=>entries.get('document'+i) as File);
       if(files.reduce((bytes,file)=>bytes+file.size,0)>2*1024*1024)throw new Error('All documents together must be 2 MB or smaller.');
       const documents=await Promise.all(files.map(async(file,i)=>({label:labels[i],filename:file.name,type:file.type,data:await encodeDocument(file)})));
-      const response=await api('/v1/apply',{captchaToken:security.token,...values(),country,email:data.email,answers:intakeAnswers(entries,intake),confirmSector:entries.has('confirmSector'),intakeTicket:intake?.ticket,enrolment:Number(data.enrolment),campuses,documents,termsVersion:market?.termsVersion,accepted:data.accepted==='on',draftToken:draftToken||undefined});
-      try{localStorage.removeItem(draftKey);}catch{}
+      const response=await api('/v1/apply',{admissionToken:pass||undefined,captchaToken:security.token,...values(),country,email:data.email,answers:intakeAnswers(entries,intake),confirmSector:entries.has('confirmSector'),intakeTicket:intake?.ticket,enrolment:Number(data.enrolment),campuses,documents,termsVersion:market?.termsVersion,accepted:data.accepted==='on',draftToken:draftToken||undefined});
+      try{localStorage.removeItem(draftKey);sessionStorage.removeItem(storageKey);}catch{}
       setResult(response);requestAnimationFrame(()=>heading.current?.focus());
     }catch(e){setError((e as Error).message);}finally{security.reset();setBusy(false);}
   }
@@ -145,15 +177,17 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
         <div className="apply-heading"><h1 tabIndex={-1} ref={heading}>{headings[step]}</h1><p>{instructions[step]}</p></div>
         <fieldset data-step hidden={step!==0}><legend className="entry-sr">School country</legend>
           <div className="country-choices">{markets.map(m=><label className="country-choice" key={m.code}>
-            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account)&&country!==m.code} onChange={()=>{setCountry(m.code);setSector('');setDraft(d=>({...d,educationSector:'',type:'',typeCode:'',regionCode:'',districtCode:''}));setError('');setSaved('');setEmailDraft('');}}/>
+            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account||admission)&&country!==m.code} onChange={()=>{setCountry(m.code);setSector('');setDraft(d=>({...d,educationSector:'',type:'',typeCode:'',regionCode:'',districtCode:''}));setError('');setSaved('');setEmailDraft('');}}/>
             <span className="country-flag" aria-hidden="true">{flag(m.code)}</span>
-            <span className="choice-text"><strong>{m.name}</strong><small>{m.state==='pilot'?'By invitation':'Open for registration'}</small></span>
+            <span className="choice-text"><strong>{m.name}</strong><small>{admissionModes[m.admission.mode as keyof typeof admissionModes]}</small></span>
             <span className="choice-radio" aria-hidden="true">{country===m.code&&<Check size={12}/>}</span>
           </label>)}</div>
+          {needsGate&&market&&<AdmissionGate key={market.code} market={market} record={admission} resume={pass} initialCode={inviteCode} onResume={resumeAdmission} storageKey={storageKey}/>}
+          {admission&&!draftToken&&<button type="button" className="entry-link" onClick={()=>{sessionStorage.removeItem(storageKey);location.assign('/apply');}}>Start a different registration</button>}
           {draftToken&&<p className="entry-foot">Resuming your emailed draft. <Link href={start}>Start a new application</Link></p>}
         </fieldset>
         <fieldset data-step hidden={step!==1}><legend className="entry-sr">School details</legend><div className="form-grid">
-          {schoolFields.map(field=>field.name==='type'?<InstitutionFields types={market?.types||[]} initialCode={draft.typeCode} key={field.name+country} allowed={market?.sectors} onSector={setSector} initialSector={draft.educationSector} initialType={draft.type}/>:field.name==='email'&&(draftToken||account)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
+          {schoolFields.map(field=>field.name==='type'?<InstitutionFields types={market?.types||[]} initialCode={draft.typeCode} key={field.name+country} allowed={market?.sectors} onSector={setSector} initialSector={draft.educationSector} initialType={draft.type}/>:field.name==='legalName'&&(admission||draftInstitution)?<label key="verified-name" className="field">Registered school name<input name="legalName" value={admission?.institution||draftInstitution} readOnly/></label>:field.name==='email'&&(draftToken||account||admission)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
           <LocationFields key={country} country={country} initialRegion={draft.regionCode} initialDistrict={draft.districtCode}/>
           <label className="field"><span>Estimated enrolment *</span><input name="enrolment" type="number" min="0" max="1000000" step="1" defaultValue={draft.enrolment} required/></label>
           {changedSector&&<label className="field full"><span>Required documents for {sectorName(sector)}: {labels.join(', ')||'None'}</span><span><input key={sector} type="checkbox" name="confirmSector" required/> I have reviewed the requirements for this education system.</span></label>}
@@ -189,7 +223,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
         {emailDraft&&<Link href={emailDraft}>Open emailed draft in demo</Link>}
         <div className="wizard-actions">
           {step>0&&<button type="button" className="entry-link back" disabled={busy} onClick={()=>move(step-1)}><ArrowLeft size={15}/> Back</button>}
-          <button type="submit" className="button primary" disabled={busy}>{step===3?(busy?'Submitting…':'Submit application'):'Continue'}<ArrowRight size={16}/></button>
+          <button type="submit" className="button primary" disabled={busy||step===0&&needsGate&&!cleared}>{step===3?(busy?'Submitting…':'Submit application'):'Continue'}<ArrowRight size={16}/></button>
         </div>
         {step>0&&<button type="button" className="entry-link draft-action" disabled={busy} onClick={persist}><Save size={15}/> Save draft</button>}
       </form>}

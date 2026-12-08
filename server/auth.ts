@@ -5,7 +5,7 @@ import { demo, type Store } from './db';
 import { readConnections, permitsMembership } from './identity-connections';
 import { digest, same, type Actor } from './policy';
 
-export type Request = { method:string; url:string; originalUrl:string; headers:Record<string, string|string[]|undefined>; body:unknown; rawBody?: Buffer };
+export type Request = { method:string; url:string; originalUrl:string; headers:Record<string, string|string[]|undefined>; body:unknown; socket?:{remoteAddress?:string}; rawBody?: Buffer };
 export type Response = { setHeader(name:string,value:string|string[]):void; redirect(url:string):void; status(code:number):Response; send(value:unknown):void; json(value:unknown):void };
 const cookie = 'ops_session';
 const lifetime = 60*60*8;

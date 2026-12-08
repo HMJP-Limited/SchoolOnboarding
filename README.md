@@ -187,7 +187,13 @@ Open **Company staff → Access groups** or the school's **Team → Access group
 
 Open **Settings → General → Registration protection** under company-wide settings. Select Cloudflare Turnstile, Google reCAPTCHA v2 checkbox or hCaptcha. Register the portal hostname in the chosen vendor's console and enter the matching site key, hostname and secret. The server encrypts secrets using the configured provider master key. Switching providers retains their configurations. Existing installations start with challenges disabled.
 
-When enabled, the server verifies a fresh token and hostname before accepting a registration, emailing a draft, recovering a tracking link or requesting applicant sign-in mail. Verification service failures leave those requests unprocessed and the applicant can retry. Choose the admission policy separately for each market. [Registration policy options and trade-offs](docs/registration-policy.md)
+When enabled, the server verifies a fresh token and hostname before accepting a registration, emailing a draft, recovering a tracking link or requesting applicant sign-in mail. Verification service failures leave those requests unprocessed and the applicant can retry. The challenge also protects access requests, code redemption and registration starts.
+
+### Admission policies and registration payments
+
+Open **Settings → Admission policy** to set a company default or a country override. Choose open registration, reviewed requests, invitation-only registration, an approved email list or paused intake. Set a separate charge for each policy. A paid registration can collect a nonrefundable fee or a deposit that credits the school’s invoices in the same currency. Existing countries retain their current intake settings until an owner saves a policy.
+
+Use **Applications → Registration requests** to approve requests, issue single-use invitations, verify payments or record completed refunds. Access follows each operator’s role and assigned countries. [School registration policies and payments](docs/registration-policy.md)
 
 **MCP discovery example**
 

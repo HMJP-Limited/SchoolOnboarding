@@ -1,3 +1,5 @@
+import {admissionIdentity,admissionQueue,decideAdmission,decisionInput,issueAdmission,policyDesk,queueFilter,savePolicy,savePolicyInput} from './admission';
+import {operatorPaymentCheck,recordAdmissionRefund} from './admission-payments';
 import type {Actor} from './policy';
 import {captchaInput, configureCaptcha, captchaSettings} from './captcha';
 import {mcpAccessCatalog} from './mcp-access';
@@ -43,6 +45,15 @@ const applicationFileSchema=z.object({filename:short,type:z.enum(media),data:z.s
 
 export async function portalAction(store:Store,user:Actor,method:string,path:string[],params:URLSearchParams,body:unknown,res:Pick<Response,'send'|'setHeader'>){
   const [,area,key,action,next]=path;
+  if(area==='admissions'){
+    if(key==='policy'&&method==='GET')return policyDesk(store,user);
+    if(key==='policy'&&method==='POST')return savePolicy(store,user,savePolicyInput.parse(body));
+    if(key==='queue'&&method==='GET')return admissionQueue(store,user,queueFilter.parse(Object.fromEntries(params)));
+    if(key==='invite'&&method==='POST')return issueAdmission(store,user,admissionIdentity.parse(body));
+    if(key==='cases'&&action&&method==='POST')return decideAdmission(store,user,action,decisionInput.parse(body));
+    if(key==='payments'&&action&&method==='POST'&&next==='verify')return operatorPaymentCheck(store,user,action);
+    if(key==='payments'&&action&&method==='POST'&&next==='refund')return recordAdmissionRefund(store,user,action,z.object({receipt:short}).parse(body).receipt);
+  }
   if(area==='school-geography'&&method==='GET'){
     const country=countrySchema.parse(key);
     requireRole(user,['ops','finance','support'],country);

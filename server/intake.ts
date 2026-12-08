@@ -1,3 +1,6 @@
+import {admit,resumeKey} from './admission';
+import {publicLink,intakeAllowance} from './intake-access';
+export {publicLink,intakeAllowance} from './intake-access';
 import {pickRules,answersSchema,displaySnapshot} from './intake-rules';
 import {knownSector} from '../shared/education';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
@@ -21,32 +24,17 @@ export const intakeDocuments = z.array(z.object({
 export const intakeRecoverySchema = z.object({country,email});
 const name = /^(name|legalName|type|typeCode|regionCode|districtCode|educationSector|city|address|contactName|phone|website|enrolment|modules|campusCount|campus(?:Name|Address)(?:[0-9]|[12][0-9]))$/;
 export const draftSchema = intakeRecoverySchema.extend({
-  token:linkSchema.shape.token.optional(),
+  token:linkSchema.shape.token.optional(),admissionToken:resumeKey.optional(),
   confirmSector:z.boolean().optional(),intakeTicket:z.string().max(24000).optional(), answers:answersSchema.optional(),fields:z.record(z.string().regex(name),z.union([z.string().max(500),z.array(z.string().max(60)).max(4)])).refine(fields=>Object.keys(fields).length<=75),
 });
 
-export function publicLink(path:string) {
-  return (process.env.PUBLIC_URL||'http://localhost:3000').replace(/\/$/,'')+path;
-}
-
-export async function intakeAllowance(db:Database, group:string, identity:string, max:number, seconds:number) {
-  const key=group+':'+digest(identity);
-  const result=await db.query(`INSERT INTO intake_limits(key,window_ends,uses) VALUES($1,now()+$2*interval '1 second',1)
-    ON CONFLICT(key) DO UPDATE SET uses=CASE WHEN intake_limits.window_ends<=now() THEN 1 ELSE intake_limits.uses+1 END,
-    window_ends=CASE WHEN intake_limits.window_ends<=now() THEN EXCLUDED.window_ends ELSE intake_limits.window_ends END
-    WHERE intake_limits.window_ends<=now() OR intake_limits.uses<$3 RETURNING key`,[key,seconds,max]);
-  return result.rows.length>0;
-}
-
-export function openForApplication(market:Row|undefined, address:string) {
-  return !!market && market.config.onboardingEnabled!==false && (market.state==='open' || market.state==='pilot' && (market.config.pilotEmails||[]).includes(address));
-}
-
 export async function saveIntakeDraft(store:Store,input:z.infer<typeof draftSchema>):Promise<{saved?:boolean;queued?:boolean;draftUrl?:string;mailbox?:string}> {
   return store.transaction(async db=>{
-    const market=await one(db,'SELECT * FROM countries WHERE code=$1',[input.country]);
+    const market=await one(db,'SELECT * FROM countries WHERE code=$1 FOR SHARE',[input.country]);
     const sector=input.fields.educationSector||knownSector(String(input.fields.type||''));
-    const previous=input.token&&await one(db,'SELECT intake_snapshot FROM application_drafts WHERE (secret_hash=$1 OR workspace_hash=$1) AND country=$2 AND email=$3 AND expires_at>now() FOR UPDATE',[digest(input.token),input.country,input.email]);
+    const previous=input.token&&await one(db,'SELECT id,intake_snapshot,admission_id FROM application_drafts WHERE (secret_hash=$1 OR workspace_hash=$1) AND country=$2 AND email=$3 AND expires_at>now() FOR UPDATE',[digest(input.token),input.country,input.email]);
+    if(input.token&&!previous)throw new NotFoundException('The draft link is expired or the country or email has changed.');
+    const admission=await admit(db,market,{...input,name:String(input.fields.legalName||input.fields.name||'')},previous||undefined);
     const pinned=previous?previous.intake_snapshot:null;
     if(pinned&&sector&&pinned.sector!==sector&&(!input.confirmSector||!input.intakeTicket))
       throw new ConflictException('Review the new education system requirements and confirm the change.');
@@ -59,10 +47,10 @@ export async function saveIntakeDraft(store:Store,input:z.infer<typeof draftSche
       if(!result.rows.length)throw new NotFoundException('The draft link is expired or the country or email has changed.');
       return {saved:true};
     }
-    if(!openForApplication(market,input.email)||!await intakeAllowance(db,'draft',input.country+':'+input.email,3,3600))return {queued:true};
+    if(!await intakeAllowance(db,'draft',input.country+':'+input.email,3,3600))return {queued:true};
     const secret=token(),key=id(),path='/apply?draft='+encodeURIComponent(secret);
-    await db.query("INSERT INTO application_drafts(id,country,email,secret_hash,fields,intake_snapshot,expires_at) VALUES($1,$2,$3,$4,$5,$6,now()+interval '14 days')",
-      [key,input.country,input.email,digest(secret),json(fields),snap?json(snap):null]);
+    await db.query("INSERT INTO application_drafts(id,country,email,secret_hash,fields,intake_snapshot,admission_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '14 days') ON CONFLICT(admission_id) WHERE admission_id IS NOT NULL DO UPDATE SET secret_hash=excluded.secret_hash,fields=excluded.fields,intake_snapshot=excluded.intake_snapshot,expires_at=excluded.expires_at",
+      [key,input.country,input.email,digest(secret),json(fields),snap?json(snap):null,admission]);
     const created=await db.query('INSERT INTO applicant_accounts(id,country,email) VALUES($1,$2,$3) ON CONFLICT(country,email) DO NOTHING RETURNING id',[id(),input.country,input.email]);
     await notify(db,'application-draft:'+key,input.email,'Continue your school application',
       'Use this link to resume your draft on any device. It expires after 14 days.\n\n'+publicLink(path)+'\n\nSign in to your applicant account: '+publicLink('/onboarding'),input.country);
@@ -71,7 +59,9 @@ export async function saveIntakeDraft(store:Store,input:z.infer<typeof draftSche
 }
 
 export async function readIntakeDraft(db:Database,secret:string) {
-  const draft=await one(db,'SELECT country,email,fields,intake_snapshot FROM application_drafts WHERE (secret_hash=$1 OR workspace_hash=$1) AND expires_at>now()',[digest(secret)]);
+  const draft=await one(db,`SELECT d.country,d.email,d.fields,d.intake_snapshot,c.institution AS "registeredInstitution"
+    FROM application_drafts d LEFT JOIN admission_cases c ON c.id=d.admission_id
+    WHERE (d.secret_hash=$1 OR d.workspace_hash=$1) AND d.expires_at>now()`,[digest(secret)]);
   if(!draft)throw new NotFoundException('This draft link has expired.');
   if(draft.intake_snapshot)draft.fields.intake=displaySnapshot(draft.intake_snapshot);
   return draft;

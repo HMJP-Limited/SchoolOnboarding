@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+import {admissionIdentity,beginInput,beginOpen,redeemAdmission,redeemInput,requestAdmission,resumeKey} from './admission';
+import {admissionCheckout,admissionStatus,checkAdmissionPayment,checkoutInput,paymentCheck} from './admission-payments';
+import {intakeAllowance} from './intake-access';
 import {portalAction} from './portal-actions';
 import {publicCaptcha, verifyCaptcha} from './captcha';
 import {regions, districts} from './geography';
@@ -35,6 +38,7 @@ async function handle(req:Request,res:Response) {
   const method=req.method;
   if(method==='POST' && path[0]==='v1' && path[1]==='payments' && path[2]==='interswitch-return' && path[3]) {
     const data=z.object({txnref:short}).parse(req.body);
+    if(data.txnref.startsWith('adm-')){res.redirect('/apply?admissionReturn='+encodeURIComponent(data.txnref));return;}
     res.redirect('/checkout-return?route='+encodeURIComponent(path[3])+'&reference='+encodeURIComponent(data.txnref));
     return;
   }
@@ -73,9 +77,25 @@ async function handle(req:Request,res:Response) {
   }
   if(area==='registration-security'&&!key&&method==='GET')return publicCaptcha(store);
   if(method==='POST'&&(
+    area==='admission'&&['request','begin','redeem'].includes(key)||
     area==='apply'&&(!key||key==='recover'||key==='draft'&&action!=='read')||
     area==='applicant'&&key==='access'&&!action
   ))await verifyCaptcha(store,z.object({captchaToken:z.unknown().optional()}).parse(req.body).captchaToken);
+  if(area==='admission'&&method==='POST'){
+    if(key==='request')return requestAdmission(store,admissionIdentity.parse(req.body));
+    if(key==='begin')return beginOpen(store,beginInput.parse(req.body));
+    if(key==='redeem'){
+      if(!await intakeAllowance(store,'admission-redemption',req.socket?.remoteAddress||'local',100,60))throw new BadRequestException('Wait a minute before trying another code.');
+      return redeemAdmission(store,redeemInput.parse(req.body));
+    }
+    if(key==='resume'){
+      const detail=await admissionStatus(store,z.object({resume:resumeKey}).parse(req.body).resume);
+      const market=(await publicMarkets(store,detail.country)).find(m=>m.code===detail.country);
+      return {...detail,market};
+    }
+    if(key==='checkout')return admissionCheckout(store,checkoutInput.parse(req.body));
+    if(key==='check-payment')return checkAdmissionPayment(store,paymentCheck.parse(req.body));
+  }
   if(area==='markets' && method==='GET') return publicMarkets(store);
   if(area==='apply' && method==='POST' && !key){
     const {mailbox,...result}=await submitApplication(store,applicationSchema.parse(req.body),demoMailbox(req));
@@ -83,7 +103,10 @@ async function handle(req:Request,res:Response) {
     return result;
   }
   if(area==='apply' && method==='POST' && key==='draft'){
-    if(action==='read')return readIntakeDraft(store,linkSchema.parse(req.body).token);
+    if(action==='read'){
+      const draft=await readIntakeDraft(store,linkSchema.parse(req.body).token);
+      return {...draft,market:(await publicMarkets(store,draft.country)).find(m=>m.code===draft.country)};
+    }
     const {mailbox,...result}=await saveIntakeDraft(store,draftSchema.parse(req.body));
     if(mailbox)rememberDemoMailbox(res,mailbox);
     return result;
