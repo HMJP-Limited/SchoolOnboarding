@@ -36,3 +36,5 @@
 
 .campus-form .auth-guide-link {margin-top:20px;font-size:14px}
 .auth-guide-link a,.wizard-guide-link {text-decoration:underline;text-underline-offset:3px}
+
+.identity-options{display:grid;gap:8px;margin:12px 0}

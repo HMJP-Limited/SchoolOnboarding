@@ -63,13 +63,20 @@ export function SignIn({continuation='/',problem=''}:{continuation?:string;probl
   const {brand}=useBrand();
   const [demoMode,setDemoMode]=useState(false);
   const [signedOut,setSignedOut]=useState(false);
+  const [providers,setProviders]=useState<{alias:string;label:string}[]>([]);
+  const [needsMembership,setNeedsMembership]=useState(false);
   const [demoError,setDemoError]=useState('');
-  useEffect(()=>{api('/auth/session').then(result=>{setDemoMode(result.demo&&!result.identityConfigured);setSignedOut(!result.signedIn);}).catch(()=>{});},[]);
+  useEffect(()=>{api('/auth/session').then(result=>{setDemoMode(result.demo&&!result.identityConfigured);setSignedOut(!result.signedIn);setProviders(result.providers||[]);setNeedsMembership(result.signedIn&&!result.hasPortalAccess&&!result.onboardingOnly);}).catch(()=>{});},[]);
   return <AuthLayout><h1>Welcome back</h1>
-    {problem&&<p className="error" role="alert">Sign-in could not be completed. Try again using your verified email address.</p>}
+    {problem&&<p className="error" role="alert">Sign-in could not be completed. Use the invited email and your organization’s sign-in method.</p>}
     <p>Use your work email to access your {brand.name} school account.</p>
+    {needsMembership&&<p role="status">Open your school or staff invitation, or sign in with the account and connection approved by your organization.</p>}
     {demoMode?<><p>The preview uses demo accounts.</p><button className="button primary" onClick={async()=>{try{if(signedOut)await api('/auth/demo',{role:'owner'});window.location.assign('/');}catch(e){setDemoError((e as Error).message);}}}>Open demo portal<ArrowRight size={16}/></button>{demoError&&<p className="error" role="alert">{demoError}</p>}</>:
-      <a href={'/api/auth/login?return='+encodeURIComponent(continuation)} className="button primary">Continue to sign in<ArrowRight size={16}/></a>}
+      <a href={'/api/auth/login?'+new URLSearchParams({return:continuation,...(needsMembership?{switch:'1'}:{})})} className="button primary">{needsMembership?'Switch sign-in account':'Continue to sign in'}<ArrowRight size={16}/></a>}
+    {!!providers.length&&<div className="identity-options">{providers.map(provider=>
+      <a className="button secondary" key={provider.alias} href={'/api/auth/login?'+new URLSearchParams({provider:provider.alias,return:continuation})}>
+        Continue with {provider.label}<ArrowRight aria-hidden="true" size={16}/></a>)}
+      <p>Already use a portal password? <a href="/api/auth/account">Sign in and link your existing account</a>.</p></div>}
     <div className="auth-links"><p>Still applying? <Link href="/onboarding">Applicant sign-in</Link></p><p>New school? <Link href="/apply">Register your school</Link></p></div>
   </AuthLayout>;
 }

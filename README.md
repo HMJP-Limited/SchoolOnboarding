@@ -120,6 +120,10 @@ For SES and SNS, choose an enabled AWS region and use either a scoped workload i
 
 Use `ADMIN_TEST_DATABASE_URL` as a third empty disposable PostgreSQL database to include the administration workflow suite in a PostgreSQL verification run.
 
+## Google and Microsoft sign-in
+
+Approved school users and company staff can use Google, Google Workspace or Microsoft Entra through Keycloak. The deployment can require a specific Workspace domain or Entra tenant for individual schools and operations staff. Existing users link a provider through **Manage sign-in methods**. Applicants continue to use country-scoped email links. See the [setup, migration and pilot instructions](docs/institutional-sign-in.md).
+
 ## Using the portal guides
 
 Schools can read the searchable registration guide at `/guide` before signing in. In the applicant workspace, **Onboarding guide** opens the same instructions with links scoped to the selected application. After approval, **Portal guides** at `/help` covers the school team, agreements, implementation, billing and support. Operations staff see guides for their roles.

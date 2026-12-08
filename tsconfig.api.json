@@ -4,5 +4,5 @@
     "esModuleInterop": true, "module": "ESNext", "moduleResolution": "bundler",
     "experimentalDecorators": true, "emitDecoratorMetadata": true, "noEmit": true
   },
-  "include": ["server/**/*.ts", "reference/**/*.ts", "test/**/*.ts"]
+  "include": ["deploy/configure-identity.ts", "server/**/*.ts", "reference/**/*.ts", "test/**/*.ts"]
 }

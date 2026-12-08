@@ -14,10 +14,10 @@ export const corrections=applicationSchema.pick({name:true,legalName:true,type:t
 export const mobileNumber=applicationSchema.shape.phone;
 export const upload=z.object({label:z.string().trim().min(1).max(100),replace:z.string().max(180).optional(),filename:z.string().trim().min(1).max(180),type:z.enum(media),data:z.string().min(1).max(2_800_000)});
 const owned=`FROM applications a JOIN applicant_accounts c ON c.country=a.country AND c.email=lower(a.email)
-  WHERE c.email=$1 AND ($2::text IS NULL OR c.id=$2)`;
+  WHERE c.email=$1 AND c.id=$2`;
 function identity(user:Actor){
-  if(!user.applicantId&&demo&&['demo-owner','demo-nigeria','demo-school'].includes(user.subject))throw new UnauthorizedException('Sign in to your applicant account.');
-  return [user.email.toLowerCase(),user.applicantId||null];
+  if(!user.applicantId)throw new UnauthorizedException('Sign in to your applicant account.');
+  return [user.email.toLowerCase(),user.applicantId];
 }
 async function application(db:Database,user:Actor,key:string,edit=false){
   const app=await one(db,'SELECT a.* '+owned+' AND a.id=$3'+(edit?' FOR UPDATE OF a':''),[...identity(user),key]);
@@ -51,7 +51,7 @@ export async function useAccess(store:Store,secret:string){
     return {id:String(account!.id),email:String(account!.email),version:Number(account!.session_version)};
   });
 }
-const accountScope='email=$1 AND ($2::text IS NULL OR id=$2)';
+const accountScope='email=$1 AND id=$2';
 export async function applicantAccounts(db:Database,user:Actor){
   return (await db.query('SELECT id,email,country,display_name,job_title,created_at FROM applicant_accounts WHERE '+accountScope+' ORDER BY country',identity(user))).rows;
 }
@@ -77,7 +77,7 @@ export async function applicantList(db:Database,user:Actor){
   return (await db.query('SELECT a.id,a.country,a.name,a.status '+owned+' ORDER BY a.created_at DESC',identity(user))).rows;
 }
 const ownedDrafts=`FROM application_drafts d JOIN applicant_accounts c ON c.country=d.country AND c.email=d.email
-  WHERE c.email=$1 AND ($2::text IS NULL OR c.id=$2) AND d.expires_at>now()`;
+  WHERE c.email=$1 AND c.id=$2 AND d.expires_at>now()`;
 export async function workspaceDrafts(db:Database,user:Actor){
   return (await db.query("SELECT d.id,d.country,d.fields->>'name' AS name,d.expires_at "+ownedDrafts+' ORDER BY d.expires_at DESC',identity(user))).rows;
 }

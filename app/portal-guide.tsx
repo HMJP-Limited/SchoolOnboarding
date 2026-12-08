@@ -13,6 +13,17 @@ type Topic = {
   roles?: string[];
 };
 
+const corporateSignIn: Topic = {
+  title: 'Sign in with Google or Microsoft and link an existing account',
+  steps: [
+    'For a new invitation, open it and choose the provider approved by your school or company. Use the invited email address, complete the verification and authenticator prompts, then accept the invitation.',
+    'If you already have a portal identity, sign in with your existing method first. Open the profile menu, choose Manage sign-in methods, then Linked accounts. Link the Google or Microsoft account you control.',
+    'When returning, choose the same connection. A school or company with its own sign-in option may require that option for access. If the wrong account opens, use the invitation’s switch-account link.',
+    'Use your provider’s recovery process for its password. For a portal password use Forgot password on the identity screen. If you lose your authenticator, contact your administrator using your registered contact details.'
+  ],
+  action: 'Open school and staff sign-in', href: '/sign-in'
+};
+
 const topics: Record<GuideAudience, Topic[]> = {
   applicant: [
     {
@@ -65,7 +76,7 @@ const topics: Record<GuideAudience, Topic[]> = {
       title: 'Manage applicant access and move to the school portal',
       steps: [
         'Use My profile to manage your applicant profile. Use Sign-in & security to end applicant sessions and invalidate unused sign-in links if you lose access to a device.',
-        'After approval, open the owner invitation and sign in or create an identity using the invited email. Complete the email and authenticator prompts, then accept the invitation.',
+        'After approval, open the owner invitation and sign in or create an identity using the invited email. Choose your institution’s Google or Microsoft connection if offered. Complete the email and authenticator prompts, then accept the invitation.',
         'When choosing a password, use the strength indicator to check your choice. The eye button shows or hides what you typed. Re-enter the same password in the confirmation field.',
         'For future school portal visits use School portal sign-in. Use the password recovery link on the identity sign-in screen if you forget your password.'
       ],
@@ -73,6 +84,7 @@ const topics: Record<GuideAudience, Topic[]> = {
     }
   ],
   school: [
+    corporateSignIn,
     {
       title: 'Invite colleagues with the right access',
       steps: [
@@ -129,6 +141,7 @@ const topics: Record<GuideAudience, Topic[]> = {
     }
   ],
   operator: [
+    corporateSignIn,
     {
       title: 'Prepare a country for applications',
       steps: [

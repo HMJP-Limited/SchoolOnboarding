@@ -13,7 +13,7 @@ export const digest = (value: string) => createHash('sha256').update(value).dige
 export function same(a: string, b: string) {
   return Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 }
-export type Actor = { subject: string; email: string; applicantId?:string; memberships: Row[] };
+export type Actor = { subject: string; email: string; applicantId?:string; broker?:string; memberships: Row[] };
 export const globalOwner = (actor: Actor) => actor.memberships.some(m => m.role === 'owner' && !m.country && !m.tenant_id);
 export const anyOperator = (actor: Actor) => actor.memberships.some(m => !m.tenant_id && operatorRoles.includes(m.role));
 export function can(actor: Actor, roles: string[], country?: string, tenant?: string) {

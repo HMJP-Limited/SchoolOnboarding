@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, UnauthorizedException } from '
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { demo, type Store } from './db';
+import { readConnections, permitsMembership } from './identity-connections';
 import { digest, same, type Actor } from './policy';
 
 export type Request = { method:string; url:string; originalUrl:string; headers:Record<string, string|string[]|undefined>; body:unknown; rawBody?: Buffer };
@@ -49,7 +50,7 @@ export function assertSafeOrigin(req: Request) {
 }
 
 export async function session(req: Request, store: Store): Promise<Actor | undefined> {
-  const sid = read<{ subject:string; email:string; expiry:number; applicantId?:string; version?:number; demoRole?:string }>(readCookie(req,cookie));
+  const sid = read<{ subject:string; email:string; expiry:number; broker?:string; applicantId?:string; version?:number; demoRole?:string }>(readCookie(req,cookie));
   if(sid?.demoRole==='signed-out')return;
   if(sid?.applicantId){
     const match=await store.query('SELECT id FROM applicant_accounts WHERE id=$1 AND email=$2 AND session_version=$3',[sid.applicantId,sid.email,sid.version??0]);
@@ -63,7 +64,8 @@ export async function session(req: Request, store: Store): Promise<Actor | undef
   }
   if (!sid) return;
   const result = await store.query('SELECT id,role,country,tenant_id FROM memberships WHERE subject=$1 AND revoked_at IS NULL',[sid.subject]);
-  return {subject:sid.subject,email:sid.email,memberships:result.rows};
+  const settings=readConnections();
+  return {subject:sid.subject,email:sid.email,broker:sid.broker,memberships:result.rows.filter(m=>permitsMembership(settings,sid.broker,m.tenant_id))};
 }
 export async function actor(req: Request, store: Store) {
   const person = await session(req,store);
@@ -92,39 +94,54 @@ export async function startLogin(req: Request,res: Response,store:Store) {
   if (!issuer) throw new BadRequestException('Sign-in is not configured.');
   const state=token(), nonce=token(), verifier=token();
   const query = new URL(req.originalUrl,'http://local').searchParams;
+  const broker=query.get('provider');
+  if(broker!==null&&!readConnections().providers.some(p=>p.alias===broker))throw new BadRequestException('Unknown sign-in provider.');
   const requested=query.get('return');
   const returnTo=requested?.startsWith('/') && !/^\/[\\/]/.test(requested) && !/[\u0000-\u001f\u007f]/.test(requested)?requested:'/';
   const destination=new URL(returnTo,'http://internal');
   const invite=destination.pathname==='/invite'?destination.searchParams.get('token'):null;
   const invited=invite&&invite.length<=180 ? await store.query("SELECT email FROM memberships WHERE invite_hash=$1 AND invite_expires>now() AND revoked_at IS NULL",[digest(invite)]) : undefined;
-  res.setHeader('Set-Cookie',cookieValue('ops_oidc',sign({state,nonce,verifier,returnTo,expiry:Date.now()+600_000}),600));
+  res.setHeader('Set-Cookie',cookieValue('ops_oidc',sign({state,nonce,verifier,returnTo,broker,expiry:Date.now()+600_000}),600));
   const login = new URL(issuer+'/protocol/openid-connect/auth');
   for(const [key,value] of Object.entries({client_id:client,response_type:'code',scope:'openid email profile',
     redirect_uri:publicUrl()+'/api/auth/callback',state,nonce,code_challenge_method:'S256',
     code_challenge:createHash('sha256').update(verifier).digest('base64url')})) login.searchParams.set(key,value);
   if(invited?.rows[0]?.email)login.searchParams.set('login_hint',invited.rows[0].email);
-  if(query.get('switch')==='1')login.searchParams.set('prompt','login');
+  if(broker)login.searchParams.set('kc_idp_hint',broker);
+  if(broker||query.get('switch')==='1')login.searchParams.set('prompt','login');
   res.redirect(login.toString());
 }
 export async function finishLogin(req: Request,res: Response,store: Store) {
-  const saved=read<{state:string;nonce:string;verifier:string;returnTo:string;expiry:number}>(readCookie(req,'ops_oidc'));
+  const saved=read<{state:string;nonce:string;verifier:string;returnTo:string;broker?:string;expiry:number}>(readCookie(req,'ops_oidc'));
   const query=new URL(req.originalUrl,'http://local').searchParams;
-  if (!keyset || !saved || !same(saved.state,query.get('state')||'') || !query.get('code')) throw new UnauthorizedException('Sign-in expired.');
+  if (!keyset || !saved || !same(saved.state,query.get('state')||'')) throw new UnauthorizedException('Sign-in expired.');
+  const retry=()=>{
+    res.setHeader('Set-Cookie',cookieValue('ops_oidc','',0));
+    res.redirect('/sign-in?'+new URLSearchParams({problem:'identity',return:saved.returnTo}));
+  };
+  if(!query.get('code')||query.has('error'))return retry();
   const response=await fetch(issuer+'/protocol/openid-connect/token',{
     method:'POST',body:new URLSearchParams({grant_type:'authorization_code',client_id:client,
       ...(process.env.OIDC_CLIENT_SECRET?{client_secret:process.env.OIDC_CLIENT_SECRET}:{}),
       code:query.get('code')!,redirect_uri:publicUrl()+'/api/auth/callback',code_verifier:saved.verifier}),signal:AbortSignal.timeout(12_000),
   });
-  if (!response.ok) throw new UnauthorizedException('Identity provider rejected sign-in.');
+  if (!response.ok) return retry();
   const data=await response.json();
   const {payload}=await jwtVerify(data.id_token,keyset,{issuer,audience:client});
-  if (payload.nonce!==saved.nonce || !payload.sub || typeof payload.email!=='string' || payload.email_verified!==true) throw new UnauthorizedException('A verified email is required.');
+  if (payload.nonce!==saved.nonce || !payload.sub || typeof payload.email!=='string' || payload.email_verified!==true) return retry();
   const email=payload.email.toLowerCase();
-  await store.query(`UPDATE memberships SET subject=$1,first_seen_at=COALESCE(first_seen_at,now())
-    WHERE revoked_at IS NULL AND (subject=$1 OR subject IS NULL AND email=$2 AND invite_hash IS NULL)`,[payload.sub,email]);
-  await store.query('UPDATE applications SET verified_at=now(),verification_hash=NULL,verification_expires=NULL WHERE lower(email)=$1 AND verified_at IS NULL',[email]);
+  const settings=readConnections();
+  if(settings.providers.length && payload.schoolops_identity_version!=='1')return retry();
+  const broker=payload.schoolops_idp;
+  if(broker!==undefined && (typeof broker!=='string'||!settings.providers.some(p=>p.alias===broker)))return retry();
+  if(saved.broker && saved.broker!==broker)return retry();
+  await store.query('UPDATE memberships SET first_seen_at=COALESCE(first_seen_at,now()) WHERE subject=$1 AND revoked_at IS NULL',[payload.sub]);
+  if(email===process.env.BOOTSTRAP_OWNER_EMAIL?.toLowerCase()&&permitsMembership(settings,broker,null)){
+    await store.query(`UPDATE memberships SET subject=$1,first_seen_at=now() WHERE subject IS NULL AND email=$2 AND role='owner'
+      AND country IS NULL AND tenant_id IS NULL AND invite_hash IS NULL AND revoked_at IS NULL`,[payload.sub,email]);
+  }
   res.setHeader('Set-Cookie',[
-    cookieValue('ops_oidc','',0),cookieValue(cookie,sign({subject:payload.sub,email,expiry:Date.now()+lifetime*1000}),lifetime),
+    cookieValue('ops_oidc','',0),cookieValue(cookie,sign({subject:payload.sub,email,broker,expiry:Date.now()+lifetime*1000}),lifetime),
   ]);
   res.redirect(saved.returnTo);
 }
@@ -138,10 +155,16 @@ export function logout(res: Response, applicant=false) {
   return {ok:true,logoutUrl:end.toString()};
 }
 export async function redeemInvite(store: Store, person: Actor, value: string) {
-  const result=await store.query(`UPDATE memberships SET subject=$1,invite_hash=NULL,invite_expires=NULL,first_seen_at=COALESCE(first_seen_at,now())
-    WHERE invite_hash=$2 AND invite_expires>now() AND email=$3 AND subject IS NULL AND revoked_at IS NULL RETURNING id`,[person.subject,digest(value),person.email]);
-  if (!result.rows.length) throw new ForbiddenException('This invitation has expired or belongs to another email.');
-  return {ok:true};
+  if(person.applicantId)throw new UnauthorizedException('Sign in to the school portal to accept this invitation.');
+  return store.transaction(async db=>{
+    const match=await db.query(`SELECT id,tenant_id FROM memberships WHERE invite_hash=$1 AND invite_expires>now()
+      AND email=$2 AND subject IS NULL AND revoked_at IS NULL FOR UPDATE`,[digest(value),person.email]);
+    const member=match.rows[0];
+    if(!member)throw new ForbiddenException('This invitation has expired or belongs to another email.');
+    if(!permitsMembership(readConnections(),person.broker,member.tenant_id))throw new ForbiddenException('Use the sign-in method approved by your organization.');
+    await db.query('UPDATE memberships SET subject=$1,invite_hash=NULL,invite_expires=NULL,first_seen_at=COALESCE(first_seen_at,now()) WHERE id=$2',[person.subject,member.id]);
+    return {ok:true};
+  });
 }
 
 export async function mcpActor(req:Request,store:Store) {
@@ -156,6 +179,11 @@ export async function mcpActor(req:Request,store:Store) {
     const {payload}=await jwtVerify(bearer,keyset,{issuer,audience:process.env.MCP_AUDIENCE||'schoolops-admin-mcp'});
     const scopes=typeof payload.scope==='string'?payload.scope.split(/\s+/):[];
     if(!payload.sub||!scopes.includes('schoolops.read'))throw new Error('Read scope required');
+    const broker=payload.schoolops_idp;
+    const settings=readConnections();
+    if(settings.providers.length && payload.schoolops_identity_version!=='1')throw new Error('Missing identity configuration');
+    if(broker!==undefined&&typeof broker!=='string')throw new Error('Invalid identity provider');
+    if(!permitsMembership(settings,broker,null))throw new Error('Organization sign-in required');
     const memberships=(await store.query('SELECT id,role,country,tenant_id,email FROM memberships WHERE subject=$1 AND tenant_id IS NULL AND revoked_at IS NULL',[payload.sub])).rows;
     if(!memberships.length)throw new Error('Operator membership required');
     return {subject:payload.sub,email:memberships[0].email,memberships,scopes};

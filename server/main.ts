@@ -5,6 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { z, ZodError } from 'zod';
 import { demo, id, json, one, Store } from './db';
+import { readConnections } from './identity-connections';
 import { actor, demoMailbox, rememberDemoMailbox, applicantSession, assertSafeOrigin, demoSession, finishLogin, logout, redeemInvite, session, startLogin, type Request, type Response } from './auth';
 import { addDays, anyOperator, can, getTenant, requireRole, today } from './policy';
 import { applicationSchema, approvalSchema, countrySchema, decideApproval, inviteSchema, marketSchema, publicMarkets, requestApproval, reviewApplication, reviewSchema, saveMarket,
@@ -63,9 +64,13 @@ async function handle(req:Request,res:Response) {
     if(method==='GET' && path[1]==='callback') return finishLogin(req,res,store);
     if(method==='POST' && path[1]==='logout') return logout(res,!!(await session(req,store))?.applicantId);
     if(method==='POST' && path[1]==='demo') {if((await session(req,store))?.applicantId)throw new ForbiddenException();return demoSession(z.object({role:short}).parse(req.body).role,res);}
+    if(method==='GET' && path[1]==='account' && process.env.OIDC_ISSUER){
+      res.redirect(process.env.OIDC_ISSUER.replace(/\/$/,'')+'/account/');
+      return;
+    }
     if(method==='GET' && path[1]==='session') {
       const user=await session(req,store);
-      return {signedIn:Boolean(user),onboardingOnly:!!user&&!user.memberships.length,demo,identityConfigured:Boolean(process.env.OIDC_ISSUER)};
+      return {signedIn:Boolean(user),hasPortalAccess:Boolean(user?.memberships.length),onboardingOnly:!!user?.applicantId,providers:process.env.OIDC_ISSUER?readConnections().providers.map(({alias,label})=>({alias,label})):[],demo,identityConfigured:Boolean(process.env.OIDC_ISSUER)};
     }
   }
   if(path[0]==='mcp'&&path.length===1)return handleMcp(store,req,res);
@@ -155,7 +160,8 @@ async function handle(req:Request,res:Response) {
     throw new NotFoundException();
   }
   if(user.applicantId&&area==='invite')throw new UnauthorizedException('Sign in to the school portal to accept this invitation.');
-  if(user.applicantId||(!user.memberships.length&&area!=='invite'))throw new ForbiddenException('Applicant workspace only.');
+  if(user.applicantId)throw new ForbiddenException('Applicant workspace only.');
+  if(!user.memberships.length&&area!=='invite')throw new UnauthorizedException('Use your invitation or an approved organizational sign-in method.');
   if(area==='management'&&key)return management(store,user,method,key,action,next,url.searchParams,req.body);
   if(area==='team'){
     const school=key==='schools'?action:undefined;
@@ -477,6 +483,7 @@ async function bootstrap() {
   if(!demo && (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length<32 || !process.env.OIDC_ISSUER || !process.env.PUBLIC_URL || !process.env.BOOTSTRAP_OWNER_EMAIL)) {
     throw new Error('Configure AUTH_SECRET, OIDC_ISSUER, PUBLIC_URL, and BOOTSTRAP_OWNER_EMAIL before starting.');
   }
+  readConnections();
   store=await Store.open();
   await seed(store,demo);
   const app=await NestFactory.create<NestExpressApplication>(PortalModule,{rawBody:true,bodyParser:false});
