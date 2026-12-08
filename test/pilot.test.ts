@@ -5,6 +5,8 @@ import { seed } from '../server/seed';
 import { applicationSchema,reviewApplication,snapshot,submitApplication,submitTicket,verifyApplication } from '../server/operations';
 import { draftSchema,intakeDelivery,intakeStatus,readIntakeDraft,recoverIntake,resendIntakeAsOperator,saveIntakeDraft } from '../server/intake';
 import { redeemInvite } from '../server/auth';
+import { requestMobile, verifyMobile, workspaceDrafts, resumeDraft } from '../server/applicant';
+import { sendCommunication } from '../server/communications';
 import { reports } from '../server/reports';
 import { importSettlements,reviewSettlement,settlements } from '../server/settlements';
 import { saveSupportRule,warnSupportDeadlines } from '../server/support-routing';
@@ -14,7 +16,7 @@ let store:Store;
 const owner={subject:'demo-owner',email:'operator@example.test',memberships:[{role:'owner',country:null,tenant_id:null}]};
 const ngFinance={subject:'ng-finance',email:'finance@example.test',memberships:[{role:'finance',country:'NG',tenant_id:null}]};
 const input=applicationSchema.parse({country:'GH',email:'pilot@example.test',name:'Pilot Academy',legalName:'Pilot Academy',type:'Primary school',
-  city:'Accra',address:'School Avenue',contactName:'School Owner',enrolment:28,modules:['SIS'],
+  phone:'+233201234567',city:'Accra',address:'School Avenue',contactName:'School Owner',enrolment:28,modules:['SIS'],
   campuses:[{name:'Main campus',address:'School Avenue'}],termsVersion:'1',accepted:true});
 function link(body:string,path:string) {
   const url=[...body.matchAll(/https?:\/\/\S+/g)].map(match=>new URL(match[0])).find(candidate=>candidate.pathname===path);
@@ -30,6 +32,13 @@ after(async()=>{await store?.close();});
 test('application draft, status, resend, and first invite connect the same school',async()=>{
   const baseline=(await reports(store,owner,'GH')).funnel[0];
   await saveIntakeDraft(store,draftSchema.parse({country:'GH',email:input.email,fields:{name:'Draft academy'}}));
+  const draftAccount=await one(store,'SELECT id,email FROM applicant_accounts WHERE email=$1 AND country=$2',[input.email,'GH']);
+  const draftUser={subject:'applicant:'+draftAccount!.id,applicantId:draftAccount!.id,email:input.email,memberships:[]};
+  const drafts=await workspaceDrafts(store,draftUser);
+  assert.equal(drafts.length,1);
+  const resumed=await resumeDraft(store,draftUser,drafts[0].id);
+  assert.equal((await readIntakeDraft(store,new URL(resumed.url,'http://local').searchParams.get('draft')!)).fields.name,'Draft academy');
+  await assert.rejects(()=>resumeDraft(store,{...draftUser,applicantId:'another-account'},drafts[0].id),/not found/);
   const draftJob=await one(store,"SELECT payload FROM jobs WHERE key LIKE 'application-draft:%' AND payload->>'to'=$1",[input.email]);
   const draft=link(draftJob!.payload.body,'/apply');
   assert.equal((await readIntakeDraft(store,draft)).fields.name,'Draft academy');
@@ -52,7 +61,29 @@ test('application draft, status, resend, and first invite connect the same schoo
   await assert.rejects(()=>verifyApplication(store,oldVerification),/no longer valid/);
   const latest=await one(store,'SELECT payload FROM jobs WHERE key LIKE $1',['verify:'+application.id+':%']);
   const status=link(latest!.payload.body,'/application-status');
-  await verifyApplication(store,link(latest!.payload.body,'/verify'));
+  const {account}=await verifyApplication(store,link(latest!.payload.body,'/verify'));
+  const applicant={applicantId:account.id,subject:'applicant:'+account.id,email:input.email,memberships:[]};
+  assert.equal((await intakeStatus(store,status)).status,'unverified');
+  await assert.rejects(()=>reviewApplication(store,owner,application.id,{action:'approve',owner:'',note:''}),/not awaiting review/);
+  await store.query("INSERT INTO communication_providers(id,country,channel,driver,name,mode,priority,enabled,config,credential_ref) VALUES('pilot-test-sms','GH','text','termii','Test SMS','live',0,true,'{}','') ON CONFLICT DO NOTHING");
+  await requestMobile(store,applicant,application.id,input.phone);
+  const smsJob=await one(store,"SELECT * FROM jobs WHERE kind='text' AND payload->>'applicationId'=$1",[application.id]);
+  await store.query("UPDATE communication_providers SET credential_ref='PILOT_TEST_SMS_SECRET' WHERE id='pilot-test-sms'");
+  const originalFetch=globalThis.fetch;
+  let received='';
+  process.env.PILOT_TEST_SMS_SECRET='test-transport';
+  try {
+    globalThis.fetch=async(url,options)=>{
+      assert.equal(String(url),'https://v3.api.termii.com/api/sms/send');
+      const message=JSON.parse(String(options?.body));
+      assert.equal(message.to,input.phone.slice(1));
+      received=message.sms.match(/\b[0-9]{6}\b/)?.[0]||'';
+      return Response.json({message_id:'test-mobile-delivery'});
+    };
+    await sendCommunication(store,smsJob!);
+  }finally{globalThis.fetch=originalFetch;delete process.env.PILOT_TEST_SMS_SECRET;}
+  assert.match(received,/^\d{6}$/);
+  await verifyMobile(store,applicant,application.id,received);
   assert.equal((await intakeStatus(store,status)).status,'submitted');
   const {tenantId}=await reviewApplication(store,owner,application.id,{action:'approve',owner:'',note:''});
   assert.ok(tenantId);

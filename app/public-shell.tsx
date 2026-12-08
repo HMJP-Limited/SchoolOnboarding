@@ -12,7 +12,7 @@ export function PublicShell({children, title='School portal', description, step,
   return <main className="entry">
     <header className="entry-header">
       <Link href="/" aria-label="Portal home"><Brand/></Link>
-      <nav aria-label="School portal"><Link href="/application-status">Track application</Link><Link className="entry-signin" href="/sign-in">Sign in <ArrowUpRight size={15}/></Link></nav>
+      <nav aria-label="School portal"><Link href="/onboarding">My application</Link><Link className="entry-signin" href="/sign-in">Sign in <ArrowUpRight size={15}/></Link></nav>
     </header>
     <div className="entry-layout">
       <aside className="entry-cover"><div className="cover-content">

@@ -8,12 +8,12 @@ import { encodeDocument } from './document-upload';
 import { PublicShell, applicationSteps } from './public-shell';
 
 const draftKey='schoolops-application-draft';
-const schoolFields:Field[]=[
+export const schoolFields:Field[]=[
   {name:'name',label:'School display name',required:true},{name:'legalName',label:'Registered school name',required:true},
   {name:'type',label:'Institution type',required:true,options:[{value:'',label:'Select a type'},...['K–12 school','Primary school','Secondary school','International school','Vocational institution','Other'].map(value=>({value,label:value}))]},
   {name:'city',label:'City',required:true},{name:'address',label:'School address',required:true,full:true},
   {name:'contactName',label:'Authorized contact',required:true},{name:'email',label:'Work email',type:'email',required:true},
-  {name:'phone',label:'Phone number',type:'tel'},{name:'website',label:'School website',type:'url'},
+  {name:'phone',label:'Mobile number',type:'tel',required:true,hint:'Include + and the country code, for example +233201234567.'},{name:'website',label:'School website',type:'url'},
 ];
 const headings=['Where is your school based?','Tell us about your school','Campuses and modules','Review your application'];
 const instructions=['Choose the country where your institution is registered. We’ll use its registration requirements for your application.',
@@ -90,6 +90,7 @@ export function Apply({draftToken}:{draftToken:string}) {
     }
     const entries=new FormData(node);
     if(step===0&&!market){setError('Select your school’s country to continue.');return;}
+    if(step===1&&!/^\+[1-9]\d{6,14}$/.test(String(entries.get('phone')).trim())){setError('Enter your mobile number with + and the country code.');group.querySelector<HTMLInputElement>('[name=phone]')?.focus();return;}
     if(step===2&&!entries.getAll('modules').length){
       setError('Select at least one module.');group.querySelector<HTMLInputElement>('[name=modules]')?.focus();return;
     }
@@ -112,9 +113,9 @@ export function Apply({draftToken}:{draftToken:string}) {
   }
   return <PublicShell title="School registration" description="Apply for your school’s workspace." step={ready&&markets.length&&!result?step:undefined} onStep={move}>
     <section className="apply-box wizard">
-      {result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>Check your email</h1><p>Use the verification link sent to {summary.email} to send your application for review.</p>
+      {result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>Check your email</h1><p>Your applicant account is ready. Open the link sent to {summary.email}, then verify your mobile number to send your application for review.</p>
         {result.verificationUrl&&<Link className="button primary" href={result.verificationUrl}>Verify demo application <ArrowRight size={16}/></Link>}
-        {result.statusUrl&&<Link href={result.statusUrl}>Track demo application</Link>}<Link href="/application-status">Request a new link</Link></div>:
+        {result.statusUrl&&<Link href={result.statusUrl}>Track demo application</Link>}<Link href="/onboarding">Sign in to my application</Link></div>:
       !ready?<p className="loading" role="status">Loading available countries…</p>:!markets.length?<><Empty text={error||'School applications are currently closed.'}/>{draftToken&&<Link href="/apply">Start a new application</Link>}</>:
       <form ref={form} onSubmit={advance} noValidate>
         <div className="step-caption"><span>Step {step+1} of 4</span>{applicationSteps[step]}</div>

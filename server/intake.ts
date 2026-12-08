@@ -40,28 +40,29 @@ export function openForApplication(market:Row|undefined, address:string) {
   return !!market && (market.state==='open' || market.state==='pilot' && (market.config.pilotEmails||[]).includes(address));
 }
 
-export async function saveIntakeDraft(store:Store,input:z.infer<typeof draftSchema>) {
+export async function saveIntakeDraft(store:Store,input:z.infer<typeof draftSchema>):Promise<{saved?:boolean;queued?:boolean;draftUrl?:string;mailbox?:string}> {
   return store.transaction(async db=>{
     const market=await one(db,'SELECT * FROM countries WHERE code=$1',[input.country]);
     if(input.token){
       const result=await db.query(`UPDATE application_drafts SET fields=$4,expires_at=now()+interval '14 days'
-        WHERE secret_hash=$1 AND country=$2 AND email=$3 AND expires_at>now() RETURNING id`,
+        WHERE (secret_hash=$1 OR workspace_hash=$1) AND country=$2 AND email=$3 AND expires_at>now() RETURNING id`,
         [digest(input.token),input.country,input.email,json(input.fields)]);
       if(!result.rows.length)throw new NotFoundException('The draft link is expired or the country or email has changed.');
       return {saved:true};
     }
     if(!openForApplication(market,input.email)||!await intakeAllowance(db,'draft',input.country+':'+input.email,3,3600))return {queued:true};
     const secret=token(),key=id(),path='/apply?draft='+encodeURIComponent(secret);
-    await db.query("INSERT INTO application_drafts VALUES($1,$2,$3,$4,$5,now()+interval '14 days')",
+    await db.query("INSERT INTO application_drafts(id,country,email,secret_hash,fields,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '14 days')",
       [key,input.country,input.email,digest(secret),json(input.fields)]);
+    const created=await db.query('INSERT INTO applicant_accounts(id,country,email) VALUES($1,$2,$3) ON CONFLICT(country,email) DO NOTHING RETURNING id',[id(),input.country,input.email]);
     await notify(db,'application-draft:'+key,input.email,'Continue your school application',
-      'Use this link to resume your draft on any device. It expires after 14 days.\n\n'+publicLink(path),input.country);
-    return {queued:true,...(demo?{draftUrl:path}:{})};
+      'Use this link to resume your draft on any device. It expires after 14 days.\n\n'+publicLink(path)+'\n\nSign in to your applicant account: '+publicLink('/onboarding'),input.country);
+    return {queued:true,...(demo?{draftUrl:path,mailbox:created.rows[0]?.id as string|undefined}:{})};
   });
 }
 
 export async function readIntakeDraft(db:Database,secret:string) {
-  const draft=await one(db,'SELECT country,email,fields FROM application_drafts WHERE secret_hash=$1 AND expires_at>now()',[digest(secret)]);
+  const draft=await one(db,'SELECT country,email,fields FROM application_drafts WHERE (secret_hash=$1 OR workspace_hash=$1) AND expires_at>now()',[digest(secret)]);
   if(!draft)throw new NotFoundException('This draft link has expired.');
   return draft;
 }
@@ -72,13 +73,8 @@ export async function sendApplicationLink(db:Database,application:Row,verificati
   const verificationUrl=verification?'/verify?token='+encodeURIComponent(verification):undefined;
   const kind=verification?'verification':'status';
   const key=(verification?'verify:':'application-status:')+application.id+(initial?'':':'+id());
-  let additional='';
-  if(application.status==='needs_info'){
-    const edit=token();
-    await db.query("UPDATE applications SET edit_hash=$2,edit_expires=now()+interval '14 days' WHERE id=$1",[application.id,digest(edit)]);
-    additional='\n\nSend the requested details: '+publicLink('/application-update?token='+encodeURIComponent(edit));
-  }
-  const body=verificationUrl?'\n\nVerify your email to send your school application for review. '+publicLink(verificationUrl):'';
+  const additional='\n\nManage your application: '+publicLink('/onboarding');
+  const body=verificationUrl?'\n\nVerify your email to access your applicant account and confirm your mobile number. '+publicLink(verificationUrl):'';
   await notify(db,key,application.email,verification?'Verify your school application':'Your school application status',
     'Track your application: '+publicLink(statusUrl)+body+additional,application.country);
   await db.query('INSERT INTO onboarding_messages VALUES($1,$2,$3)',[key,application.id,kind]);
@@ -86,7 +82,7 @@ export async function sendApplicationLink(db:Database,application:Row,verificati
 }
 
 async function resend(db:Database,app:Row) {
-  if(app.status!=='unverified')return sendApplicationLink(db,app);
+  if(app.verified_at || app.status!=='unverified')return sendApplicationLink(db,app);
   const verification=token();
   await db.query("UPDATE applications SET verification_hash=$2,verification_expires=now()+interval '2 days' WHERE id=$1",[app.id,digest(verification)]);
   return sendApplicationLink(db,app,verification);
@@ -104,7 +100,7 @@ export async function recoverIntake(store:Store,input:z.infer<typeof intakeRecov
 
 export async function intakeStatus(db:Database,secret:string) {
   const application=await one(db,`SELECT a.id,a.name,a.country,a.status,a.created_at,a.updated_at,t.id AS tenant_id,
-      CASE WHEN a.status='needs_info' AND a.edit_expires>now() THEN true ELSE false END AS can_update,
+      (a.status IN ('unverified','submitted','needs_info')) AS can_update,
       CASE WHEN t.id IS NULL THEN NULL ELSE EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND m.role='school_owner' AND m.subject IS NOT NULL AND m.revoked_at IS NULL) END AS owner_joined
       FROM applications a LEFT JOIN tenants t ON t.application_id=a.id WHERE a.status_hash=$1 AND a.status_expires>now()`,[digest(secret)]);
   if(!application)throw new NotFoundException('This status link has expired. Request a fresh link.');
@@ -127,7 +123,7 @@ export async function resendIntakeAsOperator(store:Store,actor:Actor,key:string,
     const app=await one(db,'SELECT * FROM applications WHERE id=$1 FOR UPDATE',[key]);
     if(!app)throw new NotFoundException('Application not found.');
     if(!can(actor,['ops'],app.country))throw new ForbiddenException();
-    if(kind==='verification' && app.status!=='unverified')throw new BadRequestException('The email for this application has already been verified.');
+    if(kind==='verification' && (app.verified_at || app.status!=='unverified'))throw new BadRequestException('The email for this application has already been verified.');
     if(!await intakeAllowance(db,'operator-resend',kind+':'+key,3,3600))throw new BadRequestException('Too many messages were requested. Try again later.');
     if(kind==='verification')await resend(db,app);
     else if(kind==='status')await sendApplicationLink(db,app);

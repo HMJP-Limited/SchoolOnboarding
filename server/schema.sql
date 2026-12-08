@@ -305,3 +305,34 @@ CREATE TABLE IF NOT EXISTS support_routing_rules (
   owner text, warn_minutes integer NOT NULL DEFAULT 60 CHECK(warn_minutes BETWEEN 0 AND 1440),
   PRIMARY KEY(country,team)
 );
+
+CREATE TABLE IF NOT EXISTS applicant_accounts (
+  id text PRIMARY KEY, country text NOT NULL REFERENCES countries(code), email text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(country,email)
+);
+INSERT INTO applicant_accounts(id,country,email)
+  SELECT md5(country||':'||lower(email)),country,lower(email) FROM applications GROUP BY country,lower(email)
+  ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS applicant_signins (
+  secret_hash text PRIMARY KEY, account_id text NOT NULL REFERENCES applicant_accounts(id), expires_at timestamptz NOT NULL
+);
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS mobile_verified_at timestamptz;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS edit_revision integer NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS application_phone_challenges (
+  application_id text PRIMARY KEY REFERENCES applications(id), nonce text NOT NULL, phone text NOT NULL,
+  expires_at timestamptz NOT NULL, attempts integer NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS application_messages (
+  id text PRIMARY KEY, application_id text NOT NULL REFERENCES applications(id),
+  sender text NOT NULL CHECK(sender IN ('reviewer','school')), body text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS application_messages_thread ON application_messages(application_id,created_at);
+INSERT INTO application_messages(id,application_id,sender,body)
+  SELECT 'legacy-query:'||id,id,'reviewer',COALESCE(NULLIF(note,''),'Please respond to the review team’s request for more information.') FROM applications WHERE status='needs_info'
+  AND NOT EXISTS (SELECT 1 FROM application_messages m WHERE m.application_id=applications.id AND m.sender='reviewer') ON CONFLICT DO NOTHING;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS replaces_id text UNIQUE REFERENCES attachments(id);
+
+ALTER TABLE application_drafts ADD COLUMN IF NOT EXISTS workspace_hash text;
+INSERT INTO applicant_accounts(id,country,email)
+  SELECT md5(country||':'||lower(email)),country,lower(email) FROM application_drafts WHERE expires_at>now() GROUP BY country,lower(email)
+  ON CONFLICT DO NOTHING;

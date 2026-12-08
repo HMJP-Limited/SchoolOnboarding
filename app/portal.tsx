@@ -6,7 +6,8 @@ import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown
 import { actions } from './actions';
 import { useBrand } from './branding';
 import { api, Avatar, Badge, Brand, Country, date, download, Empty, Export, flag, Go, LinkButton, Modal, SearchField, Table, title, type Item, type ModalData } from './components';
-import { Apply, ApplicationStatus, ApplicationUpdate, Confirm, InterswitchCheckout, PublicShell, SignIn } from './public';
+import { ApplicantWorkspace } from './applicant-workspace';
+import { Apply, ApplicationStatus, Confirm, InterswitchCheckout, PublicShell, SignIn } from './public';
 import { Billing, Reports, SchoolDetails, Settings, Support } from './views';
 import { CountriesPage,HostingPage,IntegrationsPage,PaymentRoutingPage } from './admin-pages';
 import { ProviderEditor } from './provider-editor';
@@ -62,15 +63,15 @@ export default function Portal() {
   const [notifications,setNotifications]=useState(false);
   const {setScope}=useBrand();
   useEffect(()=>{setScope(country||'global');},[country,setScope]);
-  const publicRoute=['/apply','/application-status','/sign-in','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
+  const publicRoute=['/onboarding','/apply','/application-status','/sign-in','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
   const reload=useCallback(async (market?:string)=>{
     const result=await api('/v1/dashboard'+(market?'?country='+market:''));
     if(!market)setAllCountries(result.countries);
     setData(result);setError('');
   },[]);
   useEffect(()=>{
-    if(publicRoute)return;
-    reload(country).catch(e=>{setError(e.message);setStatus(e.status||0);});
+    if(publicRoute){setData(undefined);setError('');setStatus(0);setProfile(false);setModal(undefined);return;}
+    reload(country).catch(e=>{if(e.status===403&&e.message==='Applicant workspace only.'){router.replace('/onboarding');return;}setError(e.message);setStatus(e.status||0);});
   },[country,publicRoute,reload]);
   useEffect(()=>{
     if(!toast)return;
@@ -91,7 +92,7 @@ export default function Portal() {
   if(pathname==='/application-status')return <ApplicationStatus token={query.get('token')||''}/>;
   if(pathname==='/sign-in')return <SignIn continuation={query.get('return')||'/'} problem={query.get('problem')||''}/>;
   if(pathname==='/checkout-interswitch')return <InterswitchCheckout route={query.get('route')||''} reference={query.get('reference')||''}/>;
-  if(pathname==='/application-update')return <ApplicationUpdate token={query.get('token')||''}/>;
+  if(pathname==='/onboarding'||pathname==='/application-update')return <ApplicantWorkspace key={query.toString()} access={query.get('access')||''} initial={query.get('application')||''}/>;
   if(pathname==='/verify'||pathname==='/invite'||pathname==='/checkout-return')return <Confirm kind={pathname.slice(1) as 'verify'|'invite'|'checkout-return'} token={query.get('token')||''}
     resume={{route:query.get('route')||'',reference:query.get('reference')||'',transaction:query.get('transaction_id')||undefined}}/>;
   if(!data && !error)return <main className="loading"><span className="spinner"/>Loading SchoolOps…</main>;

@@ -87,3 +87,21 @@ body:has(.entry){background:var(--panel)}
 .review-details dl>div{display:grid;grid-template-columns:minmax(100px,1fr) 2fr;gap:12px;padding:5px 0}
 .review-details dt{color:var(--muted)}
 .review-details dd{margin:0;overflow-wrap:anywhere}
+.applicant-page{max-width:980px;padding-bottom:60px}
+.applicant-heading,.applicant-check,.applicant-message small,.applicant-inline{display:flex;align-items:center;gap:12px}
+.applicant-heading,.applicant-check{justify-content:space-between;flex-wrap:wrap}
+.applicant-heading{margin:20px 0 10px}
+.applicant-heading p,.applicant-message small{color:var(--muted);font-size:13px}
+.applicant-heading h1{font:normal clamp(32px,4vw,48px)/1.1 Georgia,serif;letter-spacing:-.045em}
+.applicant-status,.applicant-card>p{color:var(--muted);line-height:1.6}
+.applicant-card{margin-top:20px;border:1px solid var(--border);padding:clamp(16px,3vw,26px);border-radius:14px}
+.applicant-card h2,.applicant-card summary{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:650}
+.applicant-card summary{cursor:pointer;display:list-item}
+.applicant-card h2,.applicant-card form{margin-block:0 14px}
+.applicant-card form{margin-top:16px}
+.applicant-check{padding:9px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.applicant-check a{text-decoration:underline}
+.applicant-inline{align-items:end;flex-wrap:wrap}
+.applicant-inline .field{flex:1;min-width:180px}
+.applicant-message{margin:12px 0;padding:12px;border-radius:8px;background:var(--background);line-height:1.5}
+.applicant-card textarea{margin-bottom:8px}

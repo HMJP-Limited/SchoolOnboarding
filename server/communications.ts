@@ -5,7 +5,7 @@ import { demo,id,json,one,type Database,type Row,type Store } from './db';
 import { audit,job } from './events';
 import { countryCode,requireRole,same,secretRef,type Actor } from './policy';
 import { credentialValue,storeCredential } from './credentials';
-import { header,type Request } from './auth';
+import { header,mobileCode,type Request } from './auth';
 import { settings } from './settings';
 import { awsDrivers,communicationDrivers,credentialBundle,deliverWithAdapter,emailDrivers,textDrivers } from './messaging-adapters';
 
@@ -100,6 +100,12 @@ export async function sendCommunication(store:Store,row:Row) {
     VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(job_id) DO UPDATE SET provider_id=EXCLUDED.provider_id,external_id=EXCLUDED.external_id,
     state=EXCLUDED.state,error=EXCLUDED.error,updated_at=now() WHERE communication_deliveries.state NOT IN ('delivered','bounced','undeliverable')`,
     [id(),row.id,row.country,provider?.id||null,channel,external,state,error]);
+  let body=p.body;
+  if(channel==='text'&&p.challenge){
+    const active=await one(store,'SELECT application_id FROM application_phone_challenges WHERE application_id=$1 AND nonce=$2 AND phone=$3 AND expires_at>now() AND attempts<5',[p.applicationId,p.challenge,p.to]);
+    if(!active)return;
+    body='Your SchoolOps mobile verification code is '+mobileCode(p.challenge)+'. It expires in 10 minutes.';
+  }
   if(demo) {await deliver('simulated');return;}
   try {
     if(p.providerId&&!provider)throw new Error('Provider no longer exists');
@@ -107,7 +113,7 @@ export async function sendCommunication(store:Store,row:Row) {
     if(provider?.mode==='test'&&p.to!==provider.config.testRecipient)throw new Error('Sandbox recipient is outside its allowlist');
     const selected=provider||(channel==='email'?{driver:'smtp',config:{sender:process.env.SMTP_FROM}}:null);
     if(!selected)throw new Error('No transport for this channel');
-    const external=await deliverWithAdapter(selected,secret,{to:p.to,subject:p.subject||'',body:p.body,
+    const external=await deliverWithAdapter(selected,secret,{to:p.to,subject:p.subject||'',body,
       html:channel==='email'?emailHtml(brand,p.body,root()):'',
       replyTo:p.replyTo||provider?.config.replyTo||undefined});
     await deliver('accepted',external);

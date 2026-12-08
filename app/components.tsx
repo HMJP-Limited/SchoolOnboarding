@@ -30,7 +30,7 @@ export function Badge({value}:{value:string}) {
   const color=['active','paid','allocated','ready','approved','open','resolved','applied','accepted','delivered'].includes(value)?'green':
     ['pending','partial','trialing','grace','needs_info','high','pilot','reported','offered','in_progress'].includes(value)?'amber':
     ['suspended','expired','failed','exception','urgent','rejected','reversed'].includes(value)?'red':'neutral';
-  const label:Record<string,string>={needs_info:'Needs information',submitted:'Awaiting review',unverified:'Unverified email',trialing:'Trial',grace:'In grace period'};
+  const label:Record<string,string>={needs_info:'Needs information',submitted:'Awaiting review',unverified:'Verification pending',trialing:'Trial',grace:'In grace period'};
   return <span className={'badge '+color}><span/>{label[value]||title(value)}</span>;
 }
 export function Avatar({name,country}:{name:string;country?:string}) {

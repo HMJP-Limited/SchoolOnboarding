@@ -2,11 +2,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useBrand } from './branding';
-import { ArrowRight, FilePenLine, LogIn, MailCheck, MailSearch, ReceiptText, UserRoundPlus } from 'lucide-react';
+import { ArrowRight, LogIn, MailCheck, MailSearch, ReceiptText, UserRoundPlus } from 'lucide-react';
 import { api, Badge, Control, type Item } from './components';
 
 import { PublicShell } from './public-shell';
-import { encodeDocument } from './document-upload';
 export { PublicShell } from './public-shell';
 export { Apply } from './application';
 
@@ -34,7 +33,7 @@ export function ApplicationStatus({token}:{token:string}) {
     catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
   const guidance:Record<string,string>={
-    unverified:'Verify the address you used on the application to send it for review.',
+    unverified:'Open your applicant workspace to finish email and mobile verification.',
     submitted:'Your application is with the review team.',
     needs_info:'Check your email for the request and the link to send additional details.',
     approved:application?.owner_joined?'Your school owner has joined. Sign in to continue setup.':'Check your email for your school owner invitation.',
@@ -55,20 +54,22 @@ export function ApplicationStatus({token}:{token:string}) {
         <Control field={{name:'email',label:'Application email',type:'email',required:true}}/>
         <button className="button primary" disabled={busy}>{busy?'Sending…':'Email a new link'}</button>
       </form>}
-    <p className="entry-foot">Starting a new application? <Link href="/apply">Register your school</Link></p>
+    <p className="entry-foot"><Link href="/onboarding">Manage your application</Link></p><p className="entry-foot">Starting a new application? <Link href="/apply">Register your school</Link></p>
   </section></PublicShell>;
 }
 
 export function SignIn({continuation='/',problem=''}:{continuation?:string;problem?:string}) {
   const {brand}=useBrand();
   const [demoMode,setDemoMode]=useState(false);
-  useEffect(()=>{api('/auth/session').then(result=>setDemoMode(result.demo&&!result.identityConfigured)).catch(()=>{});},[]);
+  const [signedOut,setSignedOut]=useState(false);
+  const [demoError,setDemoError]=useState('');
+  useEffect(()=>{api('/auth/session').then(result=>{setDemoMode(result.demo&&!result.identityConfigured);setSignedOut(!result.signedIn);}).catch(()=>{});},[]);
   return <PublicShell title="School workspace" description="Access your school’s account, billing, and support."><section className="apply-box compact"><div className="success-state"><LogIn className="entry-icon"/><h1>Sign in to {brand.name}</h1>
     {problem&&<p className="error" role="alert">Sign-in could not be completed. Try again using your verified email address.</p>}
     <p>Use your work email. New school users can follow their invitation to create an account.</p>
-    {demoMode?<><p>The preview uses demo accounts.</p><Link href="/" className="button primary">Open demo portal<ArrowRight size={16}/></Link></>:
+    {demoMode?<><p>The preview uses demo accounts.</p><button className="button primary" onClick={async()=>{try{if(signedOut)await api('/auth/demo',{role:'owner'});window.location.assign('/');}catch(e){setDemoError((e as Error).message);}}}>Open demo portal<ArrowRight size={16}/></button>{demoError&&<p className="error" role="alert">{demoError}</p>}</>:
       <a href={'/api/auth/login?return='+encodeURIComponent(continuation)} className="button primary">Continue to sign in<ArrowRight size={16}/></a>}
-    <p className="entry-foot">New to {brand.name}? <Link href="/apply">Register your school</Link></p>
+    <p className="entry-foot">Still onboarding? <Link href="/onboarding">Open your application</Link></p><p className="entry-foot">New to {brand.name}? <Link href="/apply">Register your school</Link></p>
   </div></section></PublicShell>;
 }
 
@@ -83,7 +84,7 @@ export function Confirm({kind,token,resume}:{kind:'verify'|'invite'|'checkout-re
     try {
       const reply=await api(kind==='verify'?'/v1/apply/verify':kind==='invite'?'/v1/invite':'/v1/payments/reconcile',
         kind==='checkout-return'?resume:{token});
-      setMessage(kind==='verify'?'Your application is ready for review.':kind==='invite'?'Your school access is ready.':'Payment status: '+reply.state+'.');
+      setMessage(kind==='verify'?'Your email is verified. Open your application to verify your mobile number.':kind==='invite'?'Your school access is ready.':'Payment status: '+reply.state+'.');
       setSuccess(true);
       if(reply.updateUrl)setUpdateUrl(reply.updateUrl);
     } catch(e) {
@@ -97,44 +98,11 @@ export function Confirm({kind,token,resume}:{kind:'verify'|'invite'|'checkout-re
   const guidance=kind==='verify'?'Confirm the email address on your school application so our team can begin its review.':kind==='invite'?'Use the email address on your invitation to join your school’s workspace.':'Confirm your transaction with the payment provider.';
   return <PublicShell title={kind==='invite'?'School workspace':kind==='verify'?'School registration':'School billing'}><section className="apply-box compact"><div className="success-state"><Icon className="entry-icon"/><h1>{text}</h1><p>{guidance}</p>
     {message&&<p className={success?'subtle':'error'} role="status">{message}</p>}
-    {success?<Link href={updateUrl||'/'} className="button primary">{updateUrl?'Add application details':'Go to portal'}<ArrowRight size={16}/></Link>:<button className="button primary" onClick={complete} disabled={busy}>{busy?'Checking…':text}</button>}
+    {success?<Link href={updateUrl||'/'} className="button primary">{updateUrl?'Open my application':'Go to portal'}<ArrowRight size={16}/></Link>:<button className="button primary" onClick={complete} disabled={busy}>{busy?'Checking…':text}</button>}
     {switchAccount&&<a className="button secondary" href={'/api/auth/login?switch=1&return='+encodeURIComponent('/invite?token='+token)}>Sign in with another email</a>}
   </div></section></PublicShell>;
 }
 
-
-export function ApplicationUpdate({token}:{token:string}) {
-  const [details,setDetails]=useState<Item>();
-  const [busy,setBusy]=useState(false);
-  const [notice,setNotice]=useState('');
-  const [error,setError]=useState('');
-  useEffect(()=>{api('/v1/apply/details',{token}).then(setDetails).catch(e=>setError(e.message));},[token]);
-  async function submit(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault();setBusy(true);setError('');
-    try {
-      const data=new FormData(event.currentTarget);
-      const file=data.get('file') as File;
-      if(file.size>2*1024*1024) throw new Error('The file must be 2 MB or smaller.');
-      const encoded=file.size?await encodeDocument(file):'';
-      await api('/v1/apply/update',{token,contactName:data.get('contactName'),address:data.get('address'),phone:data.get('phone'),detail:data.get('detail'),
-        file:encoded?{filename:file.name,type:file.type,data:encoded}:undefined});
-      setDetails(await api('/v1/apply/details',{token}));setNotice('Your updates were sent for review.');
-    }catch(e){setError((e as Error).message);}finally{setBusy(false);}
-  }
-  return <PublicShell title="Application review" description="Send the details your reviewer needs to continue."><section className="apply-box"><div className="apply-heading"><FilePenLine className="entry-icon"/><h1>Update school application</h1><p>{details?.name}</p></div>
-    {error&&<p className="error" role="alert">{error}</p>}{notice&&<p className="notice" role="status">{notice}</p>}
-    {!details&&!error&&<p role="status">Loading your application…</p>}{details&&<form onSubmit={submit}>
-      {details.note&&<p className="notice">{details.note}</p>}<div className="form-grid">
-        <Control field={{name:'contactName',label:'Authorized contact',required:true,value:details.contactName}}/>
-        <Control field={{name:'phone',label:'Phone',value:details.phone,type:'tel'}}/>
-        <Control field={{name:'address',label:'School address',required:true,value:details.address,full:true}}/>
-        <Control field={{name:'detail',label:'Additional information',type:'textarea',full:true}}/>
-        <label className="field full"><span>Verification document (optional)</span><input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg"/><small>PDF, PNG, or JPG up to 2 MB.</small></label>
-      </div>{!!details.files?.length&&<p className="subtle">Uploaded: {details.files.map((item:Item)=>item.filename).join(', ')}</p>}
-      <div className="dialog-actions"><button className="button primary" disabled={busy}>{busy?'Saving…':'Send update'}</button></div>
-    </form>}
-  </section></PublicShell>;
-}
 
 export function InterswitchCheckout({route,reference}:{route:string;reference:string}) {
   const [form,setForm]=useState<Item>();

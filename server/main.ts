@@ -1,10 +1,10 @@
 import 'reflect-metadata';
-import { All, BadRequestException, Controller, Module, NotFoundException, Req, Res } from '@nestjs/common';
+import { All, BadRequestException, ForbiddenException, UnauthorizedException, Controller, Module, NotFoundException, Req, Res } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { z, ZodError } from 'zod';
 import { demo, id, json, one, Store } from './db';
-import { actor, assertSafeOrigin, demoSession, finishLogin, logout, redeemInvite, session, startLogin, type Request, type Response } from './auth';
+import { actor, demoMailbox, rememberDemoMailbox, applicantSession, assertSafeOrigin, demoSession, finishLogin, logout, redeemInvite, session, startLogin, type Request, type Response } from './auth';
 import { addDays, anyOperator, can, getTenant, requireRole, today } from './policy';
 import { applicationSchema, approvalSchema, countrySchema, decideApproval, inviteSchema, marketSchema, publicMarkets, requestApproval, reviewApplication, reviewSchema, saveMarket,
   schoolInvite, snapshot, submitApplication, submitTicket, tenantEditSchema, ticketSchema, verifyApplication } from './operations';
@@ -22,7 +22,7 @@ import { contentList,contentSchema,inboundReply,postReply,replySchema,saveConten
 import { exportSchema,exportStatus,fetchExport,requestExport } from './exports';
 import { invoiceDocument } from './documents';
 import { handleMcp,protectedResource } from './mcp';
-import { editSchema, readApplicationUpdate, saveApplicationUpdate } from './application-updates';
+import { applicantList, workspaceDrafts, resumeDraft, applicantDetail, applicantFile, corrections, correctApplication, mobileNumber, requestAccess, requestMobile, respond, saveDocument, thread, upload, useAccess, verifyMobile } from './applicant';
 import { startWorker } from './worker';
 import { importSettlements,reviewSettlement,settlementImport,settlementReview,settlements } from './settlements';
 import { saveSupportRule,supportRule,supportRules } from './support-routing';
@@ -58,11 +58,11 @@ async function handle(req:Request,res:Response) {
   if(path[0]==='auth') {
     if(method==='GET' && path[1]==='login') return startLogin(req,res,store);
     if(method==='GET' && path[1]==='callback') return finishLogin(req,res,store);
-    if(method==='POST' && path[1]==='logout') return logout(res);
-    if(method==='POST' && path[1]==='demo') return demoSession(z.object({role:short}).parse(req.body).role,res);
+    if(method==='POST' && path[1]==='logout') return logout(res,!!(await session(req,store))?.applicantId);
+    if(method==='POST' && path[1]==='demo') {if((await session(req,store))?.applicantId)throw new ForbiddenException();return demoSession(z.object({role:short}).parse(req.body).role,res);}
     if(method==='GET' && path[1]==='session') {
       const user=await session(req,store);
-      return {signedIn:Boolean(user),demo,identityConfigured:Boolean(process.env.OIDC_ISSUER)};
+      return {signedIn:Boolean(user),onboardingOnly:!!user&&!user.memberships.length,demo,identityConfigured:Boolean(process.env.OIDC_ISSUER)};
     }
   }
   if(path[0]==='mcp'&&path.length===1)return handleMcp(store,req,res);
@@ -70,13 +70,31 @@ async function handle(req:Request,res:Response) {
   if(path[0]!=='v1') throw new NotFoundException();
   const [,area,key,action,next]=path;
   if(area==='markets' && method==='GET') return publicMarkets(store);
-  if(area==='apply' && method==='POST' && !key) return submitApplication(store,applicationSchema.parse(req.body));
-  if(area==='apply' && method==='POST' && key==='draft') return action==='read'?readIntakeDraft(store,linkSchema.parse(req.body).token):saveIntakeDraft(store,draftSchema.parse(req.body));
+  if(area==='apply' && method==='POST' && !key){
+    const {mailbox,...result}=await submitApplication(store,applicationSchema.parse(req.body),demoMailbox(req));
+    if(mailbox)rememberDemoMailbox(res,mailbox);
+    return result;
+  }
+  if(area==='apply' && method==='POST' && key==='draft'){
+    if(action==='read')return readIntakeDraft(store,linkSchema.parse(req.body).token);
+    const {mailbox,...result}=await saveIntakeDraft(store,draftSchema.parse(req.body));
+    if(mailbox)rememberDemoMailbox(res,mailbox);
+    return result;
+  }
   if(area==='apply' && method==='POST' && key==='status') return intakeStatus(store,linkSchema.parse(req.body).token);
   if(area==='apply' && method==='POST' && key==='recover') return recoverIntake(store,intakeRecoverySchema.parse(req.body));
-  if(area==='apply' && method==='POST' && key==='details') return readApplicationUpdate(store,z.object({token:short}).parse(req.body).token);
-  if(area==='apply' && method==='POST' && key==='update') return saveApplicationUpdate(store,editSchema.parse(req.body));
-  if(area==='apply' && method==='POST' && key==='verify') return verifyApplication(store,z.object({token:short}).parse(req.body).token);
+  if(area==='apply' && method==='POST' && key==='verify'){
+    const result=await verifyApplication(store,linkSchema.parse(req.body).token);
+    applicantSession(res,result.account);
+    return {id:result.id,updateUrl:result.updateUrl};
+  }
+  if(area==='applicant'&&key==='access'&&method==='POST'){
+    if(action==='redeem'){
+      applicantSession(res,await useAccess(store,linkSchema.parse(req.body).token));
+      return {ok:true};
+    }
+    if(!action)return requestAccess(store,intakeRecoverySchema.parse(req.body),demoMailbox(req));
+  }
   if(area==='payments' && key==='webhook' && action && method==='POST') return paymentWebhook(store,action,req);
   if(area==='sms-deployments'&&key&&action==='connection'&&method==='GET')return deploymentIdentity(store,req,key);
   if(area==='sms' && key && action) return integration(req,store,key,action);
@@ -94,6 +112,32 @@ async function handle(req:Request,res:Response) {
   if(area==='communications'&&key==='webhook'&&action&&method==='POST')return communicationWebhook(store,action,req);
   if(area==='communications'&&key==='inbound'&&action&&method==='POST')return inboundReply(store,action,req);
   const user=await actor(req,store);
+  if(area==='applicant'){
+    if(!key&&method==='GET')return {applications:await applicantList(store,user),drafts:await workspaceDrafts(store,user)};
+    if(key==='drafts'&&action&&method==='POST')return resumeDraft(store,user,action);
+    if(key&&!action&&method==='GET')return applicantDetail(store,user,key);
+    if(key&&method==='POST'){
+      if(action==='mobile')return requestMobile(store,user,key,z.object({phone:mobileNumber}).parse(req.body).phone);
+      if(action==='verify-mobile')return verifyMobile(store,user,key,z.object({code:z.string().regex(/^\d{6}$/)}).parse(req.body).code);
+      if(action==='details')return correctApplication(store,user,key,corrections.parse(req.body));
+      if(action==='documents')return saveDocument(store,user,key,upload.parse(req.body));
+      if(action==='reply'){
+        const reply=z.object({body:z.string().trim().min(1).max(4000),queryId:short}).parse(req.body);
+        return respond(store,user,key,reply.body,reply.queryId);
+      }
+    }
+    if(action==='documents'&&next&&method==='GET'){
+      const file=await applicantFile(store,user,key,next);
+      res.setHeader('Content-Type',file.content_type);
+      res.setHeader('X-Content-Type-Options','nosniff');
+      res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(file.filename));
+      res.send(await readAttachment(file.object_key));
+      return;
+    }
+    throw new NotFoundException();
+  }
+  if(user.applicantId&&area==='invite')throw new UnauthorizedException('Sign in to the school portal to accept this invitation.');
+  if(user.applicantId||(!user.memberships.length&&area!=='invite'))throw new ForbiddenException('Applicant workspace only.');
   if(area==='team'){
     const school=key==='schools'?action:undefined;
     const command=school?next:key;
@@ -213,11 +257,12 @@ async function handle(req:Request,res:Response) {
     return saveMarket(store,user,{...market,deployment:undefined},'update');
   }
   if(area==='routes' && method==='POST') return saveRoute(store,user,routeSchema.parse(req.body));
-  if(area==='applications' && key && action==='files' && method==='GET') {
+  if(area==='applications' && key && (action==='files'||action==='messages') && method==='GET') {
     const app=await one(store,'SELECT country FROM applications WHERE id=$1',[key]);
     if(!app) throw new NotFoundException();
     requireRole(user,['ops'],app.country);
-    return (await store.query('SELECT id,filename,content_type,document_label FROM attachments WHERE application_id=$1 ORDER BY filename',[key])).rows;
+    if(action==='messages')return thread(store,key);
+    return (await store.query('SELECT id,filename,content_type,document_label,replaces_id,EXISTS(SELECT 1 FROM attachments n WHERE n.replaces_id=f.id) AS superseded FROM attachments f WHERE application_id=$1 ORDER BY filename',[key])).rows;
   }
   if(area==='applications' && key && action==='delivery' && method==='GET') return intakeDelivery(store,user,key);
   if(area==='applications' && key && action==='resend' && method==='POST') return resendIntakeAsOperator(store,user,key,z.object({kind:z.enum(['verification','status','invitation'])}).parse(req.body).kind);

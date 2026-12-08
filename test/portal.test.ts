@@ -9,7 +9,8 @@ import { acceptAgreement, agreementDraft, applyPayment } from '../server/billing
 import { integration } from '../server/integration';
 import { schedule } from '../server/worker';
 import { checkout, interswitchForm, paymentWebhook, reconcile, saveRoute } from '../server/payments';
-import { readApplicationUpdate, saveApplicationUpdate } from '../server/application-updates';
+import { applicantDetail, correctApplication, requestMobile, verifyMobile, respond, requestAccess, useAccess } from '../server/applicant';
+import { mobileCode } from '../server/auth';
 import { reports } from '../server/reports';
 import { webhookSignature } from '../server/events';
 import type { Request } from '../server/auth';
@@ -52,18 +53,44 @@ test('different SMS deployments cannot access or report on another country',asyn
   assert.equal((await integration(sms('test-ng-sms',payload,headers),store,'demo-school-1','student-counts-webhook'))!.applied,false);
 });
 
-test('verify email before approval, then retries keep the same tenant and deployment',async()=>{
+test('applicant access, mobile lockout and query replies gate idempotent approval',async()=>{
   const result=await submitApplication(store,{country:'NG',name:'Pilot Test School',legalName:'Pilot Test School Limited',type:'Primary school',
-    address:'1 School Lane',city:'Lagos',contactName:'School Lead',email:'test-school@example.test',phone:'',website:'',
+    address:'1 School Lane',city:'Lagos',contactName:'School Lead',email:'test-school@example.test',phone:'+2348012345678',website:'',
     enrolment:120,modules:['SIS'],campuses:[{name:'Main campus',address:'1 School Lane'}],accepted:true,termsVersion:'1'});
   await assert.rejects(()=>reviewApplication(store,nigeria,result.id,{action:'approve',note:'',owner:''}),/not awaiting review/);
   const app=await one(store,'SELECT * FROM applications WHERE id=$1',[result.id]);
   assert.equal(app?.status,'unverified');
   const message=await one(store,'SELECT payload FROM jobs WHERE key=$1',['verify:'+result.id]);
   const token=new URL(/https?:\/\/\S+\/verify\?token=\S+/.exec(message!.payload.body)![0]).searchParams.get('token')!;
-  await verifyApplication(store,token);
-  assert.equal((await readApplicationUpdate(store,token)).name,'Pilot Test School');
-  await saveApplicationUpdate(store,{token,contactName:'Verified School Lead',phone:'',address:'1 School Lane',detail:'Updated onboarding information.'});
+  const {account}=await verifyApplication(store,token);
+  const user={applicantId:account.id,subject:'applicant:'+account.id,email:account.email,memberships:[]};
+  await assert.rejects(()=>verifyApplication(store,token));
+  await assert.rejects(()=>applicantDetail(store,{...user,applicantId:'wrong-country-account'},result.id),/not found/);
+  await requestAccess(store,{country:'NG',email:user.email});
+  const accessJob=await one(store,"SELECT payload FROM jobs WHERE key LIKE 'applicant-login:%' AND payload->>'to'=$1",[user.email]);
+  const access=new URL(accessJob!.payload.body.split(' ').at(-1)).searchParams.get('access')!;
+  assert.deepEqual(await useAccess(store,access),account);
+  await assert.rejects(()=>useAccess(store,access),/expired|used/);
+  const record=await applicantDetail(store,user,result.id);
+  await correctApplication(store,user,result.id,{...record.profile,name:record.name,revision:record.revision,contactName:'Verified School Lead'} as Parameters<typeof correctApplication>[3]);
+  await store.query("INSERT INTO communication_providers(id,country,channel,driver,name,mode,priority,enabled,config,credential_ref) VALUES('test-sms','NG','text','termii','Test SMS','live',0,true,'{}','')");
+  await requestMobile(store,user,result.id,'+2348012345678');
+  await assert.rejects(()=>requestMobile(store,user,result.id,'+2348012345678'),/wait/);
+  const challenge=await one(store,'SELECT nonce FROM application_phone_challenges WHERE application_id=$1',[result.id]);
+  const valid=mobileCode(challenge!.nonce);
+  for(let i=0;i<5;i++)await assert.rejects(()=>verifyMobile(store,user,result.id,valid==='111111'?'222222':'111111'),/Incorrect/);
+  await assert.rejects(()=>verifyMobile(store,user,result.id,valid),/Incorrect/);
+  await store.query("DELETE FROM intake_limits WHERE key LIKE 'mobile-cooldown:%'");
+  await requestMobile(store,user,result.id,'+2348012345678');
+  const next=await one(store,'SELECT nonce FROM application_phone_challenges WHERE application_id=$1',[result.id]);
+  await verifyMobile(store,user,result.id,mobileCode(next!.nonce));
+  await assert.rejects(()=>verifyMobile(store,user,result.id,mobileCode(next!.nonce)),/Incorrect/);
+  await reviewApplication(store,nigeria,result.id,{action:'needs_info',note:'Please confirm the campus address.',owner:''});
+  await assert.rejects(()=>reviewApplication(store,nigeria,result.id,{action:'approve',note:'',owner:''}),/outstanding query/);
+  const pending=await applicantDetail(store,user,result.id);
+  await assert.rejects(()=>respond(store,user,result.id,'An outdated reply','stale-query'),/current review query/);
+  await respond(store,user,result.id,'The address on the application is correct.',pending.messages[0].id);
+  assert.equal((await applicantDetail(store,user,result.id)).messages.length,2);
   const first=await reviewApplication(store,nigeria,result.id,{action:'approve',note:'',owner:''});
   const retry=await reviewApplication(store,nigeria,result.id,{action:'approve',note:'',owner:''});
   assert.equal(retry.tenantId,first.tenantId);

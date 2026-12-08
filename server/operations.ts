@@ -31,7 +31,7 @@ export const marketSchema=z.object({
 }).refine(market=>market.currencies.includes(market.defaultCurrency),'The default currency must be enabled.');
 export const applicationSchema=z.object({
   country:countrySchema,name:text(),legalName:text(),type:text(),address:text(500),city:text(),contactName:text(),email,
-  phone:optionalText(40),website:optionalUrl, enrolment:z.number().int().min(0).max(1_000_000),
+  phone:z.string().trim().regex(/^\+[1-9]\d{6,14}$/,"Use an international mobile number including + and the country code."),website:optionalUrl, enrolment:z.number().int().min(0).max(1_000_000),
   modules:z.array(z.enum(modules)).min(1).max(modules.length),campuses:z.array(campusSchema).min(1).max(30),
   termsVersion:text(40),accepted:z.literal(true),documents:intakeDocuments.optional(),draftToken:z.string().max(180).optional(),
 });
@@ -81,7 +81,7 @@ export function allowedHost(url: string) {
     (process.env.APPROVED_INTEGRATION_HOSTS||'').split(',').map(name=>name.trim().toLowerCase()).includes(target.hostname);
 }
 
-export async function submitApplication(store: Store, input: z.infer<typeof applicationSchema>) {
+export async function submitApplication(store: Store, input: z.infer<typeof applicationSchema>,demoAccount?:string) {
   const objects:string[]=[];
   try {return await store.transaction(async db=>{
     const market=await one(db,'SELECT * FROM countries WHERE code=$1 FOR SHARE',[input.country]);
@@ -94,7 +94,7 @@ export async function submitApplication(store: Store, input: z.infer<typeof appl
     if(documents.length!==required.length || required.some(label=>!documents.some(file=>file.label===label)))
       throw new BadRequestException('Attach each document required for this country.');
     if(draftToken){
-      const draft=await db.query('DELETE FROM application_drafts WHERE secret_hash=$1 AND country=$2 AND email=$3 AND expires_at>now() RETURNING id',[digest(draftToken),country,email]);
+      const draft=await db.query('DELETE FROM application_drafts WHERE (secret_hash=$1 OR workspace_hash=$1) AND country=$2 AND email=$3 AND expires_at>now() RETURNING id',[digest(draftToken),country,email]);
       if(!draft.rows.length)throw new ConflictException('The draft link is expired or the country or email has changed.');
     }
     await db.query(`INSERT INTO applications(id,country,name,email,status,profile,verification_hash,verification_expires,terms_version)
@@ -106,9 +106,12 @@ export async function submitApplication(store: Store, input: z.infer<typeof appl
       await db.query('INSERT INTO attachments(id,application_id,country,object_key,filename,content_type,document_label) VALUES($1,$2,$3,$4,$5,$6,$7)',
         [id(),key,country,object,file.filename,file.type,file.label]);
     }
+    const created=await db.query('INSERT INTO applicant_accounts(id,country,email) VALUES($1,$2,$3) ON CONFLICT(country,email) DO NOTHING RETURNING id',[id(),country,email]);
     const links=await sendApplicationLink(db,{id:key,email,country},verification,true);
     await audit(db,email,'application.received',name+' started an application',country);
-    return {id:key, ...(demo?links:{})};
+    const mailbox=created.rows[0]?.id;
+    const ownDemo=demo&&(mailbox||demoAccount&&await one(db,'SELECT id FROM applicant_accounts WHERE id=$1 AND country=$2 AND email=$3',[demoAccount,country,email]));
+    return {id:key,...(ownDemo?{...links,mailbox:mailbox as string|undefined}:{})};
   });}catch(error){
     await Promise.allSettled(objects.map(async key=>{
       const linked=await one(store,'SELECT id FROM attachments WHERE object_key=$1',[key]);
@@ -120,12 +123,13 @@ export async function submitApplication(store: Store, input: z.infer<typeof appl
 
 export async function verifyApplication(store: Store, value: string) {
   return store.transaction(async db=>{
-    const result=await db.query(`UPDATE applications SET verified_at=now(),status='submitted',edit_hash=verification_hash,edit_expires=now()+interval '2 days',verification_hash=NULL,verification_expires=NULL,updated_at=now()
-      WHERE verification_hash=$1 AND verification_expires>now() AND status='unverified' RETURNING id,name,country,email`,[digest(value)]);
-    const application=result.rows[0];
-    if (!application) throw new BadRequestException('This verification link is no longer valid.');
-    await audit(db,application.email,'application.submitted',application.name+' applied',application.country);
-    return {id:application.id,name:application.name,updateUrl:'/application-update?token='+encodeURIComponent(value)};
+    const app=(await db.query(`UPDATE applications SET verified_at=now(),verification_hash=NULL,verification_expires=NULL,updated_at=now()
+      WHERE verification_hash=$1 AND verification_expires>now() AND status='unverified' RETURNING id,name,country,email`,[digest(value)])).rows[0];
+    if(!app)throw new BadRequestException('This verification link is no longer valid.');
+    const account=(await db.query(`INSERT INTO applicant_accounts(id,country,email) VALUES($1,$2,$3)
+      ON CONFLICT(country,email) DO UPDATE SET email=EXCLUDED.email RETURNING id,email`,[id(),app.country,app.email.toLowerCase()])).rows[0];
+    await audit(db,app.email,'application.email_verified',app.name+' verified its contact email',app.country);
+    return {id:app.id,account:{id:String(account.id),email:String(account.email)},updateUrl:'/onboarding?application='+app.id};
   });
 }
 
@@ -155,6 +159,8 @@ export async function reviewApplication(store: Store, actor: Actor, key: string,
     if (['reject','needs_info','withdraw'].includes(input.action) && !input.note) throw new BadRequestException('Add a reason for this decision.');
     let tenantId:string|undefined;
     if (input.action==='approve') {
+      if(!application.mobile_verified_at)throw new ConflictException('The school must verify its mobile number before approval.');
+      if(application.status==='needs_info')throw new ConflictException('The school must respond to the outstanding query before approval.');
       if (!application.owner && !input.owner) input.owner=actor.email;
       const deployment=await one(db,'SELECT id FROM deployments WHERE country=$1',[application.country]);
       tenantId=id();
@@ -169,10 +175,9 @@ export async function reviewApplication(store: Store, actor: Actor, key: string,
     const next: Record<string,string>={approve:'approved',reject:'rejected',needs_info:'needs_info',withdraw:'withdrawn',assign:application.status};
     await db.query('UPDATE applications SET status=$2,owner=COALESCE(NULLIF($3,\'\'),owner),note=$4,updated_at=now() WHERE id=$1',[key,next[input.action],input.owner||actor.email,input.note||null]);
     if (input.action==='needs_info') {
-      const edit=token();
-      await db.query("UPDATE applications SET edit_hash=$2,edit_expires=now()+interval '14 days' WHERE id=$1",[key,digest(edit)]);
-      await notify(db,'review:'+id(),application.email,'School application details requested',input.note+'\n\n'+
-        (process.env.PUBLIC_URL||'http://localhost:3000')+'/application-update?token='+encodeURIComponent(edit),application.country);
+      await db.query("INSERT INTO application_messages(id,application_id,sender,body) VALUES($1,$2,'reviewer',$3)",[id(),key,input.note]);
+      await notify(db,'review:'+id(),application.email,'School application details requested',input.note+'\n\nSign in to reply or upload documents. '+
+        (process.env.PUBLIC_URL||'http://localhost:3000')+'/onboarding',application.country);
     } else if (input.action==='reject') {
       await notify(db,'review:'+id(),application.email,'School application decision',input.note,application.country);
     }

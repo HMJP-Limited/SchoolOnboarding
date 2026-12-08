@@ -49,7 +49,9 @@ export function assertSafeOrigin(req: Request) {
 }
 
 export async function session(req: Request, store: Store): Promise<Actor | undefined> {
-  const sid = read<{ subject:string; email:string; expiry:number; demoRole?:string }>(readCookie(req,cookie));
+  const sid = read<{ subject:string; email:string; expiry:number; applicantId?:string; demoRole?:string }>(readCookie(req,cookie));
+  if(sid?.demoRole==='signed-out')return;
+  if(sid?.applicantId)return {subject:sid.subject,email:sid.email,applicantId:sid.applicantId,memberships:[]};
   if (demo && (!sid || sid.demoRole)) {
     if (sid?.demoRole === 'school') return {subject:'demo-school',email:'school1@example.test',memberships:[{role:'school_owner',tenant_id:'demo-school-1',country:'NG'}]};
     if (sid?.demoRole === 'nigeria') return {subject:'demo-nigeria',email:'nigeria@example.test',memberships:[{role:'ops',tenant_id:null,country:'NG'}]};
@@ -63,6 +65,19 @@ export async function actor(req: Request, store: Store) {
   const person = await session(req,store);
   if (!person) throw new UnauthorizedException('Sign in to continue.');
   return person;
+}
+export function demoMailbox(req:Request){
+  return demo?read<{account:string;expiry:number}>(readCookie(req,'ops_demo_mailbox'))?.account:undefined;
+}
+export function rememberDemoMailbox(res:Response,account:string){
+  if(demo)res.setHeader('Set-Cookie',cookieValue('ops_demo_mailbox',sign({account,expiry:Date.now()+14*86400000}),14*86400));
+}
+export function applicantSession(res:Response,account:{id:string;email:string}){
+  res.setHeader('Set-Cookie',cookieValue(cookie,sign({subject:'applicant:'+account.id,email:account.email,applicantId:account.id,expiry:Date.now()+lifetime*1000}),lifetime));
+}
+export function mobileCode(nonce:string){
+  const number=createHmac('sha256',authSecret).update('onboarding-mobile:'+nonce).digest().readUInt32BE();
+  return (number%1_000_000).toString().padStart(6,'0');
 }
 export function demoSession(role: string, res: Response) {
   if (!demo || !['school','nigeria','owner'].includes(role)) throw new ForbiddenException();
@@ -103,13 +118,15 @@ export async function finishLogin(req: Request,res: Response,store: Store) {
   const email=payload.email.toLowerCase();
   await store.query(`UPDATE memberships SET subject=$1,first_seen_at=COALESCE(first_seen_at,now())
     WHERE revoked_at IS NULL AND (subject=$1 OR subject IS NULL AND email=$2 AND invite_hash IS NULL)`,[payload.sub,email]);
+  await store.query('UPDATE applications SET verified_at=now(),verification_hash=NULL,verification_expires=NULL WHERE lower(email)=$1 AND verified_at IS NULL',[email]);
   res.setHeader('Set-Cookie',[
     cookieValue('ops_oidc','',0),cookieValue(cookie,sign({subject:payload.sub,email,expiry:Date.now()+lifetime*1000}),lifetime),
   ]);
   res.redirect(saved.returnTo);
 }
-export function logout(res: Response) {
-  res.setHeader('Set-Cookie',cookieValue(cookie,'',0));
+export function logout(res: Response, applicant=false) {
+  res.setHeader('Set-Cookie',demo&&applicant?cookieValue(cookie,sign({demoRole:'signed-out',expiry:Date.now()+lifetime*1000}),lifetime):cookieValue(cookie,'',0));
+  if(applicant)return {ok:true};
   if(!issuer)return {ok:true};
   const end=new URL(issuer+'/protocol/openid-connect/logout');
   end.searchParams.set('client_id',client);

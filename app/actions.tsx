@@ -13,8 +13,8 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
   const getMarket=(country:string)=>data.countries.find((item:Item)=>item.code===country);
   async function application(item:Item,inviteUrl?:string,deliveryError?:string) {
     const path='/v1/applications/'+item.id;
-    const [files,delivery]=await Promise.all([
-      api<Item[]>(path+'/files').catch(()=>[]),api<Item[]>(path+'/delivery').catch(()=>[])
+    const [files,delivery,messages]=await Promise.all([
+      api<Item[]>(path+'/files').catch(()=>[]),api<Item[]>(path+'/delivery').catch(()=>[]),api<Item[]>(path+'/messages').catch(()=>[])
     ]);
     async function resend(kind:string) {
       const result=await run(path+'/resend',{kind},'Email queued.');
@@ -28,20 +28,23 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
         <div><small>Estimated enrolment</small><strong>{item.profile.enrolment}</strong></div>
         <div><small>Requested modules</small><strong>{item.profile.modules.join(', ')}</strong></div>
         {item.duplicate&&editable&&<p className="notice full">A school with this name already exists. Add a verification reason before approving.</p>}
+        <div><small>Email verification</small><strong>{item.verified_at?'Verified':'Pending'}</strong></div>
+        <div><small>Mobile verification</small><strong>{item.mobile_verified_at?'Verified':'Pending'}</strong><span>{item.profile.phone}</span></div>
+        {messages.map(message=><div className="full" key={message.id}><small>{message.sender==='school'?'School reply':'Reviewer query'}</small><p className="preserve">{message.body}</p></div>)}
         {item.note&&<p className="notice full">{item.note}</p>}
         {item.profile.additionalInformation&&<p className="preserve full">{item.profile.additionalInformation}</p>}
-        {files.map(file=><a className="subtle" href={'/api/v1/attachments/'+file.id} key={file.id}>{file.document_label?file.document_label+' · ':''}{file.filename} ↓</a>)}
+        {files.map(file=><a className="subtle" href={'/api/v1/attachments/'+file.id} key={file.id}>{file.document_label?file.document_label+' · ':''}{file.filename}{file.superseded?' (previous version)':''} ↓</a>)}
         <div className="full"><small>Onboarding email activity</small>{deliveryError&&<p className="error" role="alert">{deliveryError}</p>}
           {delivery.length?delivery.map((message,i)=><div className="inline-tools" key={i}>{title(message.kind)} <Badge value={message.state}/> {date(message.available_at)}</div>):<span>No recorded email deliveries.</span>}
           <div className="inline-tools">
-            {item.status==='unverified'&&<button type="button" className="button secondary small" onClick={()=>void resend('verification').catch(error=>application(item,undefined,error.message))}>Resend verification</button>}
+            {!item.verified_at&&item.status==='unverified'&&<button type="button" className="button secondary small" onClick={()=>void resend('verification').catch(error=>application(item,undefined,error.message))}>Resend verification</button>}
             {item.status==='approved'&&!item.owner_joined&&<button type="button" className="button secondary small" onClick={()=>void resend('invitation').catch(error=>application(item,undefined,error.message))}>Resend owner invitation</button>}
             <button type="button" className="button secondary small" onClick={()=>void resend('status').catch(error=>application(item,undefined,error.message))}>Email status link</button>
             {inviteUrl&&<a href={inviteUrl}>Open demo invitation</a>}
           </div>
         </div>
       </div>,
-      ...(editable?{fields:[choose('action','Review decision',['approve','needs_info','reject','assign','withdraw']),field('owner','Assigned operator',item.owner||data.actor.email,false),note('note','Review note')],
+      ...(editable?{fields:[choose('action','Review decision',[...(item.mobile_verified_at&&item.status==='submitted'?['approve']:[]),'needs_info','reject','assign','withdraw']),field('owner','Assigned operator',item.owner||data.actor.email,false),note('note','Review note')],
         submit:'Save review',onSubmit:async (values:Item)=>{await run('/v1/applications/'+item.id+'/review',values,'Application review saved.');}}:{cancel:'Close'}),
     });
   }

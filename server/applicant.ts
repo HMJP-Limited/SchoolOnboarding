@@ -1,0 +1,150 @@
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { z } from 'zod';
+import { demo, id, json, one, type Database, type Row, type Store } from './db';
+import { mobileCode, token } from './auth';
+import { audit, job, notify } from './events';
+import { digest, same, type Actor } from './policy';
+import { intakeAllowance, intakeRecoverySchema, publicLink } from './intake';
+import { applicationSchema } from './operations';
+import { deleteObject, media, writeAttachment } from './files';
+
+export const corrections=applicationSchema.pick({name:true,legalName:true,type:true,city:true,address:true,contactName:true,website:true,enrolment:true,modules:true,campuses:true}).extend({revision:z.number().int().nonnegative()});
+export const mobileNumber=applicationSchema.shape.phone;
+export const upload=z.object({label:z.string().trim().min(1).max(100),replace:z.string().max(180).optional(),filename:z.string().trim().min(1).max(180),type:z.enum(media),data:z.string().min(1).max(2_800_000)});
+const owned=`FROM applications a JOIN applicant_accounts c ON c.country=a.country AND c.email=lower(a.email)
+  WHERE c.email=$1 AND ($2::text IS NULL OR c.id=$2)`;
+function identity(user:Actor){
+  if(!user.applicantId&&demo&&['demo-owner','demo-nigeria','demo-school'].includes(user.subject))throw new UnauthorizedException('Sign in to your applicant account.');
+  return [user.email.toLowerCase(),user.applicantId||null];
+}
+async function application(db:Database,user:Actor,key:string,edit=false){
+  const app=await one(db,'SELECT a.* '+owned+' AND a.id=$3'+(edit?' FOR UPDATE OF a':''),[...identity(user),key]);
+  if(!app)throw new NotFoundException('Application not found.');
+  if(edit&&!['unverified','submitted','needs_info'].includes(app.status))throw new ConflictException('This application is closed for changes.');
+  if(edit&&!app.verified_at)throw new ForbiddenException('Verify your application email first.');
+  return app;
+}
+export async function requestAccess(store:Store,input:z.infer<typeof intakeRecoverySchema>,demoAccount?:string){
+  return store.transaction(async db=>{
+    if(!await intakeAllowance(db,'applicant-login',input.country+':'+input.email,4,900))return {queued:true};
+    const account=await one(db,'SELECT id FROM applicant_accounts WHERE country=$1 AND email=$2',[input.country,input.email]);
+    if(account){
+      const secret=token();
+      await db.query("DELETE FROM applicant_signins WHERE expires_at<=now()");
+      await db.query("INSERT INTO applicant_signins VALUES($1,$2,now()+interval '15 minutes')",[digest(secret),account.id]);
+      await notify(db,'applicant-login:'+id(),input.email,'Sign in to your school application','Open your applicant workspace using this single-use link within 15 minutes. '+publicLink('/onboarding?access='+secret),input.country);
+      if(demo&&demoAccount===account.id)return {queued:true,demoLink:'/onboarding?access='+secret};
+    }
+    return {queued:true};
+  });
+}
+export async function useAccess(store:Store,secret:string){
+  return store.transaction(async db=>{
+    const access=await one(db,'DELETE FROM applicant_signins WHERE secret_hash=$1 AND expires_at>now() RETURNING account_id',[digest(secret)]);
+    if(!access)throw new UnauthorizedException('This link has expired or was already used. Request another sign-in email.');
+    const account=await one(db,'SELECT id,country,email FROM applicant_accounts WHERE id=$1',[access.account_id]);
+    await db.query('UPDATE applications SET verified_at=now(),verification_hash=NULL,verification_expires=NULL WHERE country=$1 AND lower(email)=$2 AND verified_at IS NULL',[account!.country,account!.email]);
+    return {id:String(account!.id),email:String(account!.email)};
+  });
+}
+export async function applicantList(db:Database,user:Actor){
+  return (await db.query('SELECT a.id,a.country,a.name,a.status '+owned+' ORDER BY a.created_at DESC',identity(user))).rows;
+}
+const ownedDrafts=`FROM application_drafts d JOIN applicant_accounts c ON c.country=d.country AND c.email=d.email
+  WHERE c.email=$1 AND ($2::text IS NULL OR c.id=$2) AND d.expires_at>now()`;
+export async function workspaceDrafts(db:Database,user:Actor){
+  return (await db.query("SELECT d.id,d.country,d.fields->>'name' AS name,d.expires_at "+ownedDrafts+' ORDER BY d.expires_at DESC',identity(user))).rows;
+}
+export async function resumeDraft(db:Database,user:Actor,key:string){
+  const secret=token();
+  const draft=await one(db,'UPDATE application_drafts SET workspace_hash=$4 WHERE id IN (SELECT d.id '+ownedDrafts+' AND d.id=$3) RETURNING id',[...identity(user),key,digest(secret)]);
+  if(!draft)throw new NotFoundException('Draft not found.');
+  return {url:'/apply?draft='+encodeURIComponent(secret)};
+}
+export async function thread(db:Database,key:string){
+  return (await db.query('SELECT id,sender,body,created_at FROM application_messages WHERE application_id=$1 ORDER BY created_at,id',[key])).rows;
+}
+export async function applicantDetail(db:Database,user:Actor,key:string){
+  const a=await application(db,user,key);
+  const files=await db.query(`SELECT f.id,f.filename,f.document_label FROM attachments f WHERE f.application_id=$1 AND NOT EXISTS
+    (SELECT 1 FROM attachments newer WHERE newer.replaces_id=f.id) ORDER BY f.document_label,f.filename`,[key]);
+  return {id:a.id,name:a.name,country:a.country,email:a.email,profile:a.profile,status:a.status,revision:a.edit_revision,
+    emailVerified:!!a.verified_at,mobileVerified:!!a.mobile_verified_at,files:files.rows,messages:await thread(db,key)};
+}
+export async function correctApplication(store:Store,user:Actor,key:string,input:z.infer<typeof corrections>){
+  return store.transaction(async db=>{
+    const a=await application(db,user,key,true);
+    const {revision,name,...fields}=input;
+    if(a.edit_revision!==revision)throw new ConflictException('The details have changed. Refresh and review the latest version.');
+    await db.query('UPDATE applications SET name=$2,profile=profile||$3::jsonb,updated_at=now(),edit_revision=edit_revision+1 WHERE id=$1',[key,name,json(fields)]);
+    await audit(db,user.email,'application.corrected',name+' updated its registration details',a.country);
+    return {ok:true};
+  });
+}
+export async function respond(store:Store,user:Actor,key:string,body:string,queryId:string){
+  return store.transaction(async db=>{
+    const a=await application(db,user,key,true);
+    const query=await one(db,"SELECT id FROM application_messages WHERE application_id=$1 AND sender='reviewer' ORDER BY created_at DESC,id DESC LIMIT 1",[key]);
+    if(a.status!=='needs_info'||query?.id!==queryId)throw new ConflictException('Refresh to view the current review query.');
+    await db.query("INSERT INTO application_messages(id,application_id,sender,body) VALUES($1,$2,'school',$3)",[id(),key,body]);
+    await db.query("UPDATE applications SET status='submitted',note=NULL,updated_at=now() WHERE id=$1",[key]);
+    await audit(db,user.email,'application.responded',a.name+' responded to the review team',a.country);
+    return {ok:true};
+  });
+}
+export async function saveDocument(store:Store,user:Actor,key:string,input:z.infer<typeof upload>){
+  let object:string|undefined;
+  try{return await store.transaction(async db=>{
+    const a=await application(db,user,key,true);
+    let label=input.label;
+    if(input.replace){
+      const previous=await one(db,`SELECT document_label FROM attachments f WHERE id=$1 AND application_id=$2
+        AND NOT EXISTS(SELECT 1 FROM attachments n WHERE n.replaces_id=f.id)`,[input.replace,key]);
+      if(!previous)throw new ConflictException('Choose a current document from this application.');
+      label=previous.document_label||label;
+    }
+    if(!await intakeAllowance(db,'applicant-upload',key,50,86400))throw new BadRequestException('Daily document upload limit reached.');
+    object=await writeAttachment(a.country,input.type,input.data);
+    await db.query('INSERT INTO attachments(id,application_id,country,object_key,filename,content_type,document_label,replaces_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+      [id(),key,a.country,object,input.filename,input.type,label,input.replace||null]);
+    await audit(db,user.email,input.replace?'application.document_replaced':'application.document_added',a.name+' · '+label,a.country);
+    return {ok:true};
+  });}catch(error){
+    if(object&&!await one(store,'SELECT id FROM attachments WHERE object_key=$1',[object]))await deleteObject(object);
+    throw error;
+  }
+}
+export async function applicantFile(db:Database,user:Actor,key:string,fileId:string){
+  await application(db,user,key);
+  const file=await one(db,'SELECT * FROM attachments WHERE application_id=$1 AND id=$2',[key,fileId]);
+  if(!file)throw new NotFoundException('Document not found.');
+  return file;
+}
+export async function requestMobile(store:Store,user:Actor,key:string,phone:string){
+  return store.transaction(async db=>{
+    const a=await application(db,user,key,true);
+    if(!demo&&!await one(db,"SELECT id FROM communication_providers WHERE country IN ($1,'') AND enabled AND channel='text' AND mode='live' LIMIT 1",[a.country]))
+      throw new ConflictException('SMS verification is temporarily unavailable. Please try again later.');
+    if(!await intakeAllowance(db,'mobile-cooldown',key,1,60)||!await intakeAllowance(db,'mobile-hour',key,5,3600)||!await intakeAllowance(db,'mobile-recipient',phone,5,3600))
+      throw new BadRequestException('Please wait before requesting another code.');
+    const nonce=token();
+    await db.query(`INSERT INTO application_phone_challenges VALUES($1,$2,$3,now()+interval '10 minutes',0)
+      ON CONFLICT(application_id) DO UPDATE SET nonce=EXCLUDED.nonce,phone=EXCLUDED.phone,expires_at=EXCLUDED.expires_at,attempts=0`,[key,nonce,phone]);
+    await job(db,'text','mobile-code:'+id(),{to:phone,applicationId:key,challenge:nonce},a.country);
+    return {sent:true,...(demo?{demoCode:mobileCode(nonce)}:{})};
+  });
+}
+export async function verifyMobile(store:Store,user:Actor,key:string,code:string){
+  const ok=await store.transaction(async db=>{
+    const a=await application(db,user,key,true);
+    const c=await one(db,'UPDATE application_phone_challenges SET attempts=attempts+1 WHERE application_id=$1 AND expires_at>now() AND attempts<5 RETURNING nonce,phone',[key]);
+    if(!c||!same(code,mobileCode(c.nonce)))return false;
+    await db.query(`UPDATE applications SET profile=profile||$2::jsonb,mobile_verified_at=now(),updated_at=now(),edit_revision=edit_revision+1,
+      status=CASE WHEN status='unverified' THEN 'submitted' ELSE status END WHERE id=$1`,[key,json({phone:c.phone})]);
+    await db.query('DELETE FROM application_phone_challenges WHERE application_id=$1',[key]);
+    await audit(db,user.email,'application.mobile_verified',a.name+' verified its mobile number',a.country);
+    return true;
+  });
+  if(!ok)throw new BadRequestException('Incorrect or expired code. Try again or request a new code.');
+  return {ok:true};
+}
