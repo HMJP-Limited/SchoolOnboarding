@@ -49,9 +49,13 @@ export function assertSafeOrigin(req: Request) {
 }
 
 export async function session(req: Request, store: Store): Promise<Actor | undefined> {
-  const sid = read<{ subject:string; email:string; expiry:number; applicantId?:string; demoRole?:string }>(readCookie(req,cookie));
+  const sid = read<{ subject:string; email:string; expiry:number; applicantId?:string; version?:number; demoRole?:string }>(readCookie(req,cookie));
   if(sid?.demoRole==='signed-out')return;
-  if(sid?.applicantId)return {subject:sid.subject,email:sid.email,applicantId:sid.applicantId,memberships:[]};
+  if(sid?.applicantId){
+    const match=await store.query('SELECT id FROM applicant_accounts WHERE id=$1 AND email=$2 AND session_version=$3',[sid.applicantId,sid.email,sid.version??0]);
+    if(!match.rows.length)return;
+    return {subject:sid.subject,email:sid.email,applicantId:sid.applicantId,memberships:[]};
+  }
   if (demo && (!sid || sid.demoRole)) {
     if (sid?.demoRole === 'school') return {subject:'demo-school',email:'school1@example.test',memberships:[{role:'school_owner',tenant_id:'demo-school-1',country:'NG'}]};
     if (sid?.demoRole === 'nigeria') return {subject:'demo-nigeria',email:'nigeria@example.test',memberships:[{role:'ops',tenant_id:null,country:'NG'}]};
@@ -72,8 +76,8 @@ export function demoMailbox(req:Request){
 export function rememberDemoMailbox(res:Response,account:string){
   if(demo)res.setHeader('Set-Cookie',cookieValue('ops_demo_mailbox',sign({account,expiry:Date.now()+14*86400000}),14*86400));
 }
-export function applicantSession(res:Response,account:{id:string;email:string}){
-  res.setHeader('Set-Cookie',cookieValue(cookie,sign({subject:'applicant:'+account.id,email:account.email,applicantId:account.id,expiry:Date.now()+lifetime*1000}),lifetime));
+export function applicantSession(res:Response,account:{id:string;email:string;version:number}){
+  res.setHeader('Set-Cookie',cookieValue(cookie,sign({subject:'applicant:'+account.id,email:account.email,applicantId:account.id,version:account.version,expiry:Date.now()+lifetime*1000}),lifetime));
 }
 export function mobileCode(nonce:string){
   const number=createHmac('sha256',authSecret).update('onboarding-mobile:'+nonce).digest().readUInt32BE();

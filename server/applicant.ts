@@ -24,7 +24,8 @@ async function application(db:Database,user:Actor,key:string,edit=false){
   if(edit&&!app.verified_at)throw new ForbiddenException('Verify your application email first.');
   return app;
 }
-export async function requestAccess(store:Store,input:z.infer<typeof intakeRecoverySchema>,demoAccount?:string){
+export const applicantLogin=intakeRecoverySchema.extend({next:z.string().regex(/^\/onboarding(?:\/[a-z-]+)?(?:\?application=[\w-]+)?$/).max(250).optional()});
+export async function requestAccess(store:Store,input:z.infer<typeof applicantLogin>,demoAccount?:string){
   return store.transaction(async db=>{
     if(!await intakeAllowance(db,'applicant-login',input.country+':'+input.email,4,900))return {queued:true};
     const account=await one(db,'SELECT id FROM applicant_accounts WHERE country=$1 AND email=$2',[input.country,input.email]);
@@ -32,8 +33,9 @@ export async function requestAccess(store:Store,input:z.infer<typeof intakeRecov
       const secret=token();
       await db.query("DELETE FROM applicant_signins WHERE expires_at<=now()");
       await db.query("INSERT INTO applicant_signins VALUES($1,$2,now()+interval '15 minutes')",[digest(secret),account.id]);
-      await notify(db,'applicant-login:'+id(),input.email,'Sign in to your school application','Open your applicant workspace using this single-use link within 15 minutes. '+publicLink('/onboarding?access='+secret),input.country);
-      if(demo&&demoAccount===account.id)return {queued:true,demoLink:'/onboarding?access='+secret};
+      const path='/onboarding?access='+secret+(input.next&&input.next!=='/onboarding'?'&next='+encodeURIComponent(input.next):'');
+      await notify(db,'applicant-login:'+id(),input.email,'Sign in to your school application','Open your applicant workspace using this single-use link within 15 minutes. '+publicLink(path),input.country);
+      if(demo&&demoAccount===account.id)return {queued:true,demoLink:path};
     }
     return {queued:true};
   });
@@ -42,9 +44,31 @@ export async function useAccess(store:Store,secret:string){
   return store.transaction(async db=>{
     const access=await one(db,'DELETE FROM applicant_signins WHERE secret_hash=$1 AND expires_at>now() RETURNING account_id',[digest(secret)]);
     if(!access)throw new UnauthorizedException('This link has expired or was already used. Request another sign-in email.');
-    const account=await one(db,'SELECT id,country,email FROM applicant_accounts WHERE id=$1',[access.account_id]);
+    const account=await one(db,'SELECT id,country,email,session_version FROM applicant_accounts WHERE id=$1',[access.account_id]);
     await db.query('UPDATE applications SET verified_at=now(),verification_hash=NULL,verification_expires=NULL WHERE country=$1 AND lower(email)=$2 AND verified_at IS NULL',[account!.country,account!.email]);
-    return {id:String(account!.id),email:String(account!.email)};
+    return {id:String(account!.id),email:String(account!.email),version:Number(account!.session_version)};
+  });
+}
+const accountScope='email=$1 AND ($2::text IS NULL OR id=$2)';
+export async function applicantAccounts(db:Database,user:Actor){
+  return (await db.query('SELECT id,email,country,display_name,job_title,created_at FROM applicant_accounts WHERE '+accountScope+' ORDER BY country',identity(user))).rows;
+}
+export const applicantProfile=z.object({displayName:z.string().trim().min(1).max(100),jobTitle:z.string().trim().max(100)});
+export async function saveApplicantProfile(store:Store,user:Actor,key:string,input:z.infer<typeof applicantProfile>){
+  return store.transaction(async db=>{
+    const account=await one(db,'UPDATE applicant_accounts SET display_name=$4,job_title=$5 WHERE '+accountScope+' AND id=$3 RETURNING country',[...identity(user),key,input.displayName,input.jobTitle]);
+    if(!account)throw new NotFoundException('Account not found.');
+    await audit(db,user.email,'applicant.profile_updated','Applicant profile updated',account.country);
+    return {ok:true};
+  });
+}
+export async function endApplicantSessions(store:Store,user:Actor,key:string){
+  return store.transaction(async db=>{
+    const account=await one(db,'UPDATE applicant_accounts SET session_version=session_version+1 WHERE '+accountScope+' AND id=$3 RETURNING country',[...identity(user),key]);
+    if(!account)throw new NotFoundException('Account not found.');
+    await db.query('DELETE FROM applicant_signins WHERE account_id=$1',[key]);
+    await audit(db,user.email,'applicant.sessions_ended','Applicant signed out all email-link sessions',account.country);
+    return {ok:true,endedCurrent:user.applicantId===key};
   });
 }
 export async function applicantList(db:Database,user:Actor){

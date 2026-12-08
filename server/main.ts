@@ -22,7 +22,7 @@ import { contentList,contentSchema,inboundReply,postReply,replySchema,saveConten
 import { exportSchema,exportStatus,fetchExport,requestExport } from './exports';
 import { invoiceDocument } from './documents';
 import { handleMcp,protectedResource } from './mcp';
-import { applicantList, workspaceDrafts, resumeDraft, applicantDetail, applicantFile, corrections, correctApplication, mobileNumber, requestAccess, requestMobile, respond, saveDocument, thread, upload, useAccess, verifyMobile } from './applicant';
+import { applicantLogin, applicantAccounts, applicantProfile, saveApplicantProfile, endApplicantSessions, applicantList, workspaceDrafts, resumeDraft, applicantDetail, applicantFile, corrections, correctApplication, mobileNumber, requestAccess, requestMobile, respond, saveDocument, thread, upload, useAccess, verifyMobile } from './applicant';
 import { startWorker } from './worker';
 import { importSettlements,reviewSettlement,settlementImport,settlementReview,settlements } from './settlements';
 import { saveSupportRule,supportRule,supportRules } from './support-routing';
@@ -93,7 +93,7 @@ async function handle(req:Request,res:Response) {
       applicantSession(res,await useAccess(store,linkSchema.parse(req.body).token));
       return {ok:true};
     }
-    if(!action)return requestAccess(store,intakeRecoverySchema.parse(req.body),demoMailbox(req));
+    if(!action)return requestAccess(store,applicantLogin.parse(req.body),demoMailbox(req));
   }
   if(area==='payments' && key==='webhook' && action && method==='POST') return paymentWebhook(store,action,req);
   if(area==='sms-deployments'&&key&&action==='connection'&&method==='GET')return deploymentIdentity(store,req,key);
@@ -113,7 +113,15 @@ async function handle(req:Request,res:Response) {
   if(area==='communications'&&key==='inbound'&&action&&method==='POST')return inboundReply(store,action,req);
   const user=await actor(req,store);
   if(area==='applicant'){
-    if(!key&&method==='GET')return {applications:await applicantList(store,user),drafts:await workspaceDrafts(store,user)};
+    if(!key&&method==='GET')return {accounts:await applicantAccounts(store,user),applications:await applicantList(store,user),drafts:await workspaceDrafts(store,user)};
+    if(key==='accounts'&&action&&method==='POST'){
+      if(next==='profile')return saveApplicantProfile(store,user,action,applicantProfile.parse(req.body));
+      if(next==='end-sessions'){
+        const result=await endApplicantSessions(store,user,action);
+        if(result.endedCurrent)logout(res,true);
+        return result;
+      }
+    }
     if(key==='drafts'&&action&&method==='POST')return resumeDraft(store,user,action);
     if(key&&!action&&method==='GET')return applicantDetail(store,user,key);
     if(key&&method==='POST'){

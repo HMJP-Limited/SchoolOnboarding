@@ -2,10 +2,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardList, CreditCard, Globe2, Headphones, LayoutDashboard, Menu, Plus, ReceiptText, Server, Settings2, ShieldCheck, SquareChartGantt, Users, Webhook, X } from 'lucide-react';
+import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardList, CreditCard, Globe2, Headphones, LayoutDashboard, Plus, ReceiptText, Server, Settings2, ShieldCheck, SquareChartGantt, Users, Webhook, X } from 'lucide-react';
 import { actions } from './actions';
 import { useBrand } from './branding';
 import { api, Avatar, Badge, Brand, Country, date, download, Empty, Export, flag, Go, LinkButton, Modal, SearchField, Table, title, type Item, type ModalData } from './components';
+import { WorkspaceShell } from './workspace-shell';
 import { ApplicantWorkspace } from './applicant-workspace';
 import { Apply, ApplicationStatus, Confirm, InterswitchCheckout, PublicShell, SignIn } from './public';
 import { Billing, Reports, SchoolDetails, Settings, Support } from './views';
@@ -58,12 +59,12 @@ export default function Portal() {
   const [status,setStatus]=useState(0);
   const [modal,setModal]=useState<ModalData>();
   const [toast,setToast]=useState('');
-  const [mobile,setMobile]=useState(false);
   const [profile,setProfile]=useState(false);
   const [notifications,setNotifications]=useState(false);
   const {setScope}=useBrand();
   useEffect(()=>{setScope(country||'global');},[country,setScope]);
-  const publicRoute=['/onboarding','/apply','/application-status','/sign-in','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
+  const onboarding=pathname==='/onboarding'||pathname.startsWith('/onboarding/');
+  const publicRoute=onboarding||['/apply','/application-status','/sign-in','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
   const reload=useCallback(async (market?:string)=>{
     const result=await api('/v1/dashboard'+(market?'?country='+market:''));
     if(!market)setAllCountries(result.countries);
@@ -92,7 +93,7 @@ export default function Portal() {
   if(pathname==='/application-status')return <ApplicationStatus token={query.get('token')||''}/>;
   if(pathname==='/sign-in')return <SignIn continuation={query.get('return')||'/'} problem={query.get('problem')||''}/>;
   if(pathname==='/checkout-interswitch')return <InterswitchCheckout route={query.get('route')||''} reference={query.get('reference')||''}/>;
-  if(pathname==='/onboarding'||pathname==='/application-update')return <ApplicantWorkspace key={query.toString()} access={query.get('access')||''} initial={query.get('application')||''}/>;
+  if(onboarding||pathname==='/application-update')return <ApplicantWorkspace key={pathname+query.toString()} page={onboarding?pathname.slice('/onboarding/'.length):''} access={query.get('access')||''} initial={query.get('application')||''}/>;
   if(pathname==='/verify'||pathname==='/invite'||pathname==='/checkout-return')return <Confirm kind={pathname.slice(1) as 'verify'|'invite'|'checkout-return'} token={query.get('token')||''}
     resume={{route:query.get('route')||'',reference:query.get('reference')||'',transaction:query.get('transaction_id')||undefined}}/>;
   if(!data && !error)return <main className="loading"><span className="spinner"/>Loading SchoolOps…</main>;
@@ -132,29 +133,22 @@ export default function Portal() {
   else if(section==='/settings'&&operator&&pathname.split('/')[2]==='providers'&&pathname.split('/')[3])view=<ProviderEditor data={{...data,countries:labels}} identifier={pathname.split('/')[3]} channel={pathname.split('/')[4]} run={run}/>;
   else if(section==='/settings'&&operator)view=<Settings {...{data,run}} show={setModal} initialTab={query.get('tab')||undefined}/>;
   else view=<Empty text="This page is outside your account scope."/>;
-  return <div className="shell">
-    {mobile&&<button className="mobile-scrim" aria-label="Close navigation" onClick={()=>setMobile(false)}/>}
-    <aside className={'sidebar '+(mobile?'mobile-visible':'')}><Link href="/" className="logo-link" onClick={()=>setMobile(false)}><Brand/></Link>
-      <div className="workspace-label">{operator?'OPERATIONS WORKSPACE':'SCHOOL WORKSPACE'}</div>
-      <nav aria-label="Main navigation">{menu.map((item,index)=><Link key={item.href} href={item.href} className={'nav-link '+(section===item.href?'selected ':'')+(index===5?'nav-break':'')} onClick={()=>setMobile(false)}>
-        <item.icon size={18} strokeWidth={1.85}/><span>{item.label}</span>{item.href==='/applications'&&pending.length>0&&<span className="nav-count">{pending.length}</span>}
-      </Link>)}</nav>
-      <div className="sidebar-foot"><Link href={operator?'/support':'/support'} className="help"><Headphones size={17}/><span>Support desk</span><ArrowUpRight size={14}/></Link>
+  return <><WorkspaceShell home="/" label={operator?'OPERATIONS WORKSPACE':'SCHOOL WORKSPACE'} current={section} title={names[section]||'Portal'}
+    links={menu.map((item,index)=>({...item,divider:index===5,count:item.href==='/applications'?pending.length:0}))}
+    footer={<><Link href="/support" className="help"><Headphones size={17}/><span>Support desk</span><ArrowUpRight size={14}/></Link>
         <div className="user-wrap">
           {profile&&<div className="profile-menu">{data.actor.demo?<><p>Demo access</p>
             <button onClick={()=>void role('owner')}>Operations admin</button><button onClick={()=>void role('nigeria')}>Nigeria operator</button><button onClick={()=>void role('school')}>School administrator</button></>:<button onClick={()=>void api('/auth/logout',{}).then(result=>window.location.assign(result.logoutUrl||'/'))}>Sign out</button>}</div>}
           <button className="user-button" aria-expanded={profile} onClick={()=>setProfile(!profile)}><span className="user-avatar">{brandName(data.actor.email).slice(0,2).toUpperCase()}</span><span><strong>{brandName(data.actor.email)}</strong><small>{operator?'Company portal':'School portal'}</small></span><ChevronDown size={14}/></button>
-        </div></div>
-    </aside>
-    <div className="workspace"><header className="topbar"><div className="crumb"><button className="icon-button mobile-toggle" aria-label="Open navigation" onClick={()=>setMobile(true)}><Menu size={21}/></button><span>Workspace</span><ChevronRight size={14}/><strong>{names[section]||'Portal'}</strong></div>
-      <div className="top-actions"><label className="market-select"><Globe2 size={15}/><select aria-label="Filter by country" value={country} onChange={event=>setCountry(event.target.value)}><option value="">All countries</option>{labels.map(c=><option key={c.code} value={c.code}>{flag(c.code)} {c.name}</option>)}</select><ChevronDown size={14}/></label>
+        </div></>}
+    actions={<><label className="market-select"><Globe2 size={15}/><select aria-label="Filter by country" value={country} onChange={event=>setCountry(event.target.value)}><option value="">All countries</option>{labels.map(c=><option key={c.code} value={c.code}>{flag(c.code)} {c.name}</option>)}</select><ChevronDown size={14}/></label>
         <div className="notification-wrap"><button className="icon-button bell" aria-label="Notifications" aria-expanded={notifications} onClick={()=>setNotifications(!notifications)}><Bell size={19}/>{Boolean(pending.length)&&<span/>}</button>
           {notifications&&<div className="notifications"><h3>Notifications</h3>{pending.length?<Link onClick={()=>setNotifications(false)} href="/applications">{pending.length} applications need review <ArrowRight size={15}/></Link>:<p>You’re all caught up.</p>}</div>}
-        </div></div></header>
-    <main className="content">{error&&<p className="error">{error}</p>}{view}</main></div>
+        </div></>}>
+    {error&&<p className="error">{error}</p>}{view}</WorkspaceShell>
     {modal&&<Modal data={modal} onClose={()=>setModal(undefined)}/>}
     {toast&&<div className="toast" role="status"><CircleCheck size={21}/>{toast}<button className="icon-button" aria-label="Dismiss notification" onClick={()=>setToast('')}><X size={17}/></button></div>}
-  </div>;
+  </>;
 }
 
 function Overview({data,pending,active,openTickets,countryName,controls,exports,router,selectCountry}:{

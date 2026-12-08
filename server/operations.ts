@@ -127,9 +127,9 @@ export async function verifyApplication(store: Store, value: string) {
       WHERE verification_hash=$1 AND verification_expires>now() AND status='unverified' RETURNING id,name,country,email`,[digest(value)])).rows[0];
     if(!app)throw new BadRequestException('This verification link is no longer valid.');
     const account=(await db.query(`INSERT INTO applicant_accounts(id,country,email) VALUES($1,$2,$3)
-      ON CONFLICT(country,email) DO UPDATE SET email=EXCLUDED.email RETURNING id,email`,[id(),app.country,app.email.toLowerCase()])).rows[0];
+      ON CONFLICT(country,email) DO UPDATE SET email=EXCLUDED.email RETURNING id,email,session_version`,[id(),app.country,app.email.toLowerCase()])).rows[0];
     await audit(db,app.email,'application.email_verified',app.name+' verified its contact email',app.country);
-    return {id:app.id,account:{id:String(account.id),email:String(account.email)},updateUrl:'/onboarding?application='+app.id};
+    return {id:app.id,account:{id:String(account.id),email:String(account.email),version:Number(account.session_version)},updateUrl:'/onboarding?application='+app.id};
   });
 }
 

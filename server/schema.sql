@@ -336,3 +336,7 @@ ALTER TABLE application_drafts ADD COLUMN IF NOT EXISTS workspace_hash text;
 INSERT INTO applicant_accounts(id,country,email)
   SELECT md5(country||':'||lower(email)),country,lower(email) FROM application_drafts WHERE expires_at>now() GROUP BY country,lower(email)
   ON CONFLICT DO NOTHING;
+
+ALTER TABLE applicant_accounts ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT '';
+ALTER TABLE applicant_accounts ADD COLUMN IF NOT EXISTS job_title text NOT NULL DEFAULT '';
+ALTER TABLE applicant_accounts ADD COLUMN IF NOT EXISTS session_version integer NOT NULL DEFAULT 0;

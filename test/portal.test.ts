@@ -9,7 +9,7 @@ import { acceptAgreement, agreementDraft, applyPayment } from '../server/billing
 import { integration } from '../server/integration';
 import { schedule } from '../server/worker';
 import { checkout, interswitchForm, paymentWebhook, reconcile, saveRoute } from '../server/payments';
-import { applicantDetail, correctApplication, requestMobile, verifyMobile, respond, requestAccess, useAccess } from '../server/applicant';
+import { applicantAccounts, saveApplicantProfile, endApplicantSessions, applicantDetail, correctApplication, requestMobile, verifyMobile, respond, requestAccess, useAccess } from '../server/applicant';
 import { mobileCode } from '../server/auth';
 import { reports } from '../server/reports';
 import { webhookSignature } from '../server/events';
@@ -221,4 +221,24 @@ test('gateway adapters create checkout and verify merchant confirmations before 
       assert.equal(Number((await one(store,'SELECT allocated FROM invoices WHERE id=$1',[key]))?.allocated),amount);
     }finally{globalThis.fetch=realFetch;}
   });
+});
+
+test('profile and session management are scoped to the applicant account',async()=>{
+  const email='profile-check@example.test';
+  const ng=id(),gh=id();
+  await store.query("INSERT INTO applicant_accounts(id,country,email) VALUES($1,'NG',$3),($2,'GH',$3)",[ng,gh,email]);
+  const user={subject:'applicant:'+ng,applicantId:ng,email,memberships:[]};
+  const profile={displayName:'School registrar',jobTitle:'Registrar'};
+  await assert.rejects(()=>saveApplicantProfile(store,user,gh,profile),/not found/);
+  await assert.rejects(()=>endApplicantSessions(store,user,gh),/not found/);
+  await saveApplicantProfile(store,user,ng,profile);
+  const accounts=await applicantAccounts(store,user);
+  assert.equal(accounts.length,1);
+  assert.equal(accounts[0].display_name,profile.displayName);
+  await requestAccess(store,{country:'NG',email});
+  await requestAccess(store,{country:'GH',email});
+  assert.deepEqual(await endApplicantSessions(store,user,ng),{ok:true,endedCurrent:true});
+  assert.equal((await one(store,'SELECT session_version FROM applicant_accounts WHERE id=$1',[ng]))?.session_version,1);
+  assert.equal((await store.query('SELECT account_id FROM applicant_signins WHERE account_id=$1',[ng])).rows.length,0);
+  assert.equal((await store.query('SELECT account_id FROM applicant_signins WHERE account_id=$1',[gh])).rows.length,1);
 });

@@ -7,7 +7,7 @@ import { useBrand } from './branding';
 import { encodeDocument } from './document-upload';
 import { PublicShell, applicationSteps } from './public-shell';
 
-const draftKey='schoolops-application-draft';
+
 export const schoolFields:Field[]=[
   {name:'name',label:'School display name',required:true},{name:'legalName',label:'Registered school name',required:true},
   {name:'type',label:'Institution type',required:true,options:[{value:'',label:'Select a type'},...['K–12 school','Primary school','Secondary school','International school','Vocational institution','Other'].map(value=>({value,label:value}))]},
@@ -21,7 +21,9 @@ const instructions=['Choose the country where your institution is registered. We
   'Tell us where your school operates and which modules you’d like to use.',
   'Check your details and the requirements for your country before submitting.'];
 
-export function Apply({draftToken}:{draftToken:string}) {
+export function Apply({draftToken,account,embedded=false}:{draftToken:string;account?:Item;embedded?:boolean}) {
+  const draftKey='schoolops-application-draft'+(account?'-'+account.id:'');
+  const start=embedded?'/onboarding/register'+(account?'?account='+encodeURIComponent(account.id):''):'/apply';
   const {setScope}=useBrand();
   const [markets,setMarkets]=useState<Item[]>([]);
   const [draft,setDraft]=useState<Item>({});
@@ -44,12 +46,14 @@ export function Apply({draftToken}:{draftToken:string}) {
       let restored:Item={};
       if(resume)restored={...resume.fields,country:resume.country,email:resume.email};
       else {try{restored=JSON.parse(localStorage.getItem(draftKey)||'{}')||{};}catch{}}
-      if(resume&&!list.some(m=>m.code===resume.country))throw new Error('Applications for the country on this draft are closed.');
-      setDraft(restored);setMarkets(list);setCountry(list.some(m=>m.code===restored.country)?restored.country:'');
+      if((resume||account)&&!list.some(m=>m.code===(resume?.country||account?.country)))throw new Error('Applications for this country are closed.');
+      if(account&&resume&&(resume.email!==account.email||resume.country!==account.country))throw new Error('This draft belongs to a different applicant account.');
+      if(account){restored.email=account.email;restored.country=account.country;}
+      setDraft(restored);setMarkets(account?list.filter(m=>m.code===account.country):list);setCountry(list.some(m=>m.code===restored.country)?restored.country:'');
       setCampusCount(Math.min(30,Math.max(1,Number(restored.campusCount)||1)));
     }).catch(e=>{if(current)setError(e.message);}).finally(()=>{if(current)setReady(true);});
     return ()=>{current=false;};
-  },[draftToken]);
+  },[draftToken,draftKey,account?.id]);
   useEffect(()=>{setScope(country||'global');return ()=>setScope('global');},[country,setScope]);
   const market=markets.find(m=>m.code===country);
   function move(next:number){
@@ -111,27 +115,26 @@ export function Apply({draftToken}:{draftToken:string}) {
       setResult(response);requestAnimationFrame(()=>heading.current?.focus());
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
-  return <PublicShell title="School registration" description="Apply for your school’s workspace." step={ready&&markets.length&&!result?step:undefined} onStep={move}>
-    <section className="apply-box wizard">
+  const content=<section className="apply-box wizard">
       {result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>Check your email</h1><p>Your applicant account is ready. Open the link sent to {summary.email}, then verify your mobile number to send your application for review.</p>
         {result.verificationUrl&&<Link className="button primary" href={result.verificationUrl}>Verify demo application <ArrowRight size={16}/></Link>}
         {result.statusUrl&&<Link href={result.statusUrl}>Track demo application</Link>}<Link href="/onboarding">Sign in to my application</Link></div>:
-      !ready?<p className="loading" role="status">Loading available countries…</p>:!markets.length?<><Empty text={error||'School applications are currently closed.'}/>{draftToken&&<Link href="/apply">Start a new application</Link>}</>:
+      !ready?<p className="loading" role="status">Loading available countries…</p>:!markets.length?<><Empty text={error||'School applications are currently closed.'}/>{draftToken&&<Link href={start}>Start a new application</Link>}</>:
       <form ref={form} onSubmit={advance} noValidate>
         <div className="step-caption"><span>Step {step+1} of 4</span>{applicationSteps[step]}</div>
         <div className="step-meter" aria-hidden="true">{applicationSteps.map((s,i)=><i key={s} className={i<=step?'complete':''}/>)}</div>
         <div className="apply-heading"><h1 tabIndex={-1} ref={heading}>{headings[step]}</h1><p>{instructions[step]}</p></div>
         <fieldset data-step hidden={step!==0}><legend className="entry-sr">School country</legend>
           <div className="country-choices">{markets.map(m=><label className="country-choice" key={m.code}>
-            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!draftToken&&country!==m.code} onChange={()=>{setCountry(m.code);setError('');setSaved('');setEmailDraft('');}}/>
+            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account)&&country!==m.code} onChange={()=>{setCountry(m.code);setError('');setSaved('');setEmailDraft('');}}/>
             <span className="country-flag" aria-hidden="true">{flag(m.code)}</span>
             <span className="choice-text"><strong>{m.name}</strong><small>{m.state==='pilot'?'By invitation':'Open for registration'}</small></span>
             <span className="choice-radio" aria-hidden="true">{country===m.code&&<Check size={12}/>}</span>
           </label>)}</div>
-          {draftToken&&<p className="entry-foot">Resuming your emailed draft. <Link href="/apply">Start a new application</Link></p>}
+          {draftToken&&<p className="entry-foot">Resuming your emailed draft. <Link href={start}>Start a new application</Link></p>}
         </fieldset>
         <fieldset data-step hidden={step!==1}><legend className="entry-sr">School details</legend><div className="form-grid">
-          {schoolFields.map(field=>field.name==='email'&&draftToken?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
+          {schoolFields.map(field=>field.name==='email'&&(draftToken||account)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
           <label className="field"><span>Estimated enrolment *</span><input name="enrolment" type="number" min="0" max="1000000" step="1" defaultValue={draft.enrolment} required/></label>
         </div></fieldset>
         <fieldset data-step hidden={step!==2}><legend className="entry-sr">Campuses and modules</legend>
@@ -167,6 +170,7 @@ export function Apply({draftToken}:{draftToken:string}) {
         </div>
         {step>0&&<button type="button" className="entry-link draft-action" disabled={busy} onClick={persist}><Save size={15}/> Save draft</button>}
       </form>}
-    </section>
-  </PublicShell>;
+    </section>;
+  if(embedded)return <div className="entry embedded-wizard card">{content}</div>;
+  return <PublicShell title="School registration" description="Apply for your school’s workspace." step={ready&&markets.length&&!result?step:undefined} onStep={move}>{content}</PublicShell>;
 }
