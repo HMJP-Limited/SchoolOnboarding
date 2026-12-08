@@ -9,6 +9,7 @@
     "build": "next build",
     "typecheck": "tsc --noEmit && tsc --project tsconfig.api.json --noEmit",
     "test": "TSX_TSCONFIG_PATH=tsconfig.api.json node --import tsx --test --test-isolation=none test/*.test.ts",
+    "test:journey": "node test/browser/journey.mjs",
     "reference": "TSX_TSCONFIG_PATH=tsconfig.api.json node --import tsx reference/consumer.ts",
     "start": "next start -H 0.0.0.0"
   },
@@ -43,6 +44,7 @@
     "@types/pg": "^8.15.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "playwright-core": "1.65.2",
     "typescript": "^5.9.0"
   },
   "engines": {

@@ -1,14 +1,16 @@
 #!/bin/sh
 set -eu
 image=${1:?Supply the release image}
-revision=${image##*:sha-}
+tag=${image%@*}
+revision=${tag##*:sha-}
 case "$image" in ghcr.io/*:sha-*) ;; *) echo "Expected a versioned GHCR image" >&2; exit 2;; esac
 case "$revision" in ''|*[!a-f0-9]*) echo "Invalid image revision" >&2; exit 2;; esac
 root=$(pwd -P)
 previous=$(cat .current-image 2>/dev/null || true)
 use_release() {
   export PORTAL_IMAGE="$1"
-  release_dir="$root/releases/${1##*:sha-}"
+  release_tag=${1%@*}
+  release_dir="$root/releases/${release_tag##*:sha-}"
   if [ -f "$release_dir/compose.yml" ]; then
     manifest="$release_dir/compose.yml"
     export SCHOOLOPS_DEPLOY_DIR="$release_dir/deploy"

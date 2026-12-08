@@ -28,7 +28,7 @@ export async function reconcileTasks(store:Store){
 const workScope=`($1::text IS NULL OR t.country=$1) AND EXISTS(SELECT 1 FROM jsonb_array_elements($2::jsonb) m
   WHERE (m->>'country' IS NULL OR m->>'country'=t.country) AND (m->'sources') ? t.source)`;
 function workParams(actor:Actor,country?:string){
-  const sources=['application','invoice','module','delivery','success','adoption','renewal'];
+  const sources=['application','invoice','module','delivery','success','adoption','renewal','document'];
   const allowed=actor.memberships.filter(m=>!m.tenant_id).map(m=>({country:m.country,sources:sources.filter(s=>roles(s).includes(m.role))}));
   return [country||null,JSON.stringify(allowed)];
 }

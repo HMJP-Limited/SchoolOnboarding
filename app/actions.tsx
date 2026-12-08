@@ -37,6 +37,8 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
         {messages.map(message=><div className="full" key={message.id}><small>{message.sender==='school'?'School reply':'Reviewer query'}</small><p className="preserve">{message.body}</p></div>)}
         {item.note&&<p className="notice full">{item.note}</p>}
         {item.profile.additionalInformation&&<p className="preserve full">{item.profile.additionalInformation}</p>}
+        {item.profile.intake?.rules.questions.map((q:string,i:number)=><div key={q}><small>{q}</small><strong>{item.profile.answers?.[i]}</strong></div>)}
+        {!!files.length&&<a className="button secondary" href={'/applications/'+item.id+'/documents'}>Review registration documents</a>}
         {files.map(file=><a className="subtle" href={'/api/v1/attachments/'+file.id} key={file.id}>{file.document_label?file.document_label+' · ':''}{file.filename}{file.superseded?' (previous version)':''} ↓</a>)}
         <div className="full"><small>Onboarding email activity</small>{deliveryError&&<p className="error" role="alert">{deliveryError}</p>}
           {delivery.length?delivery.map((message,i)=><div className="inline-tools" key={i}>{title(message.kind)} <Badge value={message.state}/> {date(message.available_at)}</div>):<span>No recorded email deliveries.</span>}

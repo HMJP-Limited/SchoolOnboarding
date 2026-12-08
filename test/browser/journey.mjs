@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import {withPortal} from './harness.mjs';
+
+const pdf=name=>({name,mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n% synthetic registration receipt\n%%EOF')});
+const next=page=>page.getByRole('button',{name:'Continue',exact:true}).click();
+async function api(origin,actor,path,data,status=200,token){
+  const response=await actor.request.fetch(origin+'/api/v1'+path,{method:data===undefined?'GET':'POST',data,
+    headers:{origin,...(token?{authorization:'Bearer '+token}:{})}});
+  const body=await response.json();
+  assert.equal(response.status(),status,path+' '+(body.message||''));return body;
+}
+async function configure(operator,origin,country,sector){
+  const question=country+' '+sector+' registration authority';
+  await operator.goto(origin+'/countries/'+country+'/intake/'+sector);
+  await operator.getByLabel(/Required questions/).fill(question);
+  await operator.getByRole('button',{name:'Add document'}).click();
+  await operator.getByLabel('Document 1',{exact:true}).fill('Registration certificate');
+  await operator.getByLabel('Expiry date required').check();
+  await operator.getByRole('button',{name:'Save draft'}).click();
+  await operator.getByText('Draft saved for review.').waitFor();
+  await operator.getByLabel(/confirmed these requirements/).check();
+  await operator.getByRole('button',{name:'Publish requirements'}).click();
+  await operator.getByRole('heading',{name:'Published version 1'}).waitFor();
+  const placement=await api(origin,operator,'/hosting/placements/'+country,{educationSector:sector,regionId:'demo-region',
+    label:country+' '+sector,portalUrl:'https://'+sector+'.example.test',confirmSwitch:true});
+  const {token}=await api(origin,operator,'/integration-ops/deployments/'+placement.id+'/credentials',{
+    label:'Journey reference consumer',scopes:['tenant:read','readiness:write'],expiresInDays:1});
+  return {question,token,deployment:placement.id};
+}
+async function register(page,origin,country,sector,question){
+  const name='Journey '+country+' '+sector, email='journey-'+country.toLowerCase()+'-'+sector+'@example.test';
+  await page.goto(origin+'/apply');await page.getByText(country==='GH'?'Ghana':'Nigeria',{exact:true}).click();await next(page);
+  for(const [field,value] of Object.entries({name,legalName:name+' Ltd',city:'Test city',address:'1 School Road',contactName:'Registrar',email,
+    phone:(country==='GH'?'+23320123450':'+23480123450')+(sector==='higher'?'3':'4'),enrolment:'200'})){
+    await page.locator('input[name="'+field+'"]').fill(value);
+  }
+  await page.getByLabel('Education system *').selectOption(sector);
+  await page.getByLabel('Institution type *').selectOption(sector==='higher'?'University':'Primary school');
+  await page.getByLabel(question).fill('National registrar');
+  await next(page);await page.getByRole('checkbox',{name:'SIS',exact:true}).check();await next(page);
+  await page.getByLabel('Registration certificate').setInputFiles(pdf('certificate.pdf'));
+  await page.getByLabel(/authorized to apply/).check();await page.getByRole('button',{name:'Submit application'}).click();
+  await page.getByRole('link',{name:'Verify demo application'}).click();
+  await page.getByRole('button',{name:'Verify school email'}).click();await page.getByRole('link',{name:'Open my application'}).click();
+  await page.getByRole('link',{name:'Open verification'}).click();
+  const key=new URL(page.url()).searchParams.get('application');assert.ok(key);
+  await api(origin,page,'/dashboard',undefined,403);
+  await page.getByRole('button',{name:'Send SMS code'}).click();
+  const code=(await page.getByText(/Demo SMS code/).innerText()).match(/\d{6}/)[0];
+  await page.locator('input[name=code]').fill(code);await page.getByRole('button',{name:'Verify number'}).click();
+  await page.getByText('Mobile number verified.').waitFor();return key;
+}
+async function review(page,operator,origin,id){
+  const base='/applications/'+id,review={action:'approve',owner:'',note:''};
+  await api(origin,operator,base+'/review',review,409);
+  await operator.goto(origin+base+'/documents');
+  await operator.getByRole('combobox',{name:/Decision/}).selectOption('replace',{timeout:6000}).catch(async e=>{throw Error((await operator.locator('main').innerText())+' · '+e.message);});
+  await operator.getByLabel(/Review note/).fill('Supply the signed copy.');
+  await operator.getByRole('button',{name:'Save decision'}).click();await operator.getByText('Document decision saved.').waitFor();
+  await page.goto(origin+'/onboarding/documents?application='+id);
+  await page.getByLabel('Upload action').selectOption({label:'Replace certificate.pdf'});
+  await page.locator('input[type=file]').setInputFiles(pdf('signed.pdf'));await page.getByRole('button',{name:'Submit replacement'}).click();
+  await page.getByText('Document received.').waitFor();
+  await page.goto(origin+'/onboarding/messages?application='+id);await page.getByLabel('Reply to the reviewer').fill('The signed copy is attached.');
+  await page.getByRole('button',{name:'Send reply for review'}).click();await page.getByText(/Your application is back in review/).waitFor();
+  await operator.reload();await operator.getByLabel('Expiry date').fill(new Date(Date.now()+365*86400000).toISOString().slice(0,10));
+  await operator.getByRole('button',{name:'Save decision'}).click();await operator.getByText('Document decision saved.').waitFor();
+  return (await api(origin,operator,base+'/review',review)).tenantId;
+}
+async function ownerLogin(page,operator,origin,id,tenant){
+  const {invitationUrl}=await api(origin,operator,'/applications/'+id+'/resend',{kind:'invitation'});
+  await page.goto(origin+'/api/auth/login?return='+encodeURIComponent(invitationUrl));
+  await page.getByRole('button',{name:'Accept school invitation'}).click();
+  await page.getByRole('link',{name:'Go to portal'}).click();await page.getByRole('heading',{name:'School overview'}).waitFor();
+  await page.goto(origin+'/schools/'+tenant+'/documents');
+  await page.getByRole('link',{name:'signed.pdf'}).waitFor();
+  await page.locator('input[type=file]').setInputFiles(pdf('renewal.pdf'));await page.getByRole('button',{name:'Submit replacement'}).click();
+  await page.getByText('Replacement submitted for review.').waitFor();
+}
+await withPortal(async(browser,origin)=>{
+  const operator=await browser.newPage();
+  await api(origin,operator,'/controls',{key:'approvals',value:'owner'});
+  const tenants=[];
+  for(const country of ['GH','NG'])for(const sector of ['k12','higher']){
+    const config=await configure(operator,origin,country,sector);
+    const context=await browser.newContext({viewport:{width:sector==='k12'?390:1280,height:850}});const page=await context.newPage();
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
+    const id=await register(page,origin,country,sector,config.question);
+    const tenant=await review(page,operator,origin,id);assert.ok(tenant);
+    await ownerLogin(page,operator,origin,id,tenant);
+    const path='/sms/'+tenant;
+    const state=await api(origin,operator,path+'/snapshot',undefined,200,config.token);
+    assert.equal(state.country,country);assert.equal(state.educationSector,sector);assert.equal(state.deploymentId,config.deployment);
+    for(const prior of tenants){
+      await api(origin,page,'/tenants/'+prior.tenant+'/documents',undefined,403);
+      await api(origin,operator,path+'/snapshot',undefined,403,prior.token);
+    }
+    await api(origin,operator,'/tenants/'+tenant+'/approvals',{kind:'trial',days:7,reason:'Synthetic trial'});
+    await api(origin,operator,path+'/readiness',{module:'SIS',state:'ready',revision:1},200,config.token);
+    const access=()=>api(origin,operator,path+'/access-check',{module:'SIS'},200,config.token);
+    assert.equal((await access()).allowed,true);
+    await api(origin,operator,'/tenants/'+tenant+'/approvals',{kind:'suspend',reason:'Synthetic suspension'});
+    assert.equal((await access()).allowed,false);assert.deepEqual(errors,[]);
+    tenants.push({tenant,token:config.token});await context.close();
+    console.log(country+' '+sector+' passed registration, verification, document review, owner login, renewal, routing and suspension');
+  }
+});

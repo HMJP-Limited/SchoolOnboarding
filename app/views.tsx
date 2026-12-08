@@ -61,7 +61,7 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
         <div className="card-footer">{(schoolOwner||data.actor.operator&&canEdit)&&<button className="button secondary" onClick={()=>void api('/v1/tenants/'+tenant.id+'/export',{}).then(report=>{
           const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
           const link=document.createElement('a');link.href=url;link.download=tenant.id+'-export.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),500);
-        }).catch(e=>setExportError(e.message))}>Export school account</button>}{(schoolOwner||data.actor.owner)&&<Link className="button secondary" href={'/schools/'+tenant.id+'/team'}>Manage school team<ChevronRight size={15}/></Link>}</div>
+        }).catch(e=>setExportError(e.message))}>Export school account</button>}{canEdit&&tenant.application_id&&<Link className="button secondary" href={'/schools/'+tenant.id+'/documents'}>Registration documents</Link>}{(schoolOwner||data.actor.owner)&&<Link className="button secondary" href={'/schools/'+tenant.id+'/team'}>Manage school team<ChevronRight size={15}/></Link>}</div>
       </Card><Card name="Onboarding checklist"><ul className="check-status">{checks.map(([item,done])=><li key={item}><span className={done?'complete':'incomplete'}>{done?'✓':'○'}</span>{item}</li>)}</ul></Card>
       <Card name="Campuses" tools={canEdit?<button className="button secondary small" onClick={()=>actions.campus(tenant)}><Plus size={15}/>Add campus</button>:undefined}>
         {campuses.length?<Table head={['Campus','Address']}>{campuses.map((row:Item)=><tr key={row.id}><td>{row.name}</td><td>{row.address}</td></tr>)}</Table>:<Empty text="No campuses recorded."/>}

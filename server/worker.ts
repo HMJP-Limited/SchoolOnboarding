@@ -1,3 +1,4 @@
+import {remindExpiries} from './intake-documents';
 import { pathToFileURL } from 'node:url';
 import { type Store, Store as DatabaseStore, one } from './db';
 import { deliverIntegrationWebhook } from './integration-operations';
@@ -64,6 +65,7 @@ export function startWorker(store:Store) {
 }
 
 export async function schedule(store: Store) {
+  await remindExpiries(store);
   await reconcileTasks(store);
   await queueDueReports(store);
   await warnSupportDeadlines(store);

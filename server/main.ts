@@ -1,3 +1,5 @@
+import {rulesForm,rulesEdit,editRules} from './intake-rules';
+import {applicationFiles,decideFile,decisionSchema,renewFile,schoolDocuments} from './intake-documents';
 import {management} from './management';
 import 'reflect-metadata';
 import { All, BadRequestException, ForbiddenException, UnauthorizedException, Controller, Module, NotFoundException, Req, Res } from '@nestjs/common';
@@ -162,6 +164,24 @@ async function handle(req:Request,res:Response) {
   if(user.applicantId&&area==='invite')throw new UnauthorizedException('Sign in to the school portal to accept this invitation.');
   if(user.applicantId)throw new ForbiddenException('Applicant workspace only.');
   if(!user.memberships.length&&area!=='invite')throw new UnauthorizedException('Use your invitation or an approved organizational sign-in method.');
+  if(area==='intake-rules'&&key&&action){
+    const country=countrySchema.parse(key),sector=z.enum(['k12','higher']).parse(action);
+    if(method==='GET'&&!next)return rulesForm(store,user,country,sector);
+    if(method==='POST'&&(next==='draft'||next==='publish'))return editRules(store,user,country,sector,rulesEdit.parse(req.body),next==='publish');
+  }
+  if(area==='applications'&&key&&action==='document-decisions'&&next&&method==='POST')return decideFile(store,user,key,next,decisionSchema.parse(req.body));
+  if(area==='tenants'&&key&&action==='documents'){
+    if(method==='GET'&&!next)return schoolDocuments(store,user,key);
+    if(method==='POST'&&next)return renewFile(store,user,key,next,upload.parse(req.body));
+    if(method==='GET'&&next){
+      const docs=await schoolDocuments(store,user,key);
+      if(!docs.files.some(f=>f.id===next))throw new NotFoundException();
+      const f=await one(store,'SELECT * FROM attachments WHERE id=$1',[next]);
+      res.setHeader('Content-Type',f!.content_type);
+      res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f!.filename));
+      res.setHeader('X-Content-Type-Options','nosniff');res.send(await readAttachment(f!.object_key));return;
+    }
+  }
   if(area==='management'&&key)return management(store,user,method,key,action,next,url.searchParams,req.body);
   if(area==='team'){
     const school=key==='schools'?action:undefined;
@@ -301,7 +321,7 @@ async function handle(req:Request,res:Response) {
     if(!app) throw new NotFoundException();
     requireRole(user,['ops'],app.country);
     if(action==='messages')return thread(store,key);
-    return (await store.query('SELECT id,filename,content_type,document_label,replaces_id,EXISTS(SELECT 1 FROM attachments n WHERE n.replaces_id=f.id) AS superseded FROM attachments f WHERE application_id=$1 ORDER BY filename',[key])).rows;
+    return applicationFiles(store,key);
   }
   if(area==='applications' && key && action==='delivery' && method==='GET') return intakeDelivery(store,user,key);
   if(area==='applications' && key && action==='resend' && method==='POST') return resendIntakeAsOperator(store,user,key,z.object({kind:z.enum(['verification','status','invitation'])}).parse(req.body).kind);

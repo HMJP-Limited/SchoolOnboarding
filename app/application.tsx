@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Check, CheckCircle2, Plus, Save } from 'lucide-r
 import { api, Control, Empty, flag, moduleOptions, type Field, type Item } from './components';
 import { useBrand } from './branding';
 import { encodeDocument } from './document-upload';
+import { IntakeQuestions,intakeAnswers } from './intake-fields';
 import { InstitutionFields } from './institution-fields';
 import {PackageModules} from './package-modules';
 import { knownSector,sectorName } from '../shared/education';
@@ -53,6 +54,9 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       if((resume||account)&&!list.some(m=>m.code===(resume?.country||account?.country)))throw new Error('Applications for this country are closed.');
       if(account&&resume&&(resume.email!==account.email||resume.country!==account.country))throw new Error('This draft belongs to a different applicant account.');
       if(account){restored.email=account.email;restored.country=account.country;}
+      if(!resume&&restored.intake?.validUntil&&Date.parse(restored.intake.validUntil)<=Date.now()){
+        delete restored.intake;delete restored.answers;setSaved('Your saved requirements expired. Review the current questions and documents.');
+      }
       setSector(restored.educationSector||knownSector(restored.type||'')||'');setDraft(restored);setMarkets(account?list.filter(m=>m.code===account.country):list);setCountry(list.some(m=>m.code===restored.country)?restored.country:'');
       setCampusCount(Math.min(30,Math.max(1,Number(restored.campusCount)||1)));
     }).catch(e=>{if(current)setError(e.message);}).finally(()=>{if(current)setReady(true);});
@@ -60,6 +64,10 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
   },[draftToken,draftKey,account?.id]);
   useEffect(()=>{setScope(country||'global');return ()=>setScope('global');},[country,setScope]);
   const market=markets.find(m=>m.code===country);
+  const pinned=draft.intake?.country===country&&draft.intake?.sector===sector;
+  const changedSector=!!draft.intake&&draft.intake.country===country&&!!sector&&draft.intake.sector!==sector;
+  const intake=pinned?draft.intake:market?.intake?.[sector];
+  const labels:string[]=intake?.rules.documents.map((document:Item)=>document.label)||market?.requiredDocuments||[];
   function move(next:number){
     if(busy)return;
     setStep(next);setError('');setSaved('');setEmailDraft('');
@@ -67,23 +75,28 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
   }
   function values(){
     const entries=new FormData(form.current!);
-    return {...Object.fromEntries([...entries].filter(([key,value])=>typeof value==='string'&&!['country','accepted','email','modules'].includes(key))),
+    return {...Object.fromEntries([...entries].filter(([key,value])=>typeof value==='string'&&!/^answer\d+$/.test(key)&&!['country','accepted','email','modules','confirmSector'].includes(key))),
       campusCount:String(campusCount),modules:entries.getAll('modules').map(String)};
   }
   async function persist(){
     if(!form.current||!country)return;
     const fields=values();
+    const data=new FormData(form.current);
+    const confirmSector=data.has('confirmSector');
+    if(changedSector&&!confirmSector){setError('Confirm the new education system in School details before saving.');return;}
+    const answers=intakeAnswers(data,intake);
     const emailInput=form.current.elements.namedItem('email') as HTMLInputElement;
     const email=emailInput.value.trim();
     let local=false;
-    try{localStorage.setItem(draftKey,JSON.stringify({...fields,country,email}));local=true;}catch{}
+    try{localStorage.setItem(draftKey,JSON.stringify({...fields,country,email,intake,answers}));local=true;}catch{}
     setSaved('');setEmailDraft('');setError('');
     if(!email||!emailInput.validity.valid){
       setSaved((local?'Draft saved on this device. ':'')+'Add a valid work email in School details to receive a resume link.');return;
     }
     setBusy(true);
     try{
-      const response=await api('/v1/apply/draft',{country,email,fields,token:draftToken||undefined});
+      const response=await api('/v1/apply/draft',{country,email,fields,answers,confirmSector,intakeTicket:intake?.ticket,token:draftToken||undefined});
+      if(response.saved&&intake)setDraft(d=>({...d,intake,answers}));
       setSaved(response.saved?'Draft updated. You can reuse your email link.':(local?'Draft saved on this device. ':'')+'If eligible, you’ll receive a resume link by email.');
       setEmailDraft(response.draftUrl||'');
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
@@ -110,11 +123,10 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
     try{
       const data=Object.fromEntries(entries);
       const campuses=Array.from({length:campusCount},(_,i)=>({name:String(data['campusName'+i]||'Main campus'),address:String(data['campusAddress'+i]||data.address)}));
-      const labels:string[]=market?.requiredDocuments||[];
       const files=labels.map((_,i)=>entries.get('document'+i) as File);
       if(files.reduce((bytes,file)=>bytes+file.size,0)>2*1024*1024)throw new Error('All documents together must be 2 MB or smaller.');
       const documents=await Promise.all(files.map(async(file,i)=>({label:labels[i],filename:file.name,type:file.type,data:await encodeDocument(file)})));
-      const response=await api('/v1/apply',{...values(),country,email:data.email,enrolment:Number(data.enrolment),campuses,documents,termsVersion:market?.termsVersion,accepted:data.accepted==='on',draftToken:draftToken||undefined});
+      const response=await api('/v1/apply',{...values(),country,email:data.email,answers:intakeAnswers(entries,intake),confirmSector:entries.has('confirmSector'),intakeTicket:intake?.ticket,enrolment:Number(data.enrolment),campuses,documents,termsVersion:market?.termsVersion,accepted:data.accepted==='on',draftToken:draftToken||undefined});
       try{localStorage.removeItem(draftKey);}catch{}
       setResult(response);requestAnimationFrame(()=>heading.current?.focus());
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
@@ -140,6 +152,8 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
         <fieldset data-step hidden={step!==1}><legend className="entry-sr">School details</legend><div className="form-grid">
           {schoolFields.map(field=>field.name==='type'?<InstitutionFields key={field.name+country} allowed={market?.sectors} onSector={setSector} initialSector={draft.educationSector} initialType={draft.type}/>:field.name==='email'&&(draftToken||account)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
           <label className="field"><span>Estimated enrolment *</span><input name="enrolment" type="number" min="0" max="1000000" step="1" defaultValue={draft.enrolment} required/></label>
+          {changedSector&&<label className="field full"><span>Required documents for {sectorName(sector)}: {labels.join(', ')||'None'}</span><span><input key={sector} type="checkbox" name="confirmSector" required/> I have reviewed the requirements for this education system.</span></label>}
+          <IntakeQuestions key={country+sector} intake={intake} answers={pinned?draft.answers:[]}/>
         </div></fieldset>
         <fieldset data-step hidden={step!==2}><legend className="entry-sr">Campuses and modules</legend>
           {Array.from({length:campusCount},(_,i)=><div className="campus-block" key={i}><h2>Campus {i+1}</h2><div className="form-grid">
@@ -158,10 +172,10 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
               {Array.from({length:campusCount},(_,i)=><div key={i}><dt>Campus {i+1}</dt><dd>{summary['campusName'+i]||'Main campus'} · {summary['campusAddress'+i]||summary.address}</dd></div>)}
             </dl>
           </details>
-          <div key={country} className="country-requirements">
+          <div key={country+sector} className="country-requirements">
             {market?.verificationRequirements&&<p>{market.verificationRequirements}</p>}
-            {!!market?.requiredDocuments?.length&&<><h2>Required documents</h2><p>Upload PDF, PNG, or JPG files, up to 2 MB in total. Select them again when resuming a draft.</p>
-              {market.requiredDocuments.map((label:string,i:number)=><label className="field" key={label}><span>{label}</span><input name={'document'+i} type="file" accept=".pdf,.png,.jpg,.jpeg" required/></label>)}</>}
+            {!!labels.length&&<><h2>Required documents</h2><p>Upload PDF, PNG, or JPG files, up to 2 MB in total. Select them again when resuming a draft.</p>
+              {labels.map((label:string,i:number)=><label className="field" key={label}><span>{label}</span><input name={'document'+i} type="file" accept=".pdf,.png,.jpg,.jpeg" required/></label>)}</>}
             {market?.termsText&&<details><summary>Read application terms for {market.name}</summary><p className="preserve">{market.termsText}</p></details>}
             <Control field={{type:'checkbox',name:'accepted',label:'I am authorized to apply for this school and accept the application terms.',required:true}}/>
           </div>

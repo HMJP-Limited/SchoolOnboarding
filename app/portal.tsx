@@ -14,6 +14,7 @@ import { WorkspaceShell } from './workspace-shell';
 import { ApplicantWorkspace } from './applicant-workspace';
 import { Apply, ApplicationStatus, Confirm, InterswitchCheckout, PublicShell, SignIn } from './public';
 import { Billing, Reports, SchoolDetails, Settings, Support } from './views';
+import {DocumentDesk,RequirementsPage} from './intake-pages';
 import { CountriesPage,HostingPage,IntegrationsPage,PaymentRoutingPage } from './admin-pages';
 import { ProviderEditor } from './provider-editor';
 import { HealthCard,Settlements,SupportRouting } from './pilot-operations';
@@ -138,6 +139,7 @@ export default function Portal() {
   if(section==='/')view=operator?<Overview {...{data,pending,countryName,controls,exports,router}} selectCountry={setCountry}/>:
     <><PageHead heading="School overview" body="Manage your school account, invoices, and support."/><div className="card"><CardHead title="Your schools"/>{!data.tenants.length?<Empty text="Accept a school invitation to see your account here."/>:data.tenants.map((school:Item)=><Link className="school-link" key={school.id} href={'/schools/'+school.id}><Avatar name={school.name} country={school.country}/><span><strong>{school.name}</strong><small>{countryName(school.country)}</small></span><Badge value={school.effectiveStatus}/><ChevronRight size={18}/></Link>)}</div></>;
   else if(section==='/management')view=<ManagementPage area={pathname.split('/')[2]||''} data={data} country={country} show={setModal}/>;
+  else if((section==='/schools'||section==='/applications'&&operator)&&pathname.split('/')[3]==='documents')view=<DocumentDesk key={pathname} id={pathname.split('/')[2]} school={section==='/schools'}/>;
   else if(section==='/applications'&&operator)view=<><PageHead heading="Applications" body="Review and track school applications across your countries."><Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead><Applications data={data} country={country} countryName={countryName} onOpen={controls.application}/></>;
   else if(section==='/schools'&&pathname.split('/')[3]==='team')view=<TeamPage key={pathname} data={data} tenant={pathname.split('/')[2]} run={run} show={setModal}/>;
   else if(section==='/schools')view=pathname.split('/')[2]?(currentTenant?<SchoolDetails tenant={currentTenant} data={data} actions={controls} countryName={countryName}/>:<Empty text="No school found in the selected country."/>):
@@ -147,6 +149,7 @@ export default function Portal() {
   else if(pathname==='/support/routing'&&operator)view=<SupportRouting data={data} show={setModal}/>;
   else if(section==='/billing')view=<Billing {...{data,country,countryName,run}} actions={controls} show={setModal}/>;
   else if(section==='/support')view=<Support {...{data,country,countryName,run}} actions={controls} ticketId={pathname.split('/')[2]} show={setModal}/>;
+  else if(section==='/countries'&&operator&&pathname.split('/')[3]==='intake')view=<RequirementsPage key={pathname} country={pathname.split('/')[2]} sector={pathname.split('/')[4]||'k12'} owner={data.actor.owner}/>;
   else if(section==='/countries'&&operator)view=<CountriesPage data={data} code={pathname.split('/')[2]} run={run}/>;
   else if(section==='/integrations'&&operator)view=<>{data.actor.owner&&<HealthCard/>}<IntegrationsPage {...{data,country,run}} path={pathname.split('/').slice(2)}/></>;
   else if(section==='/hosting'&&operator)view=<HostingPage {...{data,country,run}} path={pathname.split('/').slice(2)}/>;

@@ -1,3 +1,5 @@
+import {answersSchema,pickRules,sectorOptions,validateAnswers} from './intake-rules';
+import {checkDocuments} from './intake-documents';
 import {ensurePlan} from './school-management';
 import {applicationPackages,validateSelection} from './packages';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
@@ -38,7 +40,7 @@ export const applicationSchema=z.object({
   country:countrySchema,name:text(),legalName:text(),type:text(),educationSector:z.enum(educationSectors).optional(),address:text(500),city:text(),contactName:text(),email,
   phone:z.string().trim().regex(/^\+[1-9]\d{6,14}$/,"Use an international mobile number including + and the country code."),website:optionalUrl, enrolment:z.number().int().min(0).max(1_000_000),
   modules:z.array(z.enum(modules)).min(1).max(modules.length),campuses:z.array(campusSchema).min(1).max(30),
-  termsVersion:text(40),accepted:z.literal(true),documents:intakeDocuments.optional(),draftToken:z.string().max(180).optional(),
+  confirmSector:z.boolean().optional(),intakeTicket:z.string().max(24000).optional(),answers:answersSchema.optional(),termsVersion:text(40),accepted:z.literal(true),documents:intakeDocuments.optional(),draftToken:z.string().max(180).optional(),
 });
 export const reviewSchema=z.object({action:z.enum(['approve','reject','needs_info','assign','withdraw']),note:optionalText(2000),owner:optionalText()});
 export const ticketSchema=z.object({tenantId:text(),title:text(180),body:text(6500),priority:z.enum(['normal','high','urgent']).default('normal'),team:z.enum(supportTeams).optional()});
@@ -51,7 +53,7 @@ export const approvalSchema=z.object({kind:z.enum(['suspend','restore','trial','
 
 export async function publicMarkets(store: Store) {
   const result=await store.query(`SELECT c.code,c.name,c.state,c.config,l.sectors FROM countries c LEFT JOIN launch_scopes l ON l.country=c.code WHERE c.state IN ('open','pilot') ORDER BY name`);
-  return Promise.all(result.rows.map(async row=>({sectors:row.sectors||['k12','higher'],packages:await applicationPackages(store,row.code),code:row.code,name:row.name,state:row.state,termsVersion:row.config.termsVersion,termsText:row.config.termsText,
+  return Promise.all(result.rows.map(async row=>({intake:await sectorOptions(store,row.code),sectors:row.sectors||['k12','higher'],packages:await applicationPackages(store,row.code),code:row.code,name:row.name,state:row.state,termsVersion:row.config.termsVersion,termsText:row.config.termsText,
     verificationRequirements:row.config.verificationRequirements,requiredDocuments:row.config.requiredDocuments||[],locale:row.config.locale})));
 }
 
@@ -67,7 +69,10 @@ export async function saveMarket(store: Store, actor: Actor, market: z.infer<typ
   if (market.deployment?.webhookUrl && !allowedHost(market.deployment.webhookUrl)) throw new BadRequestException('Webhook host is not approved.');
   const {code,name,state,deployment,...config}=market;
   return store.transaction(async db=>{
-    if(intent==='update'&&!await one(db,'SELECT code FROM countries WHERE code=$1 FOR UPDATE',[code]))throw new NotFoundException('Country not found.');
+    const existingMarket=await one(db,'SELECT state,config FROM countries WHERE code=$1 FOR UPDATE',[code]);
+    if(existingMarket?.config.termsText && existingMarket.config.termsText!==config.termsText && existingMarket.config.termsVersion===config.termsVersion)throw new ConflictException('Change the terms version when updating registration terms.');
+    if(intent==='update'&&!existingMarket)throw new NotFoundException('Country not found.');
+    if(state==='open'&&['GH','NG'].includes(code)&&existingMarket?.state!=='open')throw new ConflictException('Open this country from its verified launch checklist.');
     if(state==='open'&&await one(db,`SELECT code FROM countries WHERE code=$1 AND state<>'open' AND
       (EXISTS(SELECT 1 FROM launch_reviews WHERE country=$1) OR EXISTS(SELECT 1 FROM launch_scopes WHERE country=$1))`,[code]))
       throw new ConflictException('Open this country from its verified launch checklist.');
@@ -104,18 +109,24 @@ export async function submitApplication(store: Store, input: z.infer<typeof appl
     if (market.config.termsVersion!==input.termsVersion) throw new ConflictException('Country terms changed. Reload and review the latest version.');
     await validateSelection(db,input.country,classifyInstitution(input.type,input.educationSector),input.modules);
     const key=id(), verification=token();
-    const {name,email,country,termsVersion,documents=[],draftToken,...profile}=input;
+    const {name,email,country,termsVersion,documents=[],draftToken,intakeTicket,confirmSector,answers=[],...profile}=input;
     if(!await intakeAllowance(db,'application',country+':'+email,3,3600))throw new BadRequestException('Too many applications were submitted. Try again later.');
-    const required:string[]=market.config.requiredDocuments||[];
-    if(documents.length!==required.length || required.some(label=>!documents.some(file=>file.label===label)))
-      throw new BadRequestException('Attach each document required for this country.');
+    let pinned;
     if(draftToken){
-      const draft=await db.query('DELETE FROM application_drafts WHERE (secret_hash=$1 OR workspace_hash=$1) AND country=$2 AND email=$3 AND expires_at>now() RETURNING id',[digest(draftToken),country,email]);
+      const draft=await db.query('DELETE FROM application_drafts WHERE (secret_hash=$1 OR workspace_hash=$1) AND country=$2 AND email=$3 AND expires_at>now() RETURNING intake_snapshot',[digest(draftToken),country,email]);
       if(!draft.rows.length)throw new ConflictException('The draft link is expired or the country or email has changed.');
+      pinned=draft.rows[0].intake_snapshot;
     }
+    const sector=classifyInstitution(profile.type,profile.educationSector);
+    if(pinned&&pinned.sector!==sector&&(!confirmSector||!intakeTicket))throw new ConflictException('Review the new education system requirements and confirm the change.');
+    const intake=await pickRules(db,country,sector,intakeTicket,pinned);
+    validateAnswers(intake,answers);
+    const required=intake.rules.documents;
+    if(documents.length!==required.length || required.some(doc=>!documents.some(file=>file.label===doc.label)))
+      throw new BadRequestException('Attach each document required for this country and education system.');
     await db.query(`INSERT INTO applications(id,country,name,email,status,profile,verification_hash,verification_expires,terms_version)
       VALUES($1,$2,$3,$4,'unverified',$5,$6,now()+interval '2 days',$7)`,
-      [key,country,name,email,json({...profile,educationSector:classifyInstitution(profile.type,profile.educationSector),termsText:market.config.termsText}),digest(verification),termsVersion]);
+      [key,country,name,email,json({...profile,intake,answers,educationSector:sector,termsText:market.config.termsText}),digest(verification),termsVersion]);
     for(const file of documents){
       const object=await writeAttachment(country,file.type,file.data);
       objects.push(object);
@@ -175,6 +186,7 @@ export async function reviewApplication(store: Store, actor: Actor, key: string,
     if (['reject','needs_info','withdraw'].includes(input.action) && !input.note) throw new BadRequestException('Add a reason for this decision.');
     let tenantId:string|undefined;
     if (input.action==='approve') {
+      await checkDocuments(db,application);
       if(!application.mobile_verified_at)throw new ConflictException('The school must verify its mobile number before approval.');
       if(application.status==='needs_info')throw new ConflictException('The school must respond to the outstanding query before approval.');
       if (!application.owner && !input.owner) input.owner=actor.email;
@@ -184,8 +196,9 @@ export async function reviewApplication(store: Store, actor: Actor, key: string,
       tenantId=id();
       const duplicates=await one(db,`SELECT id FROM tenants WHERE country=$1 AND lower(name)=lower($2) AND status<>'archived' LIMIT 1`,[application.country,application.name]);
       if (duplicates && !input.note) throw new ConflictException('A school with this name already exists. Record the verification reason to approve.');
+      const {intake:registrationRules,answers:registrationAnswers,...schoolProfile}=application.profile;
       const result=await db.query(`INSERT INTO tenants(id,country,application_id,deployment_id,name,email,status,profile,education_sector)
-        VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8) RETURNING *`,[tenantId,application.country,key,deployment?.id,application.name,application.email,json({...application.profile,educationSector:sector}),sector]);
+        VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8) RETURNING *`,[tenantId,application.country,key,deployment?.id,application.name,application.email,json({...schoolProfile,educationSector:sector}),sector]);
       for(const campus of application.profile.campuses) await db.query('INSERT INTO campuses VALUES($1,$2,$3,$4,$5)',[id(),tenantId,application.country,campus.name,campus.address]);
       await ensurePlan(db,result.rows[0]);
       await schoolInvite(db,result.rows[0],application.email,'school_owner');

@@ -428,9 +428,37 @@ CREATE TABLE IF NOT EXISTS inspection_log (
  id text PRIMARY KEY,permission_id text NOT NULL REFERENCES support_permissions(id),actor text NOT NULL,
  action text NOT NULL,created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS intake_versions (
+ country text NOT NULL REFERENCES countries(code), sector text NOT NULL CHECK(sector IN ('k12','higher')),
+ version integer NOT NULL, rules jsonb NOT NULL, published_by text NOT NULL, published_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(country,sector,version)
+);
+CREATE TABLE IF NOT EXISTS intake_rule_drafts (
+ country text NOT NULL REFERENCES countries(code), sector text NOT NULL CHECK(sector IN ('k12','higher')),
+ rules jsonb NOT NULL, revision integer NOT NULL, PRIMARY KEY(country,sector)
+);
+ALTER TABLE application_drafts ADD COLUMN IF NOT EXISTS intake_snapshot jsonb;
+CREATE TABLE IF NOT EXISTS intake_file_decisions (
+ file_id text PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, decision text NOT NULL CHECK(decision IN ('accepted','replace')),
+ reason text NOT NULL, expires_on date, reviewer text NOT NULL, decided_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS intake_decision_expiry ON intake_file_decisions(expires_on) WHERE expires_on IS NOT NULL;
+CREATE OR REPLACE VIEW school_document_followup AS
+ SELECT f.id AS file_id,t.id AS tenant_id,t.name,t.email,t.country,f.document_label,d.expires_on,
+ EXISTS(SELECT 1 FROM attachments r WHERE r.replaces_id=f.id) AS replaced
+ FROM intake_file_decisions d JOIN attachments f ON f.id=d.file_id JOIN tenants t ON t.application_id=f.application_id
+ WHERE t.status<>'archived' AND d.decision='accepted' AND d.expires_on IS NOT NULL
+ AND NOT EXISTS (SELECT 1 FROM attachments n JOIN intake_file_decisions nd ON nd.file_id=n.id
+ WHERE n.application_id=f.application_id AND n.document_label=f.document_label AND nd.decision='accepted' AND nd.decided_at>d.decided_at);
 CREATE OR REPLACE VIEW management_signals AS
  SELECT 'application'::text AS source,a.id AS source_key,a.country,NULL::text AS tenant_id,
  'Review application · '||a.name AS title,'/applications?review='||a.id AS href FROM applications a WHERE a.status IN ('submitted','needs_info')
+ UNION ALL SELECT 'document',file_id,country,tenant_id,'Expired document · '||document_label||' · '||name,'/schools/'||tenant_id||'/documents'
+ FROM school_document_followup WHERE expires_on<CURRENT_DATE
+ UNION ALL SELECT 'document','review:'||f.id,t.country,t.id,'Review replacement · '||f.document_label||' · '||t.name,'/schools/'||t.id||'/documents'
+ FROM attachments f JOIN tenants t ON t.application_id=f.application_id
+ WHERE t.status<>'archived' AND f.replaces_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM intake_file_decisions d WHERE d.file_id=f.id)
+ AND NOT EXISTS(SELECT 1 FROM attachments n WHERE n.replaces_id=f.id)
  UNION ALL SELECT 'invoice',i.id,i.country,i.tenant_id,'Recover overdue invoice · '||i.number,'/management/renewals?school='||i.tenant_id
  FROM invoices i WHERE i.amount>i.allocated AND i.due_on<CURRENT_DATE
  UNION ALL SELECT 'module',g.tenant_id||':'||g.module,g.country,g.tenant_id,g.module||' provisioning · '||t.name,'/schools/'||t.id

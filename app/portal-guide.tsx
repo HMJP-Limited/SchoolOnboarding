@@ -58,7 +58,8 @@ const topics: Record<GuideAudience, Topic[]> = {
       title: 'Correct school details and replace a document',
       steps: [
         'Select the application in your workspace and open School details. While it is open for changes, correct the fields and save.',
-        'Open Documents to add a labelled file or select an existing file to replace. Choose the updated document, submit it and check the filename now listed.',
+        'If you change education systems, review the new questions and document list, confirm the change and save. Open Documents to upload any missing required files.',
+        'Open Documents to read a review note, add a labelled file or replace the current version. Submit the updated document and check the filename now listed.',
         'If a reviewer requested the change, open Reviewer messages and reply so the reviewer knows the correction is ready.'
       ],
       action: 'Open documents', href: '/onboarding/documents'
@@ -84,6 +85,13 @@ const topics: Record<GuideAudience, Topic[]> = {
     }
   ],
   school: [
+    {
+      title: 'Renew a registration document',
+      steps: ['Open your school under My schools and choose Registration documents. School owners and administrators can see the review decision, notes and expiry date.',
+        'Choose a replacement PDF, PNG or JPG of up to 2 MB. Submit it and return here for the reviewer’s decision. Previous versions remain in the file history.',
+        'When the review team asks for a replacement, read the reason and upload the corrected copy. Expiry reminders go to the registered school email.'],
+      action: 'Open my schools', href: '/schools', roles: ['school_owner','school_admin']
+    },
     corporateSignIn,
     {
       title: 'Invite colleagues with the right access',
@@ -145,7 +153,8 @@ const topics: Record<GuideAudience, Topic[]> = {
     {
       title: 'Prepare a country for applications',
       steps: [
-        'In Countries, open the market and check intake settings, terms, document requirements, currencies and the education systems you will serve.',
+        'In Countries, open the market and select Manage country and sector requirements. Choose K–12 or higher education, add the required questions and documents, and mark documents that expire.',
+        'Save and preview the draft. A company owner confirms the country team’s approval and publishes it. Saved applications keep their requirements. Set current terms, currencies and education systems in the country settings.',
         'In Hosting, assign a deployment for each supported country and education system. In Payment routing, match the country and currency to the intended provider account.',
         'Open Country launches to inspect readiness. Test a registration through the configured market before opening intake to schools.'
       ],

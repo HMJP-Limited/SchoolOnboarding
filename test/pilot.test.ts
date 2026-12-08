@@ -218,3 +218,80 @@ test('reminder batches continue past 400, catch up after downtime and deduplicat
   const jobs=await one(store,"SELECT count(*)::int AS queued FROM jobs WHERE key LIKE 'reminder:batch-inv-%'");
   assert.equal(jobs!.queued,401);
 });
+
+test('market drafts retain the reviewed version while new applicants receive current rules and terms',async()=>{
+  const {editRules,rulesForm,sectorOptions,ticket}=await import('../server/intake-rules');
+  const ghOps={...owner,memberships:[{role:'ops',country:'GH',tenant_id:null}]};
+  const sector='k12',country='GH',email='pinned-draft@example.test';
+  const first={questions:['Which authority registered the school?'],documents:[]};
+  const second={questions:['What is the registration code?','What is the approval date?'],documents:[]};
+  const initial=await rulesForm(store,ghOps,country,sector);
+  const draft=await editRules(store,ghOps,country,sector,{rules:first,revision:initial.revision},false);
+  await assert.rejects(()=>editRules(store,ghOps,'NG',sector,{rules:first,revision:0},false));
+  await assert.rejects(()=>editRules(store,ghOps,country,sector,{rules:first,revision:draft.revision,marketConfirmed:true},true));
+  await assert.rejects(()=>editRules(store,owner,country,sector,{rules:first,revision:draft.revision},true),/sign-off/);
+  const published=await editRules(store,owner,country,sector,{rules:first,revision:draft.revision,marketConfirmed:true},true);
+  await assert.rejects(()=>editRules(store,owner,country,sector,{rules:second,revision:draft.revision},false),/Reload/);
+  await saveIntakeDraft(store,draftSchema.parse({country,email,fields:{educationSector:sector},intakeTicket:ticket(published.published),answers:['District office']}));
+  const job=await one(store,"SELECT payload FROM jobs WHERE key LIKE 'application-draft:%' AND payload->>'to'=$1",[email]);
+  const resume=link(job!.payload.body,'/apply');
+  const updated=await editRules(store,ghOps,country,sector,{rules:second,revision:published.revision},false);
+  await editRules(store,owner,country,sector,{rules:second,revision:updated.revision,marketConfirmed:true},true);
+  const old=await readIntakeDraft(store,resume);
+  assert.deepEqual(old.fields.intake.rules,first);assert.deepEqual(old.fields.answers,['District office']);
+  await assert.rejects(()=>submitApplication(store,{...input,email,termsVersion:'previous',draftToken:resume,answers:['District office']}),/terms changed/);
+  await assert.rejects(()=>submitApplication(store,{...input,email,answers:['District office']}),/Answer each/);
+  const other=(await sectorOptions(store,country)).higher;
+  await assert.rejects(()=>submitApplication(store,{...input,email,intakeTicket:other.ticket}),/requirements changed/);
+  const app=await submitApplication(store,{...input,email,draftToken:resume,answers:['District office']});
+  const record=await one(store,'SELECT profile FROM applications WHERE id=$1',[app.id]);
+  assert.equal(record!.profile.intake.version,published.published.version);
+  const verify=await one(store,'SELECT payload FROM jobs WHERE key=$1',['verify:'+app.id]);
+  await verifyApplication(store,link(verify!.payload.body,'/verify'));
+  const {correctApplication,corrections}=await import('../server/applicant');
+  const account=await one(store,'SELECT id FROM applicant_accounts WHERE country=$1 AND email=$2',[country,email]);
+  const user={subject:'applicant:'+account!.id,applicantId:account!.id,email,memberships:[]};
+  const change=corrections.parse({...input,educationSector:'higher',type:'University',revision:0,answers:[]});
+  await assert.rejects(()=>correctApplication(store,user,app.id,change),/confirm the change/);
+  await correctApplication(store,user,app.id,{...change,confirmSector:true,intakeTicket:other.ticket});
+  assert.equal((await one(store,'SELECT profile FROM applications WHERE id=$1',[app.id]))!.profile.intake.sector,'higher');
+});
+
+test('expired documents create one reminder and work item, preserving access through renewal review',async()=>{
+  const {decideFile,remindExpiries,checkDocuments,schoolDocuments}=await import('../server/intake-documents');
+  const {reconcileTasks}=await import('../server/work-queue');
+  const {addDays,today}=await import('../server/policy');
+  const app='expiry-application',label='Accreditation letter',school={id:'expiry-school',status:'active'};
+  const rules={documents:[{label,expires:true}],questions:[]};
+  await store.query(`INSERT INTO applications(id,country,name,email,status,profile,terms_version) VALUES($1,'GH','Expiry fixture','expiry@example.test','approved',$2,'1')`,
+    [app,JSON.stringify({intake:{country:'GH',sector:'k12',version:1,rules}})]);
+  await store.query(`INSERT INTO tenants(id,country,application_id,name,email,status,education_sector) VALUES($1,'GH',$2,'Expiry fixture','expiry@example.test',$3,'k12')`,
+    [school.id,app,school.status]);
+  async function attach(id:string,replaces:string|null=null){
+    await store.query('INSERT INTO attachments(id,application_id,country,object_key,filename,content_type,document_label,replaces_id) VALUES($1,$2,\'GH\',$1,$1,\'application/pdf\',$3,$4)',[id,app,label,replaces]);
+  }
+  await attach('expiry-first');
+  await assert.rejects(()=>decideFile(store,ngFinance,app,'expiry-first',{decision:'accepted',reason:''}));
+  await assert.rejects(()=>decideFile(store,owner,app,'expiry-first',{decision:'accepted',reason:''}),/expiry date/);
+  await decideFile(store,owner,app,'expiry-first',{decision:'accepted',reason:'Checked',expiresOn:addDays(today(),5)});
+  await remindExpiries(store);await remindExpiries(store);
+  assert.equal((await one(store,"SELECT count(*)::int AS n FROM jobs WHERE key='document-expiry:expiry-first:due'"))!.n,1);
+  // Simulate the passage of time after the original review.
+  await store.query("UPDATE intake_file_decisions SET expires_on=CURRENT_DATE-1 WHERE file_id='expiry-first'");
+  await remindExpiries(store);await reconcileTasks(store);await reconcileTasks(store);
+  const active=async(key:string)=>!!await one(store,"SELECT id FROM management_tasks WHERE source='document' AND source_key=$1 AND closed_at IS NULL",[key]);
+  assert.equal(await active('expiry-first'),true);
+  await attach('expiry-second','expiry-first');
+  await reconcileTasks(store);
+  assert.equal(await active('review:expiry-second'),true);
+  const record=await one(store,'SELECT * FROM applications WHERE id=$1',[app]);
+  await assert.rejects(()=>checkDocuments(store,record!),/current document/);
+  await decideFile(store,owner,app,'expiry-second',{decision:'replace',reason:'Include seal'});
+  await attach('expiry-third','expiry-second');await reconcileTasks(store);
+  assert.equal(await active('expiry-first'),true);
+  await decideFile(store,owner,app,'expiry-third',{decision:'accepted',reason:'',expiresOn:addDays(today(),90)});
+  await checkDocuments(store,record!);await reconcileTasks(store);
+  assert.equal(await active('expiry-first'),false);assert.equal(await active('review:expiry-third'),false);
+  assert.equal((await one(store,'SELECT status FROM tenants WHERE id=$1',[school.id]))!.status,school.status);
+  await assert.rejects(()=>schoolDocuments(store,{subject:'outside',email:'outside@example.test',memberships:[]},school.id));
+});

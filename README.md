@@ -221,3 +221,11 @@ Open **Management** in the portal sidebar. Company staff see the workspaces perm
 | Support access | A school administrator chooses an active support operator, a school or module scope, a reason and an expiry of 1–168 hours. The authorized operator can inspect provisioning and recent module events. Each inspection is logged and visible to the school. Revocation and expiry apply to subsequent requests. |
 
 The management API is under `/api/v1/management`. All management mutations require an authenticated portal session and enforce the same role and country checks used by the pages.
+
+## Ghana and Nigeria launch readiness
+
+Operations staff can draft registration requirements for each country and education system under **Countries → Manage country → Registration requirements**. A company owner reviews the saved questions and document list, confirms country team sign-off, and publishes the version. Use **Management → Country launches** to verify the enabled sectors and open registration.
+
+Run `npm run build` followed by `CHROMIUM_PATH=/path/to/chrome npm run test:journey` for the four synthetic school journeys. The rehearsal uses temporary local services, a test identity provider and synthetic contact details. GitHub verification also exercises PostgreSQL and an isolated restore. A production release promotes the staging image digest for the verified commit.
+
+[Country sign-off, release evidence, backup and disaster recovery](docs/launch-readiness.md)

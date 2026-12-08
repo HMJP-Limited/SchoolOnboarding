@@ -140,7 +140,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
               field('retentionDays','Retention review (days)',config.retentionDays??365,{type:'number',required:true}),
               field('termsText','Signup terms',config.termsText,{type:'textarea',full:true}),
               field('verificationRequirements','Verification requirements',config.verificationRequirements,{type:'textarea',full:true}),
-              field('requiredDocuments','Required application documents',(config.requiredDocuments||[]).join('\n'),{type:'textarea',full:true,hint:'Enter up to five document names, one per line.'}),
+              field('requiredDocuments','Required application documents',(config.requiredDocuments||[]).join('\n'),{type:'textarea',full:true,hint:'Country defaults for sectors without published requirements. One document per line, up to five.'}),
               field('pilotEmails','Pilot email addresses',config.pilotEmails?.join(', '),{type:'textarea',full:true,hint:'Required for invited schools when signup is in pilot mode.'}),
             ]}/>
           </Panel>
@@ -148,6 +148,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
         {owner&&<Save busy={busy} caption={creating?'Create country':'Save country'} back="/countries"/>}
       </form>
       <aside className="admin-stack">
+        {market&&<Panel name="Registration requirements"><Link href={'/countries/'+market.code+'/intake/k12'}>Manage country and sector requirements</Link></Panel>}
         {market&&<Panel name="Country overview"><Summary items={[
           ['Country code',market.code],['Schools',details?.counts.schools||0],['Applications to review',details?.counts.applications||0],
           ['Enabled payment rules',details?.counts.rules||0],['Hosting region',details?.placements?.map((p:Item)=>sectorName(p.education_sector)+' · '+p.region).join(', ')||'Unassigned'],

@@ -11,6 +11,7 @@ import {PackageModules} from './package-modules';
 import { InstitutionFields } from './institution-fields';
 import { sectorName,knownSector } from '../shared/education';
 import { Apply, schoolFields } from './application';
+import { IntakeQuestions,intakeAnswers } from './intake-fields';
 import { encodeDocument } from './document-upload';
 
 const pages=[
@@ -158,8 +159,8 @@ function ApplicationPanel({app,page,busy,run,refresh,notify}:PanelProps){
         <Control field={{name:'body',label:'Reply to the reviewer',type:'textarea',required:true}}/><button disabled={busy} className="button primary">Send reply for review</button></form>}
     </section>;
   if(page==='documents')return <section className="applicant-card"><h2><FileText size={19}/> Application files</h2>
-      {app.files.length?app.files.map((f:Item)=><div className="applicant-check" key={f.id}><span>{f.document_label||'Supporting document'}</span><a href={base.replace('/v1','/api/v1')+'/documents/'+f.id}>{f.filename}</a></div>):<p>No documents uploaded yet.</p>}
-      {open&&<DocumentForm files={app.files} busy={busy} send={async(data,replace)=>{const file=data.get('file') as File;if(file.size>2*1024*1024)throw Error('Choose a file of up to 2 MB.');
+      {app.files.length?app.files.map((f:Item)=><div className="applicant-check" key={f.id}><span>{f.document_label||'Supporting document'} · {f.decision==='replace'?'Replacement requested':f.decision||'Awaiting review'}{f.reason&&<small>{f.reason}</small>}{f.expires_on&&<small>Expires {f.expires_on}</small>}</span><a href={base.replace('/v1','/api/v1')+'/documents/'+f.id}>{f.filename}</a></div>):<p>No documents uploaded yet.</p>}
+      {open&&<DocumentForm files={app.files} missing={(app.profile.intake?.rules.documents||[]).map((d:Item)=>d.label).filter((label:string)=>!app.files.some((f:Item)=>f.document_label===label))} busy={busy} send={async(data,replace)=>{const file=data.get('file') as File;if(file.size>2*1024*1024)throw Error('Choose a file of up to 2 MB.');
         await api(base+'/documents',{label:replace?'Replacement':data.get('label'),replace:replace||undefined,filename:file.name,type:file.type,data:await encodeDocument(file)});await refresh();notify('Document received.');}} run={run}/>}
     </section>;
   if(open)return <section className="applicant-card"><h2>Registration details</h2><CorrectionForm key={app.revision} app={app} busy={busy} save={async(fields)=>{await api(base+'/details',fields);await refresh();notify('School details saved.');}} run={run}/></section>;
@@ -168,11 +169,12 @@ function ApplicationPanel({app,page,busy,run,refresh,notify}:PanelProps){
     <div><dt>Estimated enrolment</dt><dd>{app.profile.enrolment}</dd></div><div><dt>Modules</dt><dd>{app.profile.modules?.join(', ')}</dd></div>
     {app.profile.campuses?.map((c:Item,i:number)=><div key={i}><dt>Campus {i+1}</dt><dd>{c.name} · {c.address}</dd></div>)}</dl></section>;
 }
-function DocumentForm({files,busy,send,run}:{files:Item[];busy:boolean;send:(d:FormData,replace:string)=>Promise<void>;run:PanelProps['run']}){
+function DocumentForm({files,missing,busy,send,run}:{files:Item[];missing:string[];busy:boolean;send:(d:FormData,replace:string)=>Promise<void>;run:PanelProps['run']}){
   const [replace,setReplace]=useState('');
   return <form className="form-grid" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const d=new FormData(form);void run(async()=>{await send(d,replace);form.reset();setReplace('');});}}>
     <label className="field"><span>Upload action</span><select value={replace} onChange={e=>setReplace(e.target.value)}><option value="">Add another document</option>{files.map(f=><option key={f.id} value={f.id}>Replace {f.filename}</option>)}</select></label>
-    {!replace&&<Control field={{name:'label',label:'Document description',required:true}}/>}
+    {!!missing.length&&<p className="notice full">Still required: {missing.join(', ')}</p>}
+    {!replace&&<label className="field"><span>Document description</span><input name="label" list="missing-documents" defaultValue={missing[0]} maxLength={100} required/><datalist id="missing-documents">{missing.map(label=><option key={label}>{label}</option>)}</datalist></label>}
     <label className="field full"><span>PDF, PNG, or JPG up to 2 MB</span><input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg" required/></label>
     <button className="button secondary" disabled={busy}>{replace?'Submit replacement':'Upload document'}</button>
   </form>;
@@ -180,14 +182,18 @@ function DocumentForm({files,busy,send,run}:{files:Item[];busy:boolean;send:(d:F
 function CorrectionForm({app,busy,save,run}:{app:Item;busy:boolean;save:(fields:Item)=>Promise<void>;run:PanelProps['run']}){
   const p=app.profile;
   const [sector,setSector]=useState(p.educationSector||knownSector(p.type||'')||'');
+  const changed=sector!==(p.educationSector||knownSector(p.type||'')||'');
+  const intake=changed?app.intakes?.[sector]:p.intake;
   const [count,setCount]=useState(Math.max(1,p.campuses?.length||1));
   return <form className="form-grid" onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);void run(async()=>{
     const modules=d.getAll('modules');if(!modules.length)throw Error('Select at least one module.');
-    await save({...Object.fromEntries(d),modules,enrolment:Number(d.get('enrolment')),revision:app.revision,
+    await save({...Object.fromEntries(d),modules,answers:intakeAnswers(d,intake),intakeTicket:changed?intake?.ticket:undefined,confirmSector:d.has('confirmSector'),enrolment:Number(d.get('enrolment')),revision:app.revision,
       campuses:Array.from({length:count},(_,i)=>({name:d.get('campusName'+i),address:d.get('campusAddress'+i)}))});
   });}}>
     {schoolFields.filter(f=>!['phone','email'].includes(f.name)).map(f=>f.name==='type'?<InstitutionFields key={f.name} onSector={setSector} initialSector={p.educationSector} initialType={p.type}/>:<Control key={f.name} field={{...f,value:f.name==='name'?app.name:p[f.name]}}/>)}
     <Control field={{name:'enrolment',label:'Estimated enrolment',type:'number',required:true,value:p.enrolment}}/>
+    <IntakeQuestions key={sector} intake={intake} answers={changed?[]:p.answers}/>
+    {changed&&intake&&<div className="full"><p>Required documents for {sectorName(sector)}: {intake.rules.documents.map((d:Item)=>d.label).join(', ')||'None'}</p><label><input type="checkbox" name="confirmSector" required/> I have reviewed the requirements for this education system.</label></div>}
     <fieldset className="full"><legend>Modules</legend><PackageModules key={sector} packages={app.packages||[]} sector={sector} initial={p.modules||[]}/></fieldset>
     {Array.from({length:count},(_,i)=><fieldset className="full form-grid" key={i}><legend>Campus {i+1}</legend>
       <Control field={{name:'campusName'+i,label:'Campus name',required:true,value:p.campuses?.[i]?.name}}/><Control field={{name:'campusAddress'+i,label:'Campus address',required:true,value:p.campuses?.[i]?.address}}/></fieldset>)}

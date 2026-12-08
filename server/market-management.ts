@@ -73,6 +73,8 @@ export async function launchReadiness(db:Database,actor:Actor,country:string){
     add(channel,channel==='email'?'Email delivery':'SMS delivery',Boolean(rows.length||fallback),rows.length+' live profiles'+(fallback?' · server SMTP available':''),[rows,fallback]);
   }
   for(const sector of sectors){
+    const version=await one(db,'SELECT version,published_by FROM intake_versions WHERE country=$1 AND sector=$2 ORDER BY version DESC LIMIT 1',[country,sector]);
+    add('intake-'+sector,'Published '+sector+' intake',!!version,version?'Version '+version.version+' · '+version.published_by:'Owner publication required',version||null);
     const d=deployments.rows.find(r=>r.education_sector===sector);
     add(sector,sector==='k12'?'K–12 hosting and deployment':'Higher education hosting and deployment',Boolean(d?.state==='active'&&d.portal_url&&d.webhook_url),d?.name||'Hosting assignment required',d||null);
   }

@@ -82,7 +82,7 @@ test('package publication previews impact, enforces dependencies and preserves a
  await assert.rejects(()=>validateSelection(db,'NG','k12',['LMS'],p.id));
 });
 test('launch verification records evidence and invalidates it when configuration changes',async()=>{
- const d=await launchReadiness(db,ops,'NG');assert.equal(d.items.length,8);
+ const d=await launchReadiness(db,ops,'NG');assert.equal(d.items.length,10);
  await launchAction(db,ops,'NG','verify','currency');
  assert.equal((await launchReadiness(db,ops,'NG')).items.find(i=>i.item==='currency')?.review?.verified_by,ops.email);
  await db.query(`UPDATE countries SET config=jsonb_set(config,'{currencies}','["NGN","EUR"]') WHERE code='NG'`);
@@ -95,7 +95,8 @@ test('country launch can verify a single education system and open registration'
  await db.query("UPDATE deployments SET portal_url='https://school.example.test',webhook_url='https://hooks.example.test' WHERE id='ng-sms'");
  await db.query("INSERT INTO routes(id,country,currency,provider,merchant,method,priority,enabled,secret_ref,mode) VALUES('launch-route','NG','NGN','offline','launch-test','transfer',10,true,'','live')");
  for(const channel of ['email','text'])await db.query("INSERT INTO communication_providers(id,country,channel,driver,name,mode,priority,enabled,config,credential_ref) VALUES($1,'NG',$2,'custom_http',$2,'live',1,true,'{}','fixture')",['launch-'+channel,channel]);
- const readiness=await launchReadiness(db,ops,'NG');assert.equal(readiness.items.length,7);
+ await db.query("INSERT INTO intake_versions(country,sector,version,rules,published_by) VALUES('NG','k12',1,'{\"questions\":[],\"documents\":[]}', 'test owner')");
+ const readiness=await launchReadiness(db,ops,'NG');assert.equal(readiness.items.length,8);
  for(const item of readiness.items){assert.ok(item.ready,item.label);await launchAction(db,ops,'NG','verify',item.item);}
  await assert.rejects(()=>launchAction(db,ops,'NG','open'));
  await launchAction(db,owner,'NG','open');assert.equal((await launchReadiness(db,owner,'NG')).state,'open');
