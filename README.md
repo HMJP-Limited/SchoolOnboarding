@@ -1,6 +1,18 @@
 # SchoolOnboarding (SchoolOps)
 
-SchoolOps runs school onboarding, subscriptions, support, and tenant access from one portal. Start with Nigeria and Ghana. Each country can assign separate K–12 and higher-education platforms, with shared market settings and independent payment routes. Country teams see schools within their grants. Authorized headquarters users can view reports across markets, with separate totals for each currency.
+SchoolOps is a multi-country operations portal for school registration, verification, billing, support, and tenant access. Schools can save an application, respond to a reviewer, and track approval. In Ghana and Nigeria, operators can route K–12 schools and higher education institutions to separate academic platforms. Country teams manage their own schools, and headquarters can report across markets while keeping each currency’s totals separate.
+
+## Screenshots
+
+The operations overview shows the application review queue, school status, and support workload across Ghana and Nigeria. All screenshots use demo data.
+
+[![Operations overview with school counts, country summaries, applications awaiting review, and recent activity](docs/screenshots/operations-overview.webp)](docs/screenshots/operations-overview.webp)
+
+| School registration | Applicant sign-in |
+| --- | --- |
+| [![Registration wizard with Ghana selected in the first step](docs/screenshots/school-registration.webp)](docs/screenshots/school-registration.webp) | [![Applicant sign-in form to request an email link for a selected country](docs/screenshots/applicant-sign-in.webp)](docs/screenshots/applicant-sign-in.webp) |
+| **Hosting and institution routing** | **Billing and receivables** |
+| [![Hosting assignments for K–12 and higher education institutions in Ghana and Nigeria](docs/screenshots/institution-routing.webp)](docs/screenshots/institution-routing.webp) | [![Billing dashboard with separate cedi and naira balances and a list of school invoices](docs/screenshots/school-billing.webp)](docs/screenshots/school-billing.webp) |
 
 ## Run the demo
 
