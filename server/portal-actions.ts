@@ -1,3 +1,5 @@
+import {operatorCase} from './registration';
+import {registrationMetrics} from './registration-lifecycle';
 import {admissionIdentity,admissionQueue,decideAdmission,decisionInput,issueAdmission,policyDesk,queueFilter,savePolicy,savePolicyInput} from './admission';
 import {operatorPaymentCheck,recordAdmissionRefund} from './admission-payments';
 import type {Actor} from './policy';
@@ -19,7 +21,7 @@ import {approvalSchema, countrySchema, decideApproval, inviteSchema, marketSchem
 import {acceptAgreement, agreementDraft, agreementSchema} from './billing';
 import {audit, changed} from './events';
 import {checkout, interswitchForm, reconcile, routeSchema, saveRoute, testPaymentRoute} from './payments';
-import {media, readAttachment, writeAttachment} from './files';
+import {media, readClearedAttachment, readAttachment, writeAttachment} from './files';
 import {createSchedule, schedules, scheduleInput, stopSchedule} from './report-schedules';
 import {reports, reportFilters} from './reports';
 import {brandingUpload, removeBrand, requireScope, scopeSchema, settings, settingsPatch, slotSchema, updateSettings, uploadBrand} from './settings';
@@ -45,6 +47,18 @@ const applicationFileSchema=z.object({filename:short,type:z.enum(media),data:z.s
 
 export async function portalAction(store:Store,user:Actor,method:string,path:string[],params:URLSearchParams,body:unknown,res:Pick<Response,'send'|'setHeader'>){
   const [,area,key,action,next]=path;
+  if(area==='registrations'&&action==='files'&&next&&method==='GET'){
+    const dossier=await one(store,'SELECT country FROM admission_cases WHERE id=$1',[key]);
+    if(!dossier)throw new NotFoundException();
+    requireRole(user,['ops'],dossier.country);
+    const f=await one(store,'SELECT filename,mime,bytes FROM registration_files WHERE id=$1 AND case_id=$2 AND clean',[next,key]);
+    if(!f)throw new NotFoundException();
+    res.setHeader('Content-Type',f.mime);res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f.filename));
+    res.send(Buffer.from(f.bytes));return;
+  }
+  if(area==='registrations'&&key==='metrics'&&method==='GET')return registrationMetrics(store,user);
+  if(area==='registrations'&&key&&((!action&&method==='GET')||(action&&action!=='read'&&method==='POST')))return operatorCase(store,user,key,action||'read',body);
   if(area==='admissions'){
     if(key==='policy'&&method==='GET')return policyDesk(store,user);
     if(key==='policy'&&method==='POST')return savePolicy(store,user,savePolicyInput.parse(body));
@@ -93,7 +107,7 @@ export async function portalAction(store:Store,user:Actor,method:string,path:str
       const f=await one(store,'SELECT * FROM attachments WHERE id=$1',[next]);
       res.setHeader('Content-Type',f!.content_type);
       res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f!.filename));
-      res.setHeader('X-Content-Type-Options','nosniff');res.send(await readAttachment(f!.object_key));return;
+      res.setHeader('X-Content-Type-Options','nosniff');res.send(await readClearedAttachment(store,f!));return;
     }
   }
   if(area==='management'&&key)return management(store,user,method,key,action,next,params,body);
@@ -399,7 +413,7 @@ export async function portalAction(store:Store,user:Actor,method:string,path:str
       if(input.internal && !staff) throw new BadRequestException('Internal files are for staff.');
       const object=await writeAttachment(ticket.country,input.type,input.data);
       const file=id();
-      await store.query('INSERT INTO attachments(id,ticket_id,tenant_id,country,object_key,filename,content_type,internal) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[file,key,ticket.tenant_id,ticket.country,object,input.filename,input.type,input.internal]);
+      await store.query('INSERT INTO attachments(id,ticket_id,tenant_id,country,object_key,filename,content_type,internal,scanned_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now())',[file,key,ticket.tenant_id,ticket.country,object,input.filename,input.type,input.internal]);
       return {id:file};
     }
   }
@@ -411,7 +425,7 @@ export async function portalAction(store:Store,user:Actor,method:string,path:str
     res.setHeader('Content-Type',file.content_type);
     res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(file.filename));
     res.setHeader('X-Content-Type-Options','nosniff');
-    res.send(await readAttachment(file.object_key));
+    res.send(await readClearedAttachment(store,file));
     return;
   }
   throw new NotFoundException();

@@ -104,7 +104,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
     try {
       await run('/v1/countries/'+(creating?'create':slug(created)),{
         ...values,code:key,onboardingEnabled:new FormData(event.currentTarget).has('onboardingEnabled'),currencies:split(values.currencies).map(c=>c.toUpperCase()),defaultCurrency:String(values.defaultCurrency).trim().toUpperCase(),
-        taxBps:Math.round(Number(values.taxRate)*100),graceDays:Number(values.graceDays),retentionDays:Number(values.retentionDays),
+        taxBps:Math.round(Number(values.taxRate)*100),graceDays:Number(values.graceDays),retentionDays:Number(values.retentionDays),registrationRetention:{rejected:Number(values.rejected),withdrawn:Number(values.withdrawn),abandoned:Number(values.abandoned)},
         pilotEmails:split(values.pilotEmails),requiredDocuments:String(values.requiredDocuments||'').split(/\r?\n/).map(label=>label.trim()).filter(Boolean),
       },creating?'Country added.':'Country settings saved.');
       if(creating)router.push('/countries/'+slug(key));
@@ -138,8 +138,14 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
           <Panel name="Signup and retention" description="Control who can apply and what a school must provide.">
             <Grid fields={[
               field('termsVersion','Terms version',config.termsVersion||'1',{required:true}),
+              field('dpaVersion','Data processing agreement version',config.dpaVersion),
+              field('dpaText','Data processing agreement',config.dpaText,{type:'textarea',full:true}),
+              ...['rejected','withdrawn','abandoned'].map(key=>field(key,key[0].toUpperCase()+key.slice(1)+' registration retention (days)',config.registrationRetention?.[key]??(key==='abandoned'?180:90),{type:'number',required:true})),
               field('retentionDays','Retention review (days)',config.retentionDays??365,{type:'number',required:true}),
               field('termsText','Signup terms',config.termsText,{type:'textarea',full:true}),
+              field('termsTextFr','Signup terms in French',config.termsTextFr,{type:'textarea',full:true}),
+              field('dpaTextFr','Data processing agreement in French',config.dpaTextFr,{type:'textarea',full:true}),
+              field('verificationRequirementsFr','Verification instructions in French',config.verificationRequirementsFr,{type:'textarea',full:true}),
               field('verificationRequirements','Verification requirements',config.verificationRequirements,{type:'textarea',full:true}),
               field('requiredDocuments','Required application documents',(config.requiredDocuments||[]).join('\n'),{type:'textarea',full:true,hint:'Country defaults for sectors without published requirements. One document per line, up to five.'}),
               field('pilotEmails','Pilot email addresses',config.pilotEmails?.join(', '),{type:'textarea',full:true,hint:'Required for invited schools when signup is in pilot mode.'}),

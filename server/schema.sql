@@ -558,3 +558,93 @@ CREATE TABLE IF NOT EXISTS admission_payments (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS admission_active_payment ON admission_payments(case_id) WHERE state IN ('pending','paid','exception');
 CREATE UNIQUE INDEX IF NOT EXISTS admission_refund_receipt ON admission_payments(route_id,refund_reference) WHERE refund_reference IS NOT NULL;
+
+-- The dossier can precede an application and survives its transition into a school.
+CREATE TABLE IF NOT EXISTS registration_dossiers (
+  case_id text PRIMARY KEY REFERENCES admission_cases(id), locale text NOT NULL DEFAULT 'en',
+  verified_at timestamptz, due_at timestamptz NOT NULL DEFAULT now()+interval '3 days', assignee text,
+  authority text, registry_number text, evidence jsonb, prepared jsonb NOT NULL DEFAULT '{}',
+  hold_reason text, closed_at timestamptz, erased_at timestamptz, network_id text,
+  touched_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS registration_members (
+  case_id text NOT NULL REFERENCES registration_dossiers(case_id), email text NOT NULL, role text NOT NULL
+    CHECK(role IN ('lead','prepare','upload','authorize')), secret text UNIQUE NOT NULL,
+  expires_at timestamptz NOT NULL, confirmed_at timestamptz, PRIMARY KEY(case_id,email)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS registration_lead ON registration_members(case_id) WHERE role='lead';
+CREATE TABLE IF NOT EXISTS registration_messages (
+  id text PRIMARY KEY,case_id text NOT NULL REFERENCES registration_dossiers(case_id),sender text NOT NULL,
+  body text NOT NULL,created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS registration_files (
+  id text PRIMARY KEY,case_id text NOT NULL REFERENCES registration_dossiers(case_id),label text NOT NULL,filename text NOT NULL,
+  mime text NOT NULL, size integer NOT NULL, checksum text NOT NULL, bytes bytea NOT NULL DEFAULT ''::bytea,
+  clean boolean NOT NULL DEFAULT false,created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(case_id,label)
+);
+CREATE TABLE IF NOT EXISTS registration_receipts (
+  application_id text PRIMARY KEY REFERENCES applications(id),receipt jsonb NOT NULL,accepted_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS school_registry_evidence (
+  country text NOT NULL,authority text NOT NULL,number text NOT NULL,tenant_id text UNIQUE NOT NULL REFERENCES tenants(id),
+  PRIMARY KEY(country,authority,number)
+);
+CREATE TABLE IF NOT EXISTS registration_erasure_jobs (object_key text PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS registration_alerts (key text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
+
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS scanned_at timestamptz;
+ALTER TABLE registration_files ADD COLUMN IF NOT EXISTS linked_attachment text;
+ALTER TABLE registration_dossiers ADD COLUMN IF NOT EXISTS claimed_school text;
+CREATE TABLE IF NOT EXISTS registration_erased_objects (object_key text PRIMARY KEY,case_id text NOT NULL);
+ALTER TABLE registration_dossiers ADD COLUMN IF NOT EXISTS signed_agreements jsonb;
+CREATE OR REPLACE FUNCTION erase_registration_case(target text) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE c admission_cases%ROWTYPE; d registration_dossiers%ROWTYPE; a applications%ROWTYPE; account text;
+BEGIN
+  SELECT * INTO c FROM admission_cases WHERE id=target FOR UPDATE;
+  SELECT * INTO d FROM registration_dossiers WHERE case_id=target FOR UPDATE;
+  IF d.case_id IS NULL OR d.erased_at IS NOT NULL OR d.hold_reason IS NOT NULL THEN RETURN false; END IF;
+  IF c.application_id IS NOT NULL THEN
+    SELECT * INTO a FROM applications WHERE id=c.application_id FOR UPDATE;
+    IF a.status NOT IN ('withdrawn','unverified','rejected','needs_info') THEN RETURN false; END IF;
+    INSERT INTO registration_erased_objects SELECT object_key,target FROM attachments WHERE application_id=a.id ON CONFLICT DO NOTHING;
+    INSERT INTO registration_erasure_jobs SELECT object_key FROM registration_erased_objects WHERE case_id=target ON CONFLICT DO NOTHING;
+    DELETE FROM attachments WHERE application_id=a.id;
+    DELETE FROM registration_receipts WHERE application_id=a.id;
+    DELETE FROM application_messages WHERE application_id=a.id;
+    DELETE FROM application_phone_challenges WHERE application_id=a.id;
+    UPDATE applications SET name='Erased',email='erased-'||a.id||'@invalid.test',profile='{}',status='withdrawn',owner=NULL,note=NULL,
+      edit_hash=NULL,status_hash=NULL,verification_hash=NULL WHERE id=a.id;
+  END IF;
+  UPDATE jobs SET payload='{}',error=NULL,state='delivered' WHERE payload->>'registrationCaseId'=target
+    OR key IN(SELECT job_key FROM onboarding_messages WHERE application_id=c.application_id)
+    OR payload->>'applicationId'=c.application_id;
+  DELETE FROM application_drafts WHERE admission_id=target;
+  DELETE FROM registration_members WHERE case_id=target;
+  DELETE FROM registration_messages WHERE case_id=target;
+  DELETE FROM registration_files WHERE case_id=target;
+  UPDATE registration_dossiers SET erased_at=now(),signed_agreements=NULL,prepared='{}',evidence=NULL,authority=NULL,registry_number=NULL,network_id=NULL,assignee=NULL,claimed_school=NULL WHERE case_id=target;
+  UPDATE admission_cases SET email='erased-'||target||'@invalid.test',institution='Erased',invite_hash=NULL,resume_hash=NULL,state='revoked',note='' WHERE id=target;
+  IF NOT EXISTS(SELECT 1 FROM applications WHERE country=c.country AND email=c.email) AND
+     NOT EXISTS(SELECT 1 FROM admission_cases WHERE country=c.country AND email=c.email) AND
+     NOT EXISTS(SELECT 1 FROM application_drafts WHERE country=c.country AND email=c.email) THEN
+    SELECT id INTO account FROM applicant_accounts WHERE country=c.country AND email=c.email FOR UPDATE;
+    DELETE FROM applicant_signins WHERE account_id=account;
+    UPDATE applicant_accounts SET email='erased-'||account||'@invalid.test',display_name='',job_title='',session_version=session_version+1 WHERE id=account;
+  END IF;
+  INSERT INTO audit(id,actor,kind,detail,country) VALUES(gen_random_uuid()::text,'scheduler','registration.erased',target,c.country);
+  RETURN true;
+END $$;
+
+ALTER TABLE registration_dossiers ADD COLUMN IF NOT EXISTS requires_check boolean NOT NULL DEFAULT true;
+ALTER TABLE registration_dossiers ADD COLUMN IF NOT EXISTS invited_at timestamptz;
+ALTER TABLE registration_dossiers ADD COLUMN IF NOT EXISTS started_at timestamptz;
+-- Begin retention observation on upgrade. Historic decisions keep their original review rules.
+INSERT INTO admission_cases(id,country,institution,email,state,application_id,created_at,updated_at)
+  SELECT gen_random_uuid()::text,a.country,coalesce(a.profile->>'legalName',a.name),a.email,'submitted',a.id,a.created_at,a.updated_at
+  FROM applications a WHERE NOT EXISTS(SELECT 1 FROM admission_cases c WHERE c.application_id=a.id)
+  ON CONFLICT(application_id) DO NOTHING;
+INSERT INTO registration_dossiers(case_id,requires_check,verified_at,started_at,invited_at)
+  SELECT c.id,false,a.verified_at,CASE WHEN c.state IN ('started','submitted') THEN c.updated_at END,
+    CASE WHEN c.state IN ('started','submitted','invited') THEN c.updated_at END
+  FROM admission_cases c LEFT JOIN applications a ON a.id=c.application_id
+  WHERE NOT EXISTS(SELECT 1 FROM registration_dossiers d WHERE d.case_id=c.id) ON CONFLICT DO NOTHING;

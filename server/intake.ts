@@ -1,3 +1,4 @@
+import {stagedFiles} from './registration';
 import {admit,resumeKey} from './admission';
 import {publicLink,intakeAllowance} from './intake-access';
 export {publicLink,intakeAllowance} from './intake-access';
@@ -58,13 +59,13 @@ export async function saveIntakeDraft(store:Store,input:z.infer<typeof draftSche
   });
 }
 
-export async function readIntakeDraft(db:Database,secret:string) {
-  const draft=await one(db,`SELECT d.country,d.email,d.fields,d.intake_snapshot,c.institution AS "registeredInstitution"
+export async function readIntakeDraft(db:Database,secret:string):Promise<Row> {
+  const draft=await one(db,`SELECT d.country,d.email,d.fields,d.intake_snapshot,d.admission_id,c.institution AS "registeredInstitution"
     FROM application_drafts d LEFT JOIN admission_cases c ON c.id=d.admission_id
     WHERE (d.secret_hash=$1 OR d.workspace_hash=$1) AND d.expires_at>now()`,[digest(secret)]);
   if(!draft)throw new NotFoundException('This draft link has expired.');
   if(draft.intake_snapshot)draft.fields.intake=displaySnapshot(draft.intake_snapshot);
-  return draft;
+  return {...draft,tracked:!!draft.admission_id&&!!await one(db,'SELECT case_id FROM registration_dossiers WHERE case_id=$1',[draft.admission_id]),files:draft.admission_id?await stagedFiles(db,draft.admission_id):[]};
 }
 
 export async function sendApplicationLink(db:Database,application:Row,verification?:string,initial=false) {
@@ -73,10 +74,11 @@ export async function sendApplicationLink(db:Database,application:Row,verificati
   const verificationUrl=verification?'/verify?token='+encodeURIComponent(verification):undefined;
   const kind=verification?'verification':'status';
   const key=(verification?'verify:':'application-status:')+application.id+(initial?'':':'+id());
-  const additional='\n\nManage your application: '+publicLink('/onboarding');
-  const body=verificationUrl?'\n\nVerify your email to access your applicant account and confirm your mobile number. '+publicLink(verificationUrl):'';
-  await notify(db,key,application.email,verification?'Verify your school application':'Your school application status',
-    'Track your application: '+publicLink(statusUrl)+body+additional,application.country);
+  const fr=(await one(db,'SELECT d.locale FROM registration_dossiers d JOIN admission_cases c ON c.id=d.case_id WHERE c.application_id=$1',[application.id]))?.locale==='fr';
+  const additional=fr?'\n\nGérer votre demande : '+publicLink('/onboarding'):'\n\nManage your application: '+publicLink('/onboarding');
+  const body=verificationUrl&&fr?'\n\nConfirmez votre adresse puis votre numéro de téléphone : '+publicLink(verificationUrl):verificationUrl?'\n\nVerify your email to access your applicant account and confirm your mobile number. '+publicLink(verificationUrl):'';
+  await notify(db,key,application.email,fr?'Votre demande d’inscription':verification?'Verify your school application':'Your school application status',
+    (fr?'Suivre votre demande : ':'Track your application: ')+publicLink(statusUrl)+body+additional,application.country);
   await db.query('INSERT INTO onboarding_messages VALUES($1,$2,$3)',[key,application.id,kind]);
   return {verificationUrl,statusUrl};
 }

@@ -1,3 +1,4 @@
+import {deliverReferenceHandoff} from './reference-handoff.mjs';
 import assert from 'node:assert/strict';
 import {withPortal} from './harness.mjs';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
@@ -64,6 +65,9 @@ async function register(page,operator,origin,country,sector,question){
   await page.getByText('Mobile number verified.').waitFor();return key;
 }
 async function review(page,operator,origin,id){
+  const cases=await api(origin,operator,'/admissions/queue');
+  const dossier=cases.find(r=>r.application_id===id);
+  await api(origin,operator,'/registrations/'+dossier.id+'/verify',{authority:'Journey register',number:id,method:'independent_callback',source:'Journey directory',contact:'Test registrar',finding:'Representative confirmed by registrar.'});
   const base='/applications/'+id,review={action:'approve',owner:'',note:''};
   await api(origin,operator,base+'/review',review,409);
   await operator.goto(origin+base+'/documents');
@@ -90,7 +94,7 @@ async function ownerLogin(page,operator,origin,id,tenant){
   await page.locator('input[type=file]').setInputFiles(pdf('renewal.pdf'));await page.getByRole('button',{name:'Submit replacement'}).click();
   await page.getByText('Replacement submitted for review.').waitFor();
 }
-await withPortal(async(browser,origin,mcpToken)=>{
+await withPortal(async(browser,origin,mcpToken,receipt)=>{
   const endpoint=new URL('/api/mcp',origin);
   const unauthenticated=await fetch(endpoint);
   assert.equal(unauthenticated.status,401);
@@ -169,6 +173,17 @@ await withPortal(async(browser,origin,mcpToken)=>{
   await operator.getByLabel('Admission mode').selectOption('request');
   await operator.getByRole('button',{name:'Save admission policy'}).click();
   await operator.getByText('Admission policy saved.').waitFor();
+  const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,locale:'fr-FR'});
+  await mobile.goto(origin+'/apply');
+  await mobile.getByLabel('Language / Langue').selectOption('fr');
+  await mobile.getByRole('heading',{name:'Dans quel pays votre établissement est-il situé ?'}).waitFor();
+  await mobile.getByText('Ghana',{exact:true}).click();
+  await mobile.getByRole('button',{name:'Demander un accès'}).waitFor();
+  assert.equal(await mobile.locator('main.entry').getAttribute('lang'),'fr');
+  await mobile.getByRole('link',{name:'Suivre une demande'}).focus();
+  await mobile.keyboard.press('Enter');
+  await mobile.getByRole('heading',{name:'Suivre une demande d’inscription'}).waitFor();
+  await mobile.close();
   const prospect=await browser.newPage();
   await prospect.goto(origin+'/apply');
   await prospect.getByText('Ghana',{exact:true}).click();
@@ -176,6 +191,14 @@ await withPortal(async(browser,origin,mcpToken)=>{
   await prospect.getByLabel('Institution work email').fill('admission-journey@example.test');
   await prospect.getByRole('button',{name:'Request registration access'}).click();
   await prospect.getByText(/Request received/).waitFor();
+  const tracker=await browser.newPage();
+  await tracker.goto(await receipt('admission-journey@example.test'));
+  await tracker.getByRole('button',{name:'Confirm my email and open my case'}).click();
+  await tracker.getByRole('link',{name:'Messages',exact:true}).click();
+  await tracker.getByLabel('Message to reviewer').fill('Ready for review.');
+  await tracker.getByRole('button',{name:'Send message'}).click();
+  await tracker.getByText('Ready for review.').waitFor();
+  await tracker.close();
   await operator.getByRole('link',{name:'Registration requests'}).click();
   await operator.getByRole('row').filter({hasText:'Admission journey school'}).getByRole('button',{name:'approve',exact:true}).click();
   await operator.getByRole('button',{name:'Confirm approve'}).click();
@@ -326,7 +349,7 @@ await withPortal(async(browser,origin,mcpToken)=>{
       await api(origin,operator,path+'/snapshot',undefined,403,prior.token);
     }
     await api(origin,operator,'/tenants/'+tenant+'/approvals',{kind:'trial',days:7,reason:'Synthetic trial'});
-    await api(origin,operator,path+'/readiness',{module:'SIS',state:'ready',revision:1},200,config.token);
+    await deliverReferenceHandoff(origin,state,config.token);
     const access=()=>api(origin,operator,path+'/access-check',{module:'SIS'},200,config.token);
     assert.equal((await access()).allowed,true);
     await api(origin,operator,'/tenants/'+tenant+'/approvals',{kind:'suspend',reason:'Synthetic suspension'});

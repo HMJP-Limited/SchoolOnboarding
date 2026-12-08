@@ -16,7 +16,7 @@ Operators can see school counts, applications awaiting review, billing and suppo
 
 ### Register and sign in
 
-Schools choose an enabled country, enter the registered institution name and work email, and request access. Approval emails a single-use invitation. After redemption the school can complete the application. In the Kenya example, selecting Mombasa County loads its constituencies.
+Schools choose an enabled country, enter the registered institution name and work email, and request access. A private email receipt lets the representative verify the address, track the case and reply to a reviewer. Approval emails a single-use invitation. After redemption the school can complete the application. In the Kenya example, selecting Mombasa County loads its constituencies.
 
 | Choose a country | Enter the registered location |
 | --- | --- |
@@ -88,6 +88,10 @@ School owners and administrators can publish contacts for students and families 
 | School contact information | School logo variants |
 | --- | --- |
 | [![Palm Court Academy school workspace with enquiry emails, website, reception address and office hours](docs/screenshots/school-contacts.webp)](docs/screenshots/school-contacts.webp) | [![Uploaded Palm Court Academy marks previewed across the nine school logo slots](docs/screenshots/school-logos.webp)](docs/screenshots/school-logos.webp) |
+
+### Registration workspace
+
+School representatives can invite named collaborators, authorize agreements, resume document uploads and request registration for a network of institutions. Reviewers verify the institution against an independent source and handle existing-school claims. After approval the school can track its country- and sector-specific SIS handoff. [School and reviewer guide](docs/registration-workspace.md)
 
 ## Run the demo
 

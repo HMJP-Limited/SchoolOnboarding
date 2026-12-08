@@ -121,7 +121,7 @@ export async function sendCommunication(store:Store,row:Row) {
   if(channel==='text'&&p.challenge){
     const active=await one(store,'SELECT application_id FROM application_phone_challenges WHERE application_id=$1 AND nonce=$2 AND phone=$3 AND expires_at>now() AND attempts<5',[p.applicationId,p.challenge,p.to]);
     if(!active)return;
-    body='Your SchoolOps mobile verification code is '+mobileCode(p.challenge)+'. It expires in 10 minutes.';
+    body=p.locale==='fr'?'Votre code de vérification SchoolOps est '+mobileCode(p.challenge)+'. Il expire dans 10 minutes.':'Your SchoolOps mobile verification code is '+mobileCode(p.challenge)+'. It expires in 10 minutes.';
   }
   if(demo) {await deliver('simulated');return;}
   try {

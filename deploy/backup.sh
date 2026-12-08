@@ -8,6 +8,13 @@ root=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mark=$(date -u +%Y%m%dT%H%M%SZ)
+# Keep current deletion tombstones and holds independent of the selected recovery point.
+docker compose -f "$root/compose.database.yml" exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres -d schoolops -c \
+  "COPY (SELECT d.case_id,c.application_id,d.erased_at IS NOT NULL AS erased,d.hold_reason FROM registration_dossiers d JOIN admission_cases c ON c.id=d.case_id WHERE d.erased_at IS NOT NULL OR d.hold_reason IS NOT NULL ORDER BY d.case_id) TO STDOUT WITH CSV" > "$scratch/registration-privacy.csv"
+age -r "$BACKUP_AGE_RECIPIENT" -o "$scratch/registration-privacy.age" "$scratch/registration-privacy.csv"
+backup_put "$scratch/registration-privacy.age" registration-privacy.age
+
+if [ "${1:-}" = "--privacy-only" ]; then exit 0; fi
 for database in schoolops identity; do
   outfile="$database-$mark.dump.age"
   docker compose -f "$root/compose.database.yml" exec -T postgres pg_dump -U postgres --format=custom "$database" > "$scratch/$database.dump"

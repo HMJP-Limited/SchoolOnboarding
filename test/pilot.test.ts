@@ -1,3 +1,4 @@
+import {verifyFixtureInstitution} from './registration-fixtures';
 import {savePolicy} from '../server/admission';
 import {freeAdmission} from '../shared/admission';
 import assert from 'node:assert/strict';
@@ -88,6 +89,7 @@ test('application draft, status, resend, and first invite connect the same schoo
   assert.match(received,/^\d{6}$/);
   await verifyMobile(store,applicant,application.id,received);
   assert.equal((await intakeStatus(store,status)).status,'submitted');
+  await verifyFixtureInstitution(store,owner,application.id);
   const {tenantId}=await reviewApplication(store,owner,application.id,{action:'approve',owner:'',note:''});
   assert.ok(tenantId);
   const initial=await one(store,"SELECT j.payload FROM jobs j JOIN onboarding_messages m ON m.job_key=j.key WHERE m.application_id=$1 AND m.kind='invitation'",[application.id]);
@@ -167,6 +169,7 @@ test('an approved university waits for its country higher-education integration 
   await assert.rejects(()=>submitApplication(store,{...university,type:'Other',educationSector:undefined}),/Select the education system/);
   const app=await submitApplication(store,university);
   await store.query("UPDATE applications SET status='submitted',verified_at=now(),mobile_verified_at=now() WHERE id=$1",[app.id]);
+  await verifyFixtureInstitution(store,owner,app.id);
   const approved=await reviewApplication(store,owner,app.id,{action:'approve',owner:'',note:''});
   const key=approved.tenantId!;
   const before=await one(store,'SELECT * FROM tenants WHERE id=$1',[key]);
@@ -271,7 +274,7 @@ test('expired documents create one reminder and work item, preserving access thr
   await store.query(`INSERT INTO tenants(id,country,application_id,name,email,status,education_sector) VALUES($1,'GH',$2,'Expiry fixture','expiry@example.test',$3,'k12')`,
     [school.id,app,school.status]);
   async function attach(id:string,replaces:string|null=null){
-    await store.query('INSERT INTO attachments(id,application_id,country,object_key,filename,content_type,document_label,replaces_id) VALUES($1,$2,\'GH\',$1,$1,\'application/pdf\',$3,$4)',[id,app,label,replaces]);
+    await store.query('INSERT INTO attachments(id,application_id,country,object_key,filename,content_type,document_label,replaces_id,scanned_at) VALUES($1,$2,\'GH\',$1,$1,\'application/pdf\',$3,$4,now())',[id,app,label,replaces]);
   }
   await attach('expiry-first');
   await assert.rejects(()=>decideFile(store,ngFinance,app,'expiry-first',{decision:'accepted',reason:''}));
@@ -331,6 +334,7 @@ test('approval issues one permanent school code using the selected format and ca
     const stored=await one(store,'SELECT profile FROM applications WHERE id=$1',[app.id]);
     assert.equal(stored!.profile.typeCode,'TECH');assert.equal(stored!.profile.districtName,'Lagos Island');
     await store.query("UPDATE applications SET status='submitted',verified_at=now(),mobile_verified_at=now() WHERE id=$1",[app.id]);
+    await verifyFixtureInstitution(store,owner,app.id);
     const approve=()=>reviewApplication(store,owner,app.id,{action:'approve',note:'',owner:''});
     const first=await approve(),again=await approve();assert.equal(again.schoolCode,first.schoolCode);assert.equal(again.tenantId,first.tenantId);
     if(format==='uuid')assert.equal(first.schoolCode,first.tenantId);
@@ -386,6 +390,7 @@ test('market switch blocks new submissions and pending approvals and survives co
   await assert.rejects(reviewApplication(store,owner,approval.id,{action:'approve',owner:'',note:''}),/disabled/);
   await write({onboardingEnabled:true,issuer:'Pilot office',termsText:'Pilot terms'});
   assert.ok((await publicMarkets(store)).some(m=>m.code==='KE'));
+  await verifyFixtureInstitution(store,owner,approval.id);
   assert.ok((await reviewApplication(store,owner,approval.id,{action:'approve',owner:'',note:''})).tenantId);
 });
 
@@ -399,6 +404,7 @@ test('all seven new markets route approved schools to the selected education sys
         type:educationSector==='higher'?'University':'Primary school',regionCode:region.code,districtCode:area.code,
         email:country.toLowerCase()+'-'+educationSector+'@new-markets.example.test'});
       await store.query("UPDATE applications SET status='submitted',verified_at=now(),mobile_verified_at=now() WHERE id=$1",[registration.id]);
+      await verifyFixtureInstitution(store,owner,registration.id);
       const approved=await reviewApplication(store,owner,registration.id,{action:'approve',owner:'',note:''});
       const tenant=(await one(store,'SELECT t.profile,d.country,d.education_sector FROM tenants t JOIN deployments d ON d.id=t.deployment_id WHERE t.id=$1',[approved.tenantId]))!;
       assert.equal(tenant.country,country);assert.equal(tenant.education_sector,educationSector);

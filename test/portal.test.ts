@@ -1,3 +1,4 @@
+import {verifyFixtureInstitution} from './registration-fixtures';
 import {savePolicy} from '../server/admission';
 import {freeAdmission} from '../shared/admission';
 import assert from 'node:assert/strict';
@@ -94,6 +95,7 @@ test('applicant access, mobile lockout and query replies gate idempotent approva
   await assert.rejects(()=>respond(store,user,result.id,'An outdated reply','stale-query'),/current review query/);
   await respond(store,user,result.id,'The address on the application is correct.',pending.messages[0].id);
   assert.equal((await applicantDetail(store,user,result.id)).messages.length,2);
+  await verifyFixtureInstitution(store,nigeria,result.id);
   const first=await reviewApplication(store,nigeria,result.id,{action:'approve',note:'',owner:''});
   const retry=await reviewApplication(store,nigeria,result.id,{action:'approve',note:'',owner:''});
   assert.equal(retry.tenantId,first.tenantId);

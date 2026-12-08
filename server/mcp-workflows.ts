@@ -1,3 +1,4 @@
+import {caseNote,reviewSettings,verifyInstitution,retentionHold} from './registration';
 import {admissionIdentity,decisionInput,queueFilter,savePolicyInput} from './admission';
 import {z} from 'zod';
 import type {McpRole} from '../shared/mcp-access';
@@ -54,6 +55,14 @@ const manage=(name:string,label:string,roles:McpRole[],path:string,body?:z.ZodTy
 // Only these fixed portal routes are callable with an operator token. File responses
 // use the portal's authenticated reader. Callers never supply a URL or HTTP method.
 export const workflows=[
+  read('get_registration_dossier','Read evidence, correspondence, deadlines and existing school matches',operations,'registrations/:caseId'),
+  read('download_registration_evidence','Download a scanner-cleared file from a registration case',operations,'registrations/:caseId/files/:fileId'),
+  read('registration_conversion_metrics','Count requests through approval and overdue cases by assigned country',operations,'registrations/metrics'),
+  manage('verify_institution_representative','Record independent registry and representative checks',operations,'registrations/:caseId/verify',verifyInstitution),
+  manage('assign_registration_reviewer','Set the country reviewer and review deadline',operations,'registrations/:caseId/assign',reviewSettings),
+  manage('message_registration_contact','Send a message to the registration case workspace',operations,'registrations/:caseId/message',caseNote),
+  manage('refer_registration_claim','Refer a verified claimant to existing school owners for authorization',operations,'registrations/:caseId/claim',z.object({tenantId:key})),
+  manage('hold_registration_records','Place or release a registration record retention hold',owner,'registrations/:caseId/hold',retentionHold),
   read('get_admission_policies','Read registration policies and country overrides',owner,'admissions/policy'),
   manage('set_admission_policy','Configure a registration policy',owner,'admissions/policy',savePolicyInput),
   read('list_admission_cases','List registration requests, invitations and payments',billing,'admissions/queue',queueFilter),

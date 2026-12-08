@@ -1,3 +1,4 @@
+import {schoolCase} from '../server/registration';
 import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
 import {createHmac,randomBytes} from 'node:crypto';
@@ -71,6 +72,9 @@ test('requests, review and legacy drafts enforce school identity, scope, expiry 
   assert.equal(found.length,1);
   await assert.rejects(admissionQueue(db,school,{offset:0}),/Forbidden/);
   await assert.rejects(decideAdmission(db,ngOps,found[0].id,{action:'approve',reason:''}),/access/);
+  await assert.rejects(decideAdmission(db,ghOps,found[0].id,{action:'approve',reason:''}),/confirm their email/);
+  const receipt=await one(db,"SELECT payload FROM jobs WHERE key LIKE 'registration-access:%' AND payload->>'to'=$1",[contact.email]);
+  await schoolCase(db,'open',{token:receipt!.payload.body.split('#key=')[1]});
   const grant=await decideAdmission(db,ghOps,found[0].id,{action:'approve',reason:''});
   const code=(grant as {code:string}).code;
   await setPolicy('GH',{...freeAdmission,mode:'paused'});

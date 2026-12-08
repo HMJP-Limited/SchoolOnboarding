@@ -1,3 +1,4 @@
+import {handoff} from './registration';
 import {knownSector} from '../shared/education';
 import {schoolLocation} from './geography';
 import {resolveSchoolType,schoolTypes} from './school-registry';
@@ -30,7 +31,7 @@ async function application(db:Database,user:Actor,key:string,edit=false){
   if(edit&&!app.verified_at)throw new ForbiddenException('Verify your application email first.');
   return app;
 }
-export const applicantLogin=intakeRecoverySchema.extend({next:z.string().regex(/^\/onboarding(?:\/[a-z-]+)?(?:\?application=[\w-]+)?$/).max(250).optional()});
+export const applicantLogin=intakeRecoverySchema.extend({locale:z.enum(['en','fr']).optional(),next:z.string().regex(/^\/onboarding(?:\/[a-z-]+)?(?:\?application=[\w-]+)?$/).max(250).optional()});
 export async function requestAccess(store:Store,input:z.infer<typeof applicantLogin>,demoAccount?:string){
   return store.transaction(async db=>{
     if(!await intakeAllowance(db,'applicant-login',input.country+':'+input.email,4,900))return {queued:true};
@@ -40,7 +41,7 @@ export async function requestAccess(store:Store,input:z.infer<typeof applicantLo
       await db.query("DELETE FROM applicant_signins WHERE expires_at<=now()");
       await db.query("INSERT INTO applicant_signins VALUES($1,$2,now()+interval '15 minutes')",[digest(secret),account.id]);
       const path='/onboarding?access='+secret+(input.next&&input.next!=='/onboarding'?'&next='+encodeURIComponent(input.next):'');
-      await notify(db,'applicant-login:'+id(),input.email,'Sign in to your school application','Open your applicant workspace using this single-use link within 15 minutes. '+publicLink(path),input.country);
+      await notify(db,'applicant-login:'+id(),input.email,input.locale==='fr'?'Connexion à votre dossier scolaire':'Sign in to your school application',(input.locale==='fr'?'Ouvrez votre espace avec ce lien à usage unique sous 15 minutes. ':'Open your applicant workspace using this single-use link within 15 minutes. ')+publicLink(path),input.country);
       if(demo&&demoAccount===account.id)return {queued:true,demoLink:path};
     }
     return {queued:true};
@@ -52,6 +53,7 @@ export async function useAccess(store:Store,secret:string){
     if(!access)throw new UnauthorizedException('This link has expired or was already used. Request another sign-in email.');
     const account=await one(db,'SELECT id,country,email,session_version FROM applicant_accounts WHERE id=$1',[access.account_id]);
     await db.query('UPDATE applications SET verified_at=now(),verification_hash=NULL,verification_expires=NULL WHERE country=$1 AND lower(email)=$2 AND verified_at IS NULL',[account!.country,account!.email]);
+    await db.query("UPDATE registration_dossiers d SET verified_at=coalesce(d.verified_at,now()) FROM admission_cases c WHERE c.id=d.case_id AND c.application_id IS NOT NULL AND c.email=$1 AND c.country=$2",[account!.email,account!.country]);
     return {id:String(account!.id),email:String(account!.email),version:Number(account!.session_version)};
   });
 }
@@ -98,7 +100,7 @@ export async function applicantDetail(db:Database,user:Actor,key:string){
   const a=await application(db,user,key);
   const files=(await applicationFiles(db,key)).filter(f=>!f.superseded).map(({reviewer,...file})=>file);
   const school=a.status==='approved'?await one(db,'SELECT school_code FROM tenants WHERE application_id=$1',[key]):undefined;
-  return {schoolCode:school?.school_code,types:await schoolTypes(db),intakes:await sectorOptions(db,a.country),packages:await applicationPackages(db,a.country),id:a.id,name:a.name,country:a.country,email:a.email,profile:a.profile,status:a.status,revision:a.edit_revision,
+  return {registrationCase:(await one(db,'SELECT id FROM admission_cases WHERE application_id=$1',[key]))?.id,handoff:await handoff(db,key),receipt:await one(db,'SELECT receipt,accepted_at FROM registration_receipts WHERE application_id=$1',[key]),schoolCode:school?.school_code,types:await schoolTypes(db),intakes:await sectorOptions(db,a.country),packages:await applicationPackages(db,a.country),id:a.id,name:a.name,country:a.country,email:a.email,profile:a.profile,status:a.status,revision:a.edit_revision,
     emailVerified:!!a.verified_at,mobileVerified:!!a.mobile_verified_at,files,messages:await thread(db,key)};
 }
 export async function correctApplication(store:Store,user:Actor,key:string,input:z.infer<typeof corrections>){
@@ -145,7 +147,7 @@ export async function saveDocument(store:Store,user:Actor,key:string,input:z.inf
     if(!input.replace&&(await applicationFiles(db,key)).some(f=>!f.superseded&&f.document_label===label))throw new ConflictException('Use Replace for an existing document.');
     if(!await intakeAllowance(db,'applicant-upload',key,50,86400))throw new BadRequestException('Daily document upload limit reached.');
     object=await writeAttachment(a.country,input.type,input.data);
-    await db.query('INSERT INTO attachments(id,application_id,country,object_key,filename,content_type,document_label,replaces_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+    await db.query('INSERT INTO attachments(id,application_id,country,object_key,filename,content_type,document_label,replaces_id,scanned_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now())',
       [id(),key,a.country,object,input.filename,input.type,label,input.replace||null]);
     await audit(db,user.email,input.replace?'application.document_replaced':'application.document_added',a.name+' · '+label,a.country);
     return {ok:true};
@@ -170,7 +172,7 @@ export async function requestMobile(store:Store,user:Actor,key:string,phone:stri
     const nonce=token();
     await db.query(`INSERT INTO application_phone_challenges VALUES($1,$2,$3,now()+interval '10 minutes',0)
       ON CONFLICT(application_id) DO UPDATE SET nonce=EXCLUDED.nonce,phone=EXCLUDED.phone,expires_at=EXCLUDED.expires_at,attempts=0`,[key,nonce,phone]);
-    await job(db,'text','mobile-code:'+id(),{to:phone,applicationId:key,challenge:nonce},a.country);
+    await job(db,'text','mobile-code:'+id(),{to:phone,applicationId:key,challenge:nonce,locale:a.profile.locale},a.country);
     return {sent:true,...(demo?{demoCode:mobileCode(nonce)}:{})};
   });
 }

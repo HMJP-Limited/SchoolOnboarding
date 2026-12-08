@@ -1,3 +1,4 @@
+import {maintainRegistrations} from './registration-lifecycle';
 import {remindExpiries} from './intake-documents';
 import { pathToFileURL } from 'node:url';
 import { type Store, Store as DatabaseStore, one } from './db';
@@ -66,11 +67,12 @@ export function startWorker(store:Store) {
 
 export async function schedule(store: Store) {
   await remindExpiries(store);
+  await maintainRegistrations(store);
   await reconcileTasks(store);
   await queueDueReports(store);
   await warnSupportDeadlines(store);
   await escalateTickets(store);
-  await store.query("DELETE FROM application_drafts WHERE expires_at<=now()");
+  await store.query("DELETE FROM application_drafts d WHERE expires_at<=now() AND NOT EXISTS(SELECT 1 FROM registration_dossiers h WHERE h.case_id=d.admission_id AND h.hold_reason IS NOT NULL)");
   await store.query("DELETE FROM intake_limits WHERE window_ends<=now()");
   const expired=await store.query('SELECT id,object_key FROM report_exports WHERE expires_at<=now() ORDER BY expires_at LIMIT 30');
   for(const file of expired.rows) {

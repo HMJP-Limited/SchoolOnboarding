@@ -18,6 +18,8 @@ import {DocumentDesk,RequirementsPage} from './intake-pages';
 import { CountriesPage,HostingPage,IntegrationsPage,PaymentRoutingPage } from './admin-pages';
 import {McpAccessPage} from './mcp-access';
 import {SchoolIdentityPage} from './school-identity';
+import {RegistrationGuide} from './registration-guide';
+import {RegistrationReview,RegistrationWorkspace,LaunchStatus} from './registration-case';
 import {AdmissionSettings,AdmissionQueue} from './admissions';
 import {SchoolRegistrySettings,GeographicReport} from './school-registry';
 import { ProviderEditor } from './provider-editor';
@@ -75,7 +77,7 @@ export default function Portal() {
   const {setScope}=useBrand();
   useEffect(()=>{setScope(country||'global');},[country,setScope]);
   const onboarding=pathname==='/onboarding'||pathname.startsWith('/onboarding/');
-  const publicRoute=onboarding||['/apply','/application-status','/sign-in','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
+  const publicRoute=onboarding||pathname.split('/')[1]==='registration'||['/apply','/application-status','/sign-in','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
   const focusedSchool=pathname.startsWith('/schools/')?pathname.split('/')[2]:'';
   const reload=useCallback(async (market?:string)=>{
     const params=new URLSearchParams();if(market)params.set('country',market);if(focusedSchool)params.set('school',focusedSchool);
@@ -114,6 +116,8 @@ export default function Portal() {
     try {await api('/auth/demo',{role});setCountry('');await reload('');setProfile(false);router.push('/');}
     catch(e){setToast((e as Error).message);}
   }
+  if(pathname==='/registration/guide')return <RegistrationGuide/>;
+  if(pathname.split('/')[1]==='registration')return <RegistrationWorkspace page={pathname.split('/')[2]||''}/>;
   if(pathname==='/apply')return <Apply key={query.get('draft')||''} draftToken={query.get('draft')||''}/>;
   if(pathname==='/application-status')return <ApplicationStatus token={query.get('token')||''}/>;
   if(pathname==='/sign-in')return <SignIn continuation={query.get('return')||'/'} problem={query.get('problem')||''}/>;
@@ -142,9 +146,10 @@ export default function Portal() {
   };
   let view:ReactNode;
   if(section==='/')view=operator?<Overview {...{data,pending,countryName,controls,exports,router}} selectCountry={setCountry}/>:
-    <><PageHead heading="School overview" body="Manage your school account, invoices, and support."/><div className="card"><CardHead title="Your schools"/>{!data.tenants.length?<Empty text="Accept a school invitation to see your account here."/>:data.tenants.map((school:Item)=><Link className="school-link" key={school.id} href={'/schools/'+school.id}><Avatar name={school.name} country={school.country}/><span><strong>{school.name}</strong><small>{countryName(school.country)}</small></span><Badge value={school.effectiveStatus}/><ChevronRight size={18}/></Link>)}</div></>;
+    <><PageHead heading="School overview" body="Manage your school account, invoices, and support."/>{data.tenants.map((school:Item)=>school.handoff&&<LaunchStatus key={school.id} school={school.name} record={school.handoff}/>)}<div className="card"><CardHead title="Your schools"/>{!data.tenants.length?<Empty text="Accept a school invitation to see your account here."/>:data.tenants.map((school:Item)=><Link className="school-link" key={school.id} href={'/schools/'+school.id}><Avatar name={school.name} country={school.country}/><span><strong>{school.name}</strong><small>{countryName(school.country)}</small></span><Badge value={school.effectiveStatus}/><ChevronRight size={18}/></Link>)}</div></>;
   else if(section==='/management')view=<ManagementPage area={pathname.split('/')[2]||''} data={data} country={country} show={setModal}/>;
   else if((section==='/schools'||section==='/applications'&&operator)&&pathname.split('/')[3]==='documents')view=<DocumentDesk key={pathname} id={pathname.split('/')[2]} school={section==='/schools'}/>;
+  else if(pathname.startsWith('/applications/admissions/')&&operator)view=<RegistrationReview key={pathname} caseId={pathname.split('/')[3]} owner={data.actor.owner}/>;
   else if(pathname==='/applications/admissions')view=admissionsAccess?<AdmissionQueue countries={labels} memberships={data.actor.memberships} owner={data.actor.owner}/>:<Empty text="Operations or finance access is required."/>;
   else if(section==='/applications'&&operator)view=<><PageHead heading="Applications" body="Review and track school applications across your countries.">{admissionsAccess&&<Link className="button secondary" href="/applications/admissions">Registration requests</Link>}<Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead><Applications data={data} country={country} countryName={countryName} onOpen={controls.application}/></>;
   else if(section==='/schools'&&pathname.split('/')[3]==='identity'&&currentTenant)view=<SchoolIdentityPage key={currentTenant.id} tenant={currentTenant}/>;

@@ -1,3 +1,7 @@
+import {provisionReference} from './provisioning';
+import {link,mkdir,readFile,unlink,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {createHash,randomUUID} from 'node:crypto';
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { webhookSignature } from '../server/events';
@@ -58,6 +62,21 @@ const server=createServer(async(req,res)=>{
       if(event.country!==country || event.deploymentId!==deploymentId||(event.educationSector||'k12')!==sector) return send(403,{error:'Event outside scope'});
       if(event.type==='integration.test')return send(200,{received:true,type:event.type});
       if(typeof event.tenantId!=='string'||!Number.isInteger(event.revision))return send(400,{error:'Invalid tenant event'});
+      if(process.env.REFERENCE_PROVISION_DIR&&['tenant.created','tenant.provisioning.requested','tenant.placement.changed'].includes(event.type)){
+        const directory=process.env.REFERENCE_PROVISION_DIR;
+        try{await provisionReference(event,api,service!,async school=>{
+          await mkdir(directory,{recursive:true,mode:0o700});
+          const file=join(directory,createHash('sha256').update(school.id).digest('hex')+'.json');
+          const payload=JSON.stringify({id:school.id,country,educationSector:sector,deploymentId});
+          const staged=file+'.'+randomUUID()+'.tmp';
+          try{
+            await writeFile(staged,payload,{flag:'wx',mode:0o600,flush:true});
+            try{await link(staged,file);}catch(error){
+              if((error as NodeJS.ErrnoException).code!=='EEXIST'||await readFile(file,'utf8')!==payload)throw error;
+            }
+          }finally{await unlink(staged).catch(()=>{});}
+        });}catch{return send(503,{error:'Provisioning retry required'});}
+      }
       if(event.revision>(revisions.get(event.tenantId)||0)) {
         revisions.set(event.tenantId,event.revision);
         for(const [key,cached] of cache) if(cached.tenantId===event.tenantId && cached.revision<event.revision) cache.delete(key);

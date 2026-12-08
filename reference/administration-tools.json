@@ -178,6 +178,58 @@
       }
     },
     {
+      "name": "assign_registration_reviewer",
+      "description": "Set the country reviewer and review deadline. Required scope schoolops.manage. Operator roles owner, ops. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "assignee": {
+                "type": "string",
+                "maxLength": 254,
+                "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              "deadline": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              }
+            },
+            "required": [
+              "assignee",
+              "deadline"
+            ]
+          }
+        },
+        "required": [
+          "caseId",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage",
+        "ops": "Manage"
+      }
+    },
+    {
       "name": "assign_success_manager",
       "description": "Assign a school success manager. Required scope schoolops.manage. Operator roles owner, ops, support. Country and record permissions apply.",
       "inputSchema": {
@@ -547,6 +599,56 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 10000
+              },
+              "termsTextFr": {
+                "default": "",
+                "type": "string",
+                "maxLength": 8000
+              },
+              "dpaTextFr": {
+                "default": "",
+                "type": "string",
+                "maxLength": 8000
+              },
+              "verificationRequirementsFr": {
+                "default": "",
+                "type": "string",
+                "maxLength": 3000
+              },
+              "dpaVersion": {
+                "default": "",
+                "type": "string",
+                "maxLength": 40
+              },
+              "dpaText": {
+                "default": "",
+                "type": "string",
+                "maxLength": 8000
+              },
+              "registrationRetention": {
+                "type": "object",
+                "properties": {
+                  "rejected": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  },
+                  "withdrawn": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  },
+                  "abandoned": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  }
+                },
+                "required": [
+                  "rejected",
+                  "withdrawn",
+                  "abandoned"
+                ]
               },
               "termsVersion": {
                 "type": "string",
@@ -1052,6 +1154,43 @@
         "owner": "Read",
         "ops": "Read",
         "finance": "Read"
+      }
+    },
+    {
+      "name": "download_registration_evidence",
+      "description": "Download a scanner-cleared file from a registration case. Required scope schoolops.read. Operator roles owner, ops. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "fileId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          }
+        },
+        "required": [
+          "caseId",
+          "fileId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.read",
+      "access": {
+        "owner": "Read",
+        "ops": "Read"
       }
     },
     {
@@ -2004,6 +2143,37 @@
       }
     },
     {
+      "name": "get_registration_dossier",
+      "description": "Read evidence, correspondence, deadlines and existing school matches. Required scope schoolops.read. Operator roles owner, ops. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          }
+        },
+        "required": [
+          "caseId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.read",
+      "access": {
+        "owner": "Read",
+        "ops": "Read"
+      }
+    },
+    {
       "name": "get_registration_protection",
       "description": "Read CAPTCHA settings. Required scope schoolops.read. Operator roles owner. Country and record permissions apply.",
       "inputSchema": {
@@ -2434,6 +2604,50 @@
           }
         },
         "required": [
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage"
+      }
+    },
+    {
+      "name": "hold_registration_records",
+      "description": "Place or release a registration record retention hold. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "A reason places a hold. An empty string releases it."
+              }
+            },
+            "required": [
+              "reason"
+            ]
+          }
+        },
+        "required": [
+          "caseId",
           "body"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -4138,6 +4352,51 @@
       }
     },
     {
+      "name": "message_registration_contact",
+      "description": "Send a message to the registration case workspace. Required scope schoolops.manage. Operator roles owner, ops. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 3000
+              }
+            },
+            "required": [
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "caseId",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage",
+        "ops": "Manage"
+      }
+    },
+    {
       "name": "open_market",
       "description": "Open a verified market. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
       "inputSchema": {
@@ -5086,6 +5345,73 @@
       "access": {
         "owner": "Manage",
         "finance": "Manage"
+      }
+    },
+    {
+      "name": "refer_registration_claim",
+      "description": "Refer a verified claimant to existing school owners for authorization. Required scope schoolops.manage. Operator roles owner, ops. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "tenantId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180
+              }
+            },
+            "required": [
+              "tenantId"
+            ]
+          }
+        },
+        "required": [
+          "caseId",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage",
+        "ops": "Manage"
+      }
+    },
+    {
+      "name": "registration_conversion_metrics",
+      "description": "Count requests through approval and overdue cases by assigned country. Required scope schoolops.read. Operator roles owner, ops. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.read",
+      "access": {
+        "owner": "Read",
+        "ops": "Read"
       }
     },
     {
@@ -7735,6 +8061,56 @@
                 "minimum": 0,
                 "maximum": 10000
               },
+              "termsTextFr": {
+                "default": "",
+                "type": "string",
+                "maxLength": 8000
+              },
+              "dpaTextFr": {
+                "default": "",
+                "type": "string",
+                "maxLength": 8000
+              },
+              "verificationRequirementsFr": {
+                "default": "",
+                "type": "string",
+                "maxLength": 3000
+              },
+              "dpaVersion": {
+                "default": "",
+                "type": "string",
+                "maxLength": 40
+              },
+              "dpaText": {
+                "default": "",
+                "type": "string",
+                "maxLength": 8000
+              },
+              "registrationRetention": {
+                "type": "object",
+                "properties": {
+                  "rejected": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  },
+                  "withdrawn": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  },
+                  "abandoned": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  }
+                },
+                "required": [
+                  "rejected",
+                  "withdrawn",
+                  "abandoned"
+                ]
+              },
               "termsVersion": {
                 "type": "string",
                 "minLength": 1,
@@ -8325,6 +8701,84 @@
       "access": {
         "owner": "Manage",
         "finance": "Manage"
+      }
+    },
+    {
+      "name": "verify_institution_representative",
+      "description": "Record independent registry and representative checks. Required scope schoolops.manage. Operator roles owner, ops. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "authority": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "number": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "method": {
+                "type": "string",
+                "enum": [
+                  "official_register",
+                  "independent_callback",
+                  "authority_confirmation"
+                ]
+              },
+              "contact": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "finding": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1500
+              }
+            },
+            "required": [
+              "authority",
+              "number",
+              "source",
+              "method",
+              "contact",
+              "finding"
+            ]
+          }
+        },
+        "required": [
+          "caseId",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage",
+        "ops": "Manage"
       }
     },
     {

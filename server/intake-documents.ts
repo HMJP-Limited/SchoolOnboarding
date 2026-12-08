@@ -2,7 +2,7 @@ import {BadRequestException,ConflictException,ForbiddenException,NotFoundExcepti
 import {z} from 'zod';
 import {id,one,type Database,type Row,type Store} from './db';
 import {audit,notify} from './events';
-import {deleteObject,writeAttachment} from './files';
+import {deleteObject,readClearedAttachment,writeAttachment} from './files';
 import {ops,requireMarket,schoolAuthority,tenantRow} from './management-access';
 import {can,today,type Actor} from './policy';
 import type {Snapshot} from './intake-rules';
@@ -33,6 +33,10 @@ export async function decideFile(store:Store,user:Actor,key:string,file:string,i
     const f=(await applicationFiles(db,key)).find(f=>f.id===file);
     if(!f||f.superseded||f.decision)throw new ConflictException('Refresh the current file and decision.');
     if(input.decision==='replace'&&!input.reason)throw new BadRequestException('Explain the required replacement.');
+    if(input.decision==='accepted'){
+      const object=await one(db,'SELECT id,scanned_at,object_key FROM attachments WHERE id=$1',[file]);
+      if(!object!.scanned_at)await readClearedAttachment(db,object!);
+    }
     const doc=app.profile.intake?.rules.documents.find((d:{label:string})=>d.label===f.document_label);
     if(input.decision==='accepted'&&doc?.expires&&!input.expiresOn)throw new BadRequestException('Record the expiry date.');
     if(input.expiresOn&&input.expiresOn<today())throw new BadRequestException('The document has expired.');
@@ -67,7 +71,7 @@ export async function renewFile(store:Store,user:Actor,tenantId:string,fileId:st
     if(!f)throw new ConflictException('Choose the current file.');
     if(t.status==='archived')throw new ConflictException('This school is archived.');
     object=await writeAttachment(t.country,input.type,input.data);
-    await db.query('INSERT INTO attachments(id,application_id,country,object_key,filename,content_type,document_label,replaces_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+    await db.query('INSERT INTO attachments(id,application_id,country,object_key,filename,content_type,document_label,replaces_id,scanned_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now())',
       [id(),app.id,t.country,object,input.filename,input.type,f.document_label,f.id]);
     await audit(db,user.email,'document.renewal_submitted',f.document_label,t.country,t.id);
     return {ok:true};

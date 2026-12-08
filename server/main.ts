@@ -1,5 +1,9 @@
+import {pathToFileURL} from 'node:url';
+import {digest} from './policy';
+import {schoolCase,stage} from './registration';
+import {networkSchool,recoverCase} from './registration-lifecycle';
 import 'reflect-metadata';
-import {admissionIdentity,beginInput,beginOpen,redeemAdmission,redeemInput,requestAdmission,resumeKey} from './admission';
+import {findStart,admissionRequest,beginInput,beginOpen,redeemAdmission,redeemInput,requestAdmission,resumeKey} from './admission';
 import {admissionCheckout,admissionStatus,checkAdmissionPayment,checkoutInput,paymentCheck} from './admission-payments';
 import {intakeAllowance} from './intake-access';
 import {portalAction} from './portal-actions';
@@ -15,7 +19,7 @@ import {actor, demoMailbox, rememberDemoMailbox, applicantSession, assertSafeOri
 import {applicationSchema, countrySchema, publicMarkets, submitApplication, verifyApplication} from './operations';
 import {checkout, paymentWebhook} from './payments';
 import {integration} from './integration';
-import {readAttachment} from './files';
+import {readClearedAttachment,readAttachment} from './files';
 import {seed} from './seed';
 import {publicBrand, scopeSchema} from './settings';
 import {verifyMessagingSubscription, communicationWebhook} from './communications';
@@ -77,12 +81,19 @@ async function handle(req:Request,res:Response) {
   }
   if(area==='registration-security'&&!key&&method==='GET')return publicCaptcha(store);
   if(method==='POST'&&(
+    area==='registration'&&key==='recover'||
     area==='admission'&&['request','begin','redeem'].includes(key)||
     area==='apply'&&(!key||key==='recover'||key==='draft'&&action!=='read')||
     area==='applicant'&&key==='access'&&!action
   ))await verifyCaptcha(store,z.object({captchaToken:z.unknown().optional()}).parse(req.body).captchaToken);
+  if(area==='registration'&&method==='POST'){
+    res.setHeader('Cache-Control','no-store');
+    if(key==='recover')return recoverCase(store,req.body);
+    if(key==='network')return networkSchool(store,req.body);
+    return schoolCase(store,key,req.body);
+  }
   if(area==='admission'&&method==='POST'){
-    if(key==='request')return requestAdmission(store,admissionIdentity.parse(req.body));
+    if(key==='request')return requestAdmission(store,admissionRequest.parse(req.body));
     if(key==='begin')return beginOpen(store,beginInput.parse(req.body));
     if(key==='redeem'){
       if(!await intakeAllowance(store,'admission-redemption',req.socket?.remoteAddress||'local',100,60))throw new BadRequestException('Wait a minute before trying another code.');
@@ -93,6 +104,12 @@ async function handle(req:Request,res:Response) {
       const market=(await publicMarkets(store,detail.country)).find(m=>m.code===detail.country);
       return {...detail,market};
     }
+    if(key==='upload')return store.transaction(async db=>{
+      const v=z.object({resume:resumeKey.optional(),draft:z.string().max(180).optional()}).parse(req.body);
+      const r=v.resume?await findStart(db,v.resume,true):v.draft?await one(db,`SELECT c.* FROM admission_cases c JOIN application_drafts d ON d.admission_id=c.id WHERE (d.secret_hash=$1 OR d.workspace_hash=$1) AND d.expires_at>now() FOR UPDATE OF c`,[digest(v.draft)]):null;
+      if(!r||r.state!=='started'||!await one(db,'SELECT case_id FROM registration_dossiers WHERE case_id=$1 AND erased_at IS NULL',[r.id]))throw new ForbiddenException();
+      return stage(db,r,req.body);
+    });
     if(key==='checkout')return admissionCheckout(store,checkoutInput.parse(req.body));
     if(key==='check-payment')return checkAdmissionPayment(store,paymentCheck.parse(req.body));
   }
@@ -181,7 +198,7 @@ async function handle(req:Request,res:Response) {
       res.setHeader('Content-Type',file.content_type);
       res.setHeader('X-Content-Type-Options','nosniff');
       res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(file.filename));
-      res.send(await readAttachment(file.object_key));
+      res.send(await readClearedAttachment(store,file));
       return;
     }
     throw new NotFoundException();
@@ -210,12 +227,12 @@ class ApiController {
 @Module({controllers:[ApiController]})
 class PortalModule {}
 
-async function bootstrap() {
+export async function bootstrap(open=()=>Store.open()) {
   if(!demo && (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length<32 || !process.env.OIDC_ISSUER || !process.env.PUBLIC_URL || !process.env.BOOTSTRAP_OWNER_EMAIL)) {
     throw new Error('Configure AUTH_SECRET, OIDC_ISSUER, PUBLIC_URL, and BOOTSTRAP_OWNER_EMAIL before starting.');
   }
   readConnections();
-  store=await Store.open();
+  store=await open();
   await seed(store,demo);
   const app=await NestFactory.create<NestExpressApplication>(PortalModule,{rawBody:true,bodyParser:false});
   app.useBodyParser('json',{limit:'3mb'});
@@ -233,4 +250,4 @@ async function bootstrap() {
   process.once('SIGINT',()=>void shutdown());
 }
 
-void bootstrap();
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)void bootstrap();

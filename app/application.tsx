@@ -1,4 +1,5 @@
 'use client';
+import {useRegistrationLanguage,LanguagePicker} from './registration-language';
 import {AdmissionGate,newResumeKey} from './admission-gate';
 import {admissionModes} from '../shared/admission';
 import {useSecurityCheck} from './captcha';
@@ -7,6 +8,7 @@ import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Plus, Save } from 'lucide-react';
 import { api, Control, Empty, flag, moduleOptions, type Field, type Item } from './components';
 import { useBrand } from './branding';
+import {uploadChunks} from './registration-case';
 import { encodeDocument } from './document-upload';
 import { IntakeQuestions,intakeAnswers } from './intake-fields';
 import {LocationFields} from './location-fields';
@@ -30,15 +32,17 @@ const instructions=['Choose the country where your institution is registered. We
   'Check your details and the requirements for your country before submitting.'];
 
 export function Apply({draftToken,account,embedded=false}:{draftToken:string;account?:Item;embedded?:boolean}) {
+  const {lang,t}=useRegistrationLanguage();
   const security=useSecurityCheck();
   const draftKey='schoolops-application-draft'+(account?'-'+account.id:'');
   const storageKey=draftKey+'-admission';
   const [admission,setAdmission]=useState<Item>(),[pass,setPass]=useState(''),[inviteCode,setInviteCode]=useState(''),[draftInstitution,setDraftInstitution]=useState('');
+  const [files,setFiles]=useState<Item[]>([]),[tracked,setTracked]=useState(false);
   async function resumeAdmission(secret:string){
     const r=await api('/v1/admission/resume',{resume:secret});
     if(account&&(account.country!==r.country||account.email!==r.email))throw new Error('This registration belongs to another applicant.');
-    setAdmission(r);setPass(secret);sessionStorage.setItem(storageKey,secret);setCountry(r.country);
-    setDraft(d=>({...d,name:d.name||r.institution,legalName:r.institution,email:r.email,country:r.country}));
+    setFiles(r.files||[]);setTracked(!!r.tracked);setAdmission(r);setPass(secret);sessionStorage.setItem(storageKey,secret);setCountry(r.country);
+    setDraft(d=>({...d,...r.prepared,name:d.name||r.institution,legalName:r.institution,email:r.email,country:r.country}));
     if(r.market)setMarkets(list=>list.some(m=>m.code===r.country)?list:[...list,r.market]);
   }
   const start=embedded?'/onboarding/register'+(account?'?account='+encodeURIComponent(account.id):''):'/apply';
@@ -64,7 +68,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       if(!current)return;
       if(resume?.market&&!list.some(m=>m.code===resume.country))list.push(resume.market);
       let restored:Item={};
-      if(resume){restored={...resume.fields,country:resume.country,email:resume.email};setDraftInstitution(resume.registeredInstitution||'');}
+      if(resume){setFiles(resume.files||[]);setTracked(!!resume.tracked);restored={...resume.fields,country:resume.country,email:resume.email};setDraftInstitution(resume.registeredInstitution||'');}
       else {try{restored=JSON.parse(localStorage.getItem(draftKey)||'{}')||{};}catch{}}
       if((resume||account)&&!list.some(m=>m.code===(resume?.country||account?.country)))throw new Error('Applications for this country are closed.');
       if(account&&resume&&(resume.email!==account.email||resume.country!==account.country))throw new Error('This draft belongs to a different applicant account.');
@@ -146,7 +150,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       setBusy(true);setError('');
       try{
         const secret=newResumeKey();
-        await api('/v1/admission/begin',{country,institution:String(entries.get('legalName')),email:String(entries.get('email')),resume:secret,captchaToken:security.token});
+        await api('/v1/admission/begin',{locale:lang,country,institution:String(entries.get('legalName')),email:String(entries.get('email')),resume:secret,captchaToken:security.token});
         await resumeAdmission(secret);
       }catch(e){setError((e as Error).message);return;}finally{setBusy(false);security.reset();}
     }
@@ -158,76 +162,82 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
     try{
       const data=Object.fromEntries(entries);
       const campuses=Array.from({length:campusCount},(_,i)=>({name:String(data['campusName'+i]||'Main campus'),address:String(data['campusAddress'+i]||data.address)}));
-      const files=labels.map((_,i)=>entries.get('document'+i) as File);
-      if(files.reduce((bytes,file)=>bytes+file.size,0)>2*1024*1024)throw new Error('All documents together must be 2 MB or smaller.');
-      const documents=await Promise.all(files.map(async(file,i)=>({label:labels[i],filename:file.name,type:file.type,data:await encodeDocument(file)})));
-      const response=await api('/v1/apply',{admissionToken:pass||undefined,captchaToken:security.token,...values(),country,email:data.email,answers:intakeAnswers(entries,intake),confirmSector:entries.has('confirmSector'),intakeTicket:intake?.ticket,enrolment:Number(data.enrolment),campuses,documents,termsVersion:market?.termsVersion,accepted:data.accepted==='on',draftToken:draftToken||undefined});
+      const staged:string[]=[],documents=[];
+      const selection=labels.map((label,i)=>({label,file:entries.get('document'+i) as File,current:files.find(f=>f.label===label)}));
+      if(selection.reduce((n,v)=>n+(v.file?.size||v.current?.size||0),0)>2097152)throw new Error('All documents together must be 2 MB or smaller.');
+      for(const {label,file,current} of selection){
+        if(!file?.size&&current?.clean){staged.push(current.id);continue;}
+        if(tracked)staged.push(await uploadChunks(file,label,current,b=>api('/v1/admission/upload',{...b,resume:pass||undefined,draft:draftToken||undefined}),n=>setSaved(label+' · '+n+'%')));
+        else documents.push({label,filename:file.name,type:file.type,data:await encodeDocument(file)});
+      }
+      const response=await api('/v1/apply',{locale:lang,admissionToken:pass||undefined,captchaToken:security.token,...values(),country,email:data.email,answers:intakeAnswers(entries,intake),confirmSector:entries.has('confirmSector'),intakeTicket:intake?.ticket,enrolment:Number(data.enrolment),campuses,documents,staged,dpaVersion:data.acceptDpa==='on'?market?.dpaVersion:undefined,termsVersion:market?.termsVersion,accepted:data.accepted==='on',draftToken:draftToken||undefined});
       try{localStorage.removeItem(draftKey);sessionStorage.removeItem(storageKey);}catch{}
       setResult(response);requestAnimationFrame(()=>heading.current?.focus());
     }catch(e){setError((e as Error).message);}finally{security.reset();setBusy(false);}
   }
   const content=<section className="apply-box wizard">
-      {result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>Check your email</h1><p>Your applicant account is ready. Open the link sent to {summary.email}, then verify your mobile number to send your application for review.</p>
+      {result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>{t("Check your email")}</h1><p>{t("Your applicant account is ready. Open the link sent to")} {summary.email}, then verify your mobile number to send your application for review.</p>
         {result.verificationUrl&&<Link className="button primary" href={result.verificationUrl}>Verify demo application <ArrowRight size={16}/></Link>}
-        {result.statusUrl&&<Link href={result.statusUrl}>Track demo application</Link>}<Link href="/onboarding">Sign in to my application</Link></div>:
-      !ready?<p className="loading" role="status">Loading available countries…</p>:!markets.length?<><Empty text={error||'School applications are currently closed.'}/>{draftToken&&<Link href={start}>Start a new application</Link>}</>:
+        {result.statusUrl&&<Link href={result.statusUrl}>Track demo application</Link>}<Link href="/onboarding">{t("Sign in to my application")}</Link></div>:
+      !ready?<p className="loading" role="status">{t("Loading available countries…")}</p>:!markets.length?<><Empty text={error||'School applications are currently closed.'}/>{draftToken&&<Link href={start}>{t("Start a new application")}</Link>}</>:
       <form ref={form} onSubmit={advance} noValidate>
-        <div className="step-caption"><span>Step {step+1} of 4</span>{applicationSteps[step]}</div>
+        <div className="step-caption"><span>{t("Step")} {step+1} of 4</span>{t(applicationSteps[step])}</div>
         <div className="step-meter" aria-hidden="true">{applicationSteps.map((s,i)=><i key={s} className={i<=step?'complete':''}/>)}</div>
-        <div className="apply-heading"><h1 tabIndex={-1} ref={heading}>{headings[step]}</h1><p>{instructions[step]}</p></div>
-        <fieldset data-step hidden={step!==0}><legend className="entry-sr">School country</legend>
+        <div className="apply-heading"><h1 tabIndex={-1} ref={heading}>{t(headings[step])}</h1><p>{t(instructions[step])}</p></div>
+        <fieldset data-step hidden={step!==0}><legend className="entry-sr">{t("School country")}</legend>
           <div className="country-choices">{markets.map(m=><label className="country-choice" key={m.code}>
             <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account||admission)&&country!==m.code} onChange={()=>{setCountry(m.code);setSector('');setDraft(d=>({...d,educationSector:'',type:'',typeCode:'',regionCode:'',districtCode:''}));setError('');setSaved('');setEmailDraft('');}}/>
             <span className="country-flag" aria-hidden="true">{flag(m.code)}</span>
-            <span className="choice-text"><strong>{m.name}</strong><small>{admissionModes[m.admission.mode as keyof typeof admissionModes]}</small></span>
+            <span className="choice-text"><strong>{lang==='fr'?new Intl.DisplayNames(['fr'],{type:'region'}).of(m.code):m.name}</strong><small>{t(admissionModes[m.admission.mode as keyof typeof admissionModes])}</small></span>
             <span className="choice-radio" aria-hidden="true">{country===m.code&&<Check size={12}/>}</span>
           </label>)}</div>
           {needsGate&&market&&<AdmissionGate key={market.code} market={market} record={admission} resume={pass} initialCode={inviteCode} onResume={resumeAdmission} storageKey={storageKey}/>}
-          {admission&&!draftToken&&<button type="button" className="entry-link" onClick={()=>{sessionStorage.removeItem(storageKey);location.assign('/apply');}}>Start a different registration</button>}
-          {draftToken&&<p className="entry-foot">Resuming your emailed draft. <Link href={start}>Start a new application</Link></p>}
+          {admission&&!draftToken&&<button type="button" className="entry-link" onClick={()=>{sessionStorage.removeItem(storageKey);location.assign('/apply');}}>{t("Start a different registration")}</button>}
+          {draftToken&&<p className="entry-foot">{t("Resuming your emailed draft.")} <Link href={start}>{t("Start a new application")}</Link></p>}
         </fieldset>
-        <fieldset data-step hidden={step!==1}><legend className="entry-sr">School details</legend><div className="form-grid">
-          {schoolFields.map(field=>field.name==='type'?<InstitutionFields types={market?.types||[]} initialCode={draft.typeCode} key={field.name+country} allowed={market?.sectors} onSector={setSector} initialSector={draft.educationSector} initialType={draft.type}/>:field.name==='legalName'&&(admission||draftInstitution)?<label key="verified-name" className="field">Registered school name<input name="legalName" value={admission?.institution||draftInstitution} readOnly/></label>:field.name==='email'&&(draftToken||account||admission)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
+        <fieldset data-step hidden={step!==1}><legend className="entry-sr">{t("School details")}</legend><div className="form-grid">
+          {schoolFields.map(field=>field.name==='type'?<InstitutionFields types={market?.types||[]} initialCode={draft.typeCode} key={field.name+country} allowed={market?.sectors} onSector={setSector} initialSector={draft.educationSector} initialType={draft.type}/>:field.name==='legalName'&&(admission||draftInstitution)?<label key="verified-name" className="field">{t("Registered school name")}<input name="legalName" value={admission?.institution||draftInstitution} readOnly/></label>:field.name==='email'&&(draftToken||account||admission)?<label key="email" className="field"><span>{t("Work email")}</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,label:t(field.label),hint:field.hint?t(field.hint):undefined,value:draft[field.name]}}/>)}
           <LocationFields key={country} country={country} initialRegion={draft.regionCode} initialDistrict={draft.districtCode}/>
-          <label className="field"><span>Estimated enrolment *</span><input name="enrolment" type="number" min="0" max="1000000" step="1" defaultValue={draft.enrolment} required/></label>
-          {changedSector&&<label className="field full"><span>Required documents for {sectorName(sector)}: {labels.join(', ')||'None'}</span><span><input key={sector} type="checkbox" name="confirmSector" required/> I have reviewed the requirements for this education system.</span></label>}
+          <label className="field"><span>{t("Estimated enrolment *")}</span><input name="enrolment" type="number" min="0" max="1000000" step="1" defaultValue={draft.enrolment} required/></label>
+          {changedSector&&<label className="field full"><span>{t("Required documents for")} {sectorName(sector)}: {labels.join(', ')||'None'}</span><span><input key={sector} type="checkbox" name="confirmSector" required/> {t("I have reviewed the requirements for this education system.")}</span></label>}
           <IntakeQuestions key={country+sector} intake={intake} answers={pinned?draft.answers:[]}/>
         </div></fieldset>
-        <fieldset data-step hidden={step!==2}><legend className="entry-sr">Campuses and modules</legend>
+        <fieldset data-step hidden={step!==2}><legend className="entry-sr">{t("Campuses and modules")}</legend>
           {Array.from({length:campusCount},(_,i)=><div className="campus-block" key={i}><h2>Campus {i+1}</h2><div className="form-grid">
-            <Control field={{name:'campusName'+i,label:'Campus name',value:draft['campusName'+i]||(i===0?'Main campus':''),required:i>0}}/>
-            <Control field={{name:'campusAddress'+i,label:'Campus address',value:draft['campusAddress'+i],required:i>0,hint:i===0?'Defaults to your school address.':undefined}}/>
+            <Control field={{name:'campusName'+i,label:t('Campus name'),value:draft['campusName'+i]||(i===0?'Main campus':''),required:i>0}}/>
+            <Control field={{name:'campusAddress'+i,label:t('Campus address'),value:draft['campusAddress'+i],required:i>0,hint:i===0?'Defaults to your school address.':undefined}}/>
           </div></div>)}
-          <div className="campus-actions"><button className="button secondary small" type="button" disabled={campusCount>=30} onClick={()=>setCampusCount(c=>c+1)}><Plus size={14}/> Add campus</button>
-          {campusCount>1&&<button type="button" className="entry-link" onClick={()=>setCampusCount(c=>c-1)}>Remove last campus</button>}</div>
-          <h2>Modules of interest</h2><PackageModules key={country+sector} packages={market?.packages||[]} sector={sector} initial={draft.modules||[]}/>
+          <div className="campus-actions"><button className="button secondary small" type="button" disabled={campusCount>=30} onClick={()=>setCampusCount(c=>c+1)}><Plus size={14}/> {t("Add campus")}</button>
+          {campusCount>1&&<button type="button" className="entry-link" onClick={()=>setCampusCount(c=>c-1)}>{t("Remove last campus")}</button>}</div>
+          <h2>{t("Modules of interest")}</h2><PackageModules key={country+sector} packages={market?.packages||[]} sector={sector} initial={draft.modules||[]}/>
         </fieldset>
         <fieldset data-step hidden={step!==3}><legend className="entry-sr">Review and submit</legend>
-          <dl className="review-list">{[['Country',market?.name,0],['School',summary.name,1],['Education system',sectorName(summary.educationSector),1],['Contact',summary.email,1],['Campuses',campusCount,2],['Modules',summary.modules?.join(', '),2]].map(([label,value,i])=><div key={label}><dt>{label}</dt><dd>{value}</dd><button type="button" aria-label={'Edit '+label} className="entry-link" onClick={()=>move(Number(i))}>Edit</button></div>)}</dl>
-          <details className="review-details"><summary>View full school and campus details</summary>
-            <dl>{schoolFields.filter(field=>summary[field.name]).map(field=><div key={field.name}><dt>{field.label}</dt><dd>{summary[field.name]}</dd></div>)}
-              {summary.location&&<div><dt>Registered location</dt><dd>{summary.location}</dd></div>}<div><dt>Estimated enrolment</dt><dd>{summary.enrolment}</dd></div>
+          <dl className="review-list">{[['Country',market?.name,0],['School',summary.name,1],['Education system',sectorName(summary.educationSector),1],['Contact',summary.email,1],['Campuses',campusCount,2],['Modules',summary.modules?.join(', '),2]].map(([label,value,i])=><div key={label}><dt>{t(String(label))}</dt><dd>{value}</dd><button type="button" aria-label={'Edit '+label} className="entry-link" onClick={()=>move(Number(i))}>{t("Edit")}</button></div>)}</dl>
+          <details className="review-details"><summary>{t("View full school and campus details")}</summary>
+            <dl>{schoolFields.filter(field=>summary[field.name]).map(field=><div key={field.name}><dt>{t(field.label)}</dt><dd>{summary[field.name]}</dd></div>)}
+              {summary.location&&<div><dt>{t("Registered location")}</dt><dd>{summary.location}</dd></div>}<div><dt>{t("Estimated enrolment")}</dt><dd>{summary.enrolment}</dd></div>
               {Array.from({length:campusCount},(_,i)=><div key={i}><dt>Campus {i+1}</dt><dd>{summary['campusName'+i]||'Main campus'} · {summary['campusAddress'+i]||summary.address}</dd></div>)}
             </dl>
           </details>
           <div key={country+sector} className="country-requirements">
-            {market?.verificationRequirements&&<p>{market.verificationRequirements}</p>}
-            {!!labels.length&&<><h2>Required documents</h2><p>Upload PDF, PNG, or JPG files, up to 2 MB in total. Select them again when resuming a draft.</p>
-              {labels.map((label:string,i:number)=><label className="field" key={label}><span>{label}</span><input name={'document'+i} type="file" accept=".pdf,.png,.jpg,.jpeg" required/></label>)}</>}
-            {market?.termsText&&<details><summary>Read application terms for {market.name}</summary><p className="preserve">{market.termsText}</p></details>}
-            <Control field={{type:'checkbox',name:'accepted',label:'I am authorized to apply for this school and accept the application terms.',required:true}}/>
+            {market?.verificationRequirements&&<p>{lang==='fr'&&market.verificationRequirementsFr||market.verificationRequirements}</p>}
+            {!!labels.length&&<><h2>{t("Required documents")}</h2><p>{t("Upload PDF, PNG, or JPG files, up to 2 MB in total. Interrupted transfers resume when you select the same file.")}</p>
+              {labels.map((label:string,i:number)=><label className="field" key={label}><span>{label}</span><input name={'document'+i} type="file" accept=".pdf,.png,.jpg,.jpeg" required={!files.some(f=>f.label===label&&f.clean)}/>{files.find(f=>f.label===label)?.filename}</label>)}</>}
+            {market?.dpaText&&<><details><summary>{t("Data processing agreement ·")} {market.dpaVersion}</summary><p className="preserve">{lang==='fr'&&market.dpaTextFr||market.dpaText}</p></details><Control field={{type:'checkbox',name:'acceptDpa',label:t('I accept the data processing agreement.'),required:true}}/></>}
+            {market?.termsText&&<details><summary>{t("Read application terms for")} {market.name}</summary><p className="preserve">{lang==='fr'&&market.termsTextFr||market.termsText}</p></details>}
+            <Control field={{type:'checkbox',name:'accepted',label:t('I am authorized to apply for this school and accept the application terms.'),required:true}}/>
           </div>
         </fieldset>
-        {error&&<p className="error" role="alert">{error}</p>}{saved&&<p className="notice" role="status">{saved}</p>}
+        {error&&<p className="error" role="alert">{t(error)}</p>}{saved&&<p className="notice" role="status">{t(saved)}</p>}
         {step>0&&security.widget}
         {emailDraft&&<Link href={emailDraft}>Open emailed draft in demo</Link>}
         <div className="wizard-actions">
-          {step>0&&<button type="button" className="entry-link back" disabled={busy} onClick={()=>move(step-1)}><ArrowLeft size={15}/> Back</button>}
-          <button type="submit" className="button primary" disabled={busy||step===0&&needsGate&&!cleared}>{step===3?(busy?'Submitting…':'Submit application'):'Continue'}<ArrowRight size={16}/></button>
+          {step>0&&<button type="button" className="entry-link back" disabled={busy} onClick={()=>move(step-1)}><ArrowLeft size={15}/> {t("Back")}</button>}
+          <button type="submit" className="button primary" disabled={busy||step===0&&needsGate&&!cleared}>{t(step===3?(busy?'Submitting…':'Submit application'):'Continue')}<ArrowRight size={16}/></button>
         </div>
-        {step>0&&<button type="button" className="entry-link draft-action" disabled={busy} onClick={persist}><Save size={15}/> Save draft</button>}
+        {step>0&&<button type="button" className="entry-link draft-action" disabled={busy} onClick={persist}><Save size={15}/> {t("Save draft")}</button>}
       </form>}
     </section>;
-  if(embedded)return <div className="entry embedded-wizard card">{content}</div>;
+  if(embedded)return <div lang={lang} className="entry embedded-wizard card"><LanguagePicker/>{content}</div>;
   return <PublicShell title="School registration" description="Apply for your school’s workspace." step={ready&&markets.length&&!result?step:undefined} onStep={move}>{content}</PublicShell>;
 }

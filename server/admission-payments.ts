@@ -1,3 +1,4 @@
+import {stagedFiles} from './registration';
 import {ConflictException,BadRequestException,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import {admissionPrice} from '../shared/admission';
 import {z} from 'zod';
@@ -22,7 +23,8 @@ export async function admissionStatus(db:Database,secret:string){
       if(await selectPaymentRule(db,r.country,r.policy.currency,method,demo))availableMethods.push(method);
     }
   }
-  return {id:r.id,country:r.country,email:r.email,institution:r.institution,policy:r.policy,state:r.state,applicationId:r.application_id,payment,countryEnabled,availableMethods};
+  const dossier=await one(db,'SELECT prepared,locale FROM registration_dossiers WHERE case_id=$1',[r.id]);
+  return {id:r.id,country:r.country,email:r.email,institution:r.institution,policy:r.policy,state:r.state,applicationId:r.application_id,payment,countryEnabled,availableMethods,tracked:!!dossier,prepared:dossier?.prepared,locale:dossier?.locale,files:await stagedFiles(db,r.id)};
 }
 
 export const checkoutInput=z.object({resume:resumeKey,method:z.enum(paymentMethods)});

@@ -1,7 +1,8 @@
+import {scanDocument} from './document-scan';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
-import { demo, id } from './db';
+import {demo,id,type Database,type Row} from './db';
 
 const bucket=process.env.S3_BUCKET;
 const client=bucket?new S3Client({region:process.env.S3_REGION||'us-east-1',endpoint:process.env.S3_ENDPOINT,forcePathStyle:true}):null;
@@ -9,10 +10,22 @@ export const media=['application/pdf','image/png','image/jpeg'];
 export async function writeAttachment(country:string,contentType:string,encoded:string) {
   const bytes=Buffer.from(encoded,'base64');
   if(bytes.length===0 || bytes.length>2*1024*1024 || !media.includes(contentType)) throw new BadRequestException('Upload a PDF, PNG, or JPG of up to 2 MB.');
+  validateSignature(contentType,bytes);
+  await scanDocument(bytes);
+  return writeObject(country,contentType,bytes);
+}
+export function validateSignature(contentType:string,bytes:Buffer){
   const valid=contentType==='application/pdf'?bytes.subarray(0,5).toString()==='%PDF-':
     contentType==='image/png'?bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a':bytes.subarray(0,3).toString('hex')==='ffd8ff';
   if(!valid) throw new BadRequestException('File contents do not match the file type.');
-  return writeObject(country,contentType,bytes);
+}
+export async function readClearedAttachment(db:Database,file:Row){
+  const bytes=await readAttachment(file.object_key);
+  if(!file.scanned_at){
+    await scanDocument(bytes);
+    await db.query('UPDATE attachments SET scanned_at=now() WHERE id=$1',[file.id]);
+  }
+  return bytes;
 }
 
 export async function writeObject(scope:string,contentType:string,bytes:Buffer) {

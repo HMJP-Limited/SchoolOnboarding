@@ -1,6 +1,6 @@
 import {createServer,request} from 'node:http';
 import {spawn} from 'node:child_process';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -73,7 +73,7 @@ export async function withPortal(run){
     function start(args,cwd){
       const child=spawn(process.execPath,args,{cwd,env,stdio:['ignore','ignore','inherit']});children.push(child);return child;
     }
-    start(['--import',import.meta.resolve('tsx'),join(root,'server/main.ts')],scratch);
+    start(['--import',import.meta.resolve('tsx'),join(root,'test/browser/registration-server.ts')],scratch);
     start([join(root,'node_modules/next/dist/bin/next'),'start','-H','127.0.0.1','-p',webPort],root);
     for(const path of ['/api/ready','/apply']){
       let ok=false;
@@ -82,7 +82,14 @@ export async function withPortal(run){
       if(!ok)throw Error('Timed out starting '+path);
     }
     browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--disable-dev-shm-usage']});
-    await run(browser,origin,idp.mcpToken);
+    async function receipt(address){
+      for(let i=0;i<80;i++){
+        const links=await readFile(join(scratch,'test-mail.json'),'utf8').then(JSON.parse).catch(()=>({}));
+        if(links[address])return links[address];await delay(125);
+      }
+      throw Error('The synthetic registration receipt did not arrive.');
+    }
+    await run(browser,origin,idp.mcpToken,receipt);
   }finally{
     if(browser)await browser.close();
     for(const child of children){if(child.exitCode===null&&child.signalCode===null){
