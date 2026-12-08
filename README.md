@@ -1,4 +1,4 @@
-# SchoolOps
+# SchoolOnboarding (SchoolOps)
 
 SchoolOps runs school onboarding, subscriptions, support, and tenant access from one portal. Start with Nigeria and Ghana. Each country can assign separate K–12 and higher-education platforms, with shared market settings and independent payment routes. Country teams see schools within their grants. Authorized headquarters users can view reports across markets, with separate totals for each currency.
 
