@@ -4,6 +4,8 @@ import { educationSectors } from '../shared/education';
 import { type Database } from './db';
 import { anyOperator, type Actor } from './policy';
 
+import {workMetrics} from './work-queue';
+
 export const directoryKinds=['schools','applications','invoices'] as const;
 export const directoryFilter=z.object({
   country:z.string().regex(/^[A-Z]{2}$/).optional(),search:z.string().max(160).default(''),status:z.string().max(40).default(''),
@@ -21,7 +23,7 @@ const scope=(market:string,tenant:string)=>`($1::boolean OR ${market}=ANY($2::te
 const billingRoles=['owner','ops','finance','school_owner','school_admin','school_billing'];
 const supportRoles=['owner','ops','support','school_owner','school_admin','school_support'];
 export async function dashboardTotals(db:Database,actor:Actor,country?:string){
-  const [schools,review,tickets,balances,invoices,modules,delivery,events]=await Promise.all([
+  const [schools,review,tickets,balances,invoices,modules,delivery,events,work]=await Promise.all([
     db.query(`SELECT t.country,${effectiveStatus} AS state,count(*)::int AS count FROM tenants t WHERE ${scope('t.country','t.id')} GROUP BY 1,2`,visibility(actor,undefined,country)),
     db.query(`SELECT count(*)::int AS count FROM applications a WHERE a.status IN ('submitted','needs_info') AND ${scope('a.country','NULL::text')}`,visibility(actor,['owner','ops'],country)),
     db.query(`SELECT count(*)::int AS count,count(*) FILTER(WHERE priority<>'normal')::int AS urgent FROM tickets WHERE state<>'resolved' AND ${scope('country','tenant_id')}`,visibility(actor,supportRoles,country)),
@@ -30,11 +32,12 @@ export async function dashboardTotals(db:Database,actor:Actor,country?:string){
     db.query(`SELECT count(*)::int AS n FROM grants g JOIN tenants t ON t.id=g.tenant_id WHERE g.enabled AND g.readiness<>'ready' AND ${scope('t.country','t.id')}`,visibility(actor,['owner','ops'],country)),
     db.query(`SELECT kind,count(*)::int AS n FROM jobs WHERE state='failed' AND kind IN ('email','text','whatsapp','webhook') AND ${scope('country','NULL::text')} GROUP BY kind`,visibility(actor,['owner','ops'],country)),
     db.query(`SELECT e.tenant_id,t.name,e.module,e.kind,e.summary,e.occurred_at,e.event_id FROM module_events e JOIN tenants t ON t.id=e.tenant_id WHERE ${scope('e.country','e.tenant_id')} ORDER BY e.received_at DESC,e.event_id LIMIT 8`,visibility(actor,['owner','ops','support'],country)),
+    anyOperator(actor)?workMetrics(db,actor,country):undefined,
   ]);
   const byCountry:Record<string,number>={},byState:Record<string,number>={};
   let total=0;
   for(const row of schools.rows){total+=row.count;byCountry[row.country]=(byCountry[row.country]||0)+row.count;byState[row.state]=(byState[row.state]||0)+row.count;}
-  return {overdueInvoices:invoices.rows[0].n,modulesPending:modules.rows[0].n,failedDeliveries:delivery.rows,moduleEvents:events.rows,schools:total,byCountry,byState,review:review.rows[0].count,tickets:tickets.rows[0].count,urgent:tickets.rows[0].urgent,balances:balances.rows};
+  return {work,overdueInvoices:invoices.rows[0].n,modulesPending:modules.rows[0].n,failedDeliveries:delivery.rows,moduleEvents:events.rows,schools:total,byCountry,byState,review:review.rows[0].count,tickets:tickets.rows[0].count,urgent:tickets.rows[0].urgent,balances:balances.rows};
 }
 
 export async function directory(db:Database,actor:Actor,kind:typeof directoryKinds[number],input:z.infer<typeof directoryFilter>){

@@ -1,3 +1,4 @@
+import {validateSelection} from './packages';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { id, json, one, type Database, type Row } from './db';
@@ -10,23 +11,24 @@ const optionalDiscount=z.number().int().min(0).max(10000).optional();
 const minor=z.number().int().min(0).max(1_000_000_000_000);
 export const dateSchema=z.iso.date();
 export const agreementSchema=z.object({
-  model:z.enum(['fixed','per_student','custom']), currency:z.string().regex(currencyCode), interval:z.enum(['monthly','annual']),
+  packageId:z.string().max(180).optional(),model:z.enum(['fixed','per_student','custom']), currency:z.string().regex(currencyCode), interval:z.enum(['monthly','annual']),
   amount:minor,taxCode:taxCode.optional(),discountBps:optionalDiscount,withholding:z.boolean().optional(), addOns:z.array(z.object({label:z.string().trim().min(1).max(140),amount:minor,taxCode:taxCode.optional(),discountBps:optionalDiscount})).max(25).default([]),
   modules:z.array(z.enum(modules)).min(1).max(modules.length), paymentTerms:z.enum(['prepaid','credit']).default('prepaid'),
   dueDays:z.number().int().min(0).max(120).optional(), effectiveOn:dateSchema, studentLimit:z.number().int().positive().optional(),
 });
 
 export async function agreementDraft(db: Database, tenant: Row, input: z.infer<typeof agreementSchema>) {
-  const country=await one(db,'SELECT config FROM countries WHERE code=$1',[tenant.country]);
+  const country=await one(db,'SELECT config FROM countries WHERE code=$1 FOR SHARE',[tenant.country]);
   if (!country?.config.currencies.includes(input.currency)) throw new BadRequestException('Currency is not enabled for this country.');
   const profile=await profileAt(db,tenant.country,input.effectiveOn);
   if (!country.config.issuer && !profile) throw new BadRequestException('Configure the country invoice issuer first.');
   if (input.paymentTerms==='credit' && (input.dueDays??profile?.config.dueDays??0)<1) throw new BadRequestException('Credit terms require a due period.');
   await db.query('SELECT id FROM tenants WHERE id=$1 FOR UPDATE',[tenant.id]);
+  const packageVersion=await validateSelection(db,tenant.country,tenant.education_sector,input.modules,input.packageId,true);
   const previous=await one(db,'SELECT COALESCE(MAX(version),0)::int AS version FROM agreements WHERE tenant_id=$1',[tenant.id]);
   const key=id();
   const {general}=await settings(db,tenant.country);
-  const terms={...input,issuer:country.config.issuer,taxNumber:country.config.taxNumber,taxBps:country.config.taxBps,
+  const terms={...input,...(packageVersion?{packageId:packageVersion.id,packageName:packageVersion.name,packageVersion:packageVersion.version}:{}),issuer:country.config.issuer,taxNumber:country.config.taxNumber,taxBps:country.config.taxBps,
     termsVersion:country.config.termsVersion,termsText:country.config.termsText,graceDays:general.defaultGraceDays??country.config.graceDays};
   await db.query(`INSERT INTO agreements(id,tenant_id,country,version,terms,state,effective_on)
     VALUES($1,$2,$3,$4,$5,'offered',$6)`,[key,tenant.id,tenant.country,previous!.version+1,json(terms),input.effectiveOn]);

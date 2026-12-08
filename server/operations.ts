@@ -1,3 +1,5 @@
+import {ensurePlan} from './school-management';
+import {applicationPackages,validateSelection} from './packages';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { type Store, type Database, type Row, id, json, one, demo } from './db';
@@ -42,15 +44,15 @@ export const reviewSchema=z.object({action:z.enum(['approve','reject','needs_inf
 export const ticketSchema=z.object({tenantId:text(),title:text(180),body:text(6500),priority:z.enum(['normal','high','urgent']).default('normal'),team:z.enum(supportTeams).optional()});
 export const inviteSchema=z.object({email,role:z.enum(['school_admin','school_billing','school_support'])});
 export const tenantEditSchema=z.object({name:text(),city:text(),address:text(500),contactName:text(),billingAddress:optionalText(500),billingEmail:z.union([email,z.literal('')]).default(''),buyerTaxNumber:optionalText(90),phone:optionalText(40),textOptIn:z.boolean().optional(),whatsappOptIn:z.boolean().optional()});
-export const approvalSchema=z.object({kind:z.enum(['suspend','restore','trial','archive','non_renew','confirm_transfer','refund','credit','reversal']),
+export const approvalSchema=z.object({kind:z.enum(['suspend','restore','trial','archive','non_renew','extend_grace','confirm_transfer','refund','credit','reversal']),
   reason:text(1000),invoiceId:optionalText(),paymentId:optionalText(),reference:optionalText(),amount:z.number().int().positive().max(1_000_000_000_000).optional(),
-  days:z.number().int().min(1).max(180).optional(),creditLine:z.number().int().min(0).max(25).optional(),
-});
+  until:z.iso.date().optional(),days:z.number().int().min(1).max(180).optional(),creditLine:z.number().int().min(0).max(25).optional(),
+}).refine(v=>v.kind!=='extend_grace'||Boolean(v.until&&v.until>today()&&v.until<=addDays(today(),90)),'Choose a grace deadline within the next 90 days.');
 
 export async function publicMarkets(store: Store) {
-  const result=await store.query(`SELECT code,name,state,config FROM countries WHERE state IN ('open','pilot') ORDER BY name`);
-  return result.rows.map(row=>({code:row.code,name:row.name,state:row.state,termsVersion:row.config.termsVersion,termsText:row.config.termsText,
-    verificationRequirements:row.config.verificationRequirements,requiredDocuments:row.config.requiredDocuments||[],locale:row.config.locale}));
+  const result=await store.query(`SELECT c.code,c.name,c.state,c.config,l.sectors FROM countries c LEFT JOIN launch_scopes l ON l.country=c.code WHERE c.state IN ('open','pilot') ORDER BY name`);
+  return Promise.all(result.rows.map(async row=>({sectors:row.sectors||['k12','higher'],packages:await applicationPackages(store,row.code),code:row.code,name:row.name,state:row.state,termsVersion:row.config.termsVersion,termsText:row.config.termsText,
+    verificationRequirements:row.config.verificationRequirements,requiredDocuments:row.config.requiredDocuments||[],locale:row.config.locale})));
 }
 
 export async function saveMarket(store: Store, actor: Actor, market: z.infer<typeof marketSchema>, intent?:'create'|'update') {
@@ -66,6 +68,9 @@ export async function saveMarket(store: Store, actor: Actor, market: z.infer<typ
   const {code,name,state,deployment,...config}=market;
   return store.transaction(async db=>{
     if(intent==='update'&&!await one(db,'SELECT code FROM countries WHERE code=$1 FOR UPDATE',[code]))throw new NotFoundException('Country not found.');
+    if(state==='open'&&await one(db,`SELECT code FROM countries WHERE code=$1 AND state<>'open' AND
+      (EXISTS(SELECT 1 FROM launch_reviews WHERE country=$1) OR EXISTS(SELECT 1 FROM launch_scopes WHERE country=$1))`,[code]))
+      throw new ConflictException('Open this country from its verified launch checklist.');
     const result=await db.query(`INSERT INTO countries VALUES($1,$2,$3,$4) ON CONFLICT(code) ${intent==='create'?'DO NOTHING':'DO UPDATE SET name=EXCLUDED.name,state=EXCLUDED.state,config=EXCLUDED.config'} RETURNING code`,
       [code,name,state,json({...config,currencies:[...new Set(config.currencies)]})]);
     if(intent==='create'&&!result.rows.length)throw new ConflictException('This country already exists.');
@@ -97,6 +102,7 @@ export async function submitApplication(store: Store, input: z.infer<typeof appl
     const market=await one(db,'SELECT * FROM countries WHERE code=$1 FOR SHARE',[input.country]);
     if (!market || !openForApplication(market,input.email)) throw new ForbiddenException('Applications are not open for this address and country.');
     if (market.config.termsVersion!==input.termsVersion) throw new ConflictException('Country terms changed. Reload and review the latest version.');
+    await validateSelection(db,input.country,classifyInstitution(input.type,input.educationSector),input.modules);
     const key=id(), verification=token();
     const {name,email,country,termsVersion,documents=[],draftToken,...profile}=input;
     if(!await intakeAllowance(db,'application',country+':'+email,3,3600))throw new BadRequestException('Too many applications were submitted. Try again later.');
@@ -181,6 +187,7 @@ export async function reviewApplication(store: Store, actor: Actor, key: string,
       const result=await db.query(`INSERT INTO tenants(id,country,application_id,deployment_id,name,email,status,profile,education_sector)
         VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8) RETURNING *`,[tenantId,application.country,key,deployment?.id,application.name,application.email,json({...application.profile,educationSector:sector}),sector]);
       for(const campus of application.profile.campuses) await db.query('INSERT INTO campuses VALUES($1,$2,$3,$4,$5)',[id(),tenantId,application.country,campus.name,campus.address]);
+      await ensurePlan(db,result.rows[0]);
       await schoolInvite(db,result.rows[0],application.email,'school_owner');
       await changed(db,tenantId,'tenant.created');
     }
@@ -289,7 +296,7 @@ export async function submitTicket(store: Store, actor:Actor, input:z.infer<type
 }
 
 export function financeAction(kind:string) {
-  return ['confirm_transfer','refund','credit','reversal'].includes(kind);
+  return ['confirm_transfer','refund','credit','reversal','extend_grace'].includes(kind);
 }
 
 async function applyApproval(db: Database, row: Row, actor: Actor) {
@@ -297,7 +304,13 @@ async function applyApproval(db: Database, row: Row, actor: Actor) {
   if (!tenant) throw new NotFoundException('School not found.');
   if (tenant.status==='archived') throw new ConflictException('This school is archived.');
   const data=row.payload;
-  if (financeAction(row.kind)) {
+  if(row.kind==='extend_grace'){
+    if(!tenant.access_until||tenant.hold||['suspended','pending'].includes(tenant.status)||!data.until||data.until<=today()||data.until>addDays(today(),90))throw new ConflictException('Choose an eligible subscription and a future grace deadline within 90 days.');
+    const deadline=addDays(data.until,1);
+    if([tenant.grace_until,tenant.access_until].some(date=>date&&new Date(date)>=new Date(deadline)))throw new ConflictException('The requested date must extend the existing access window.');
+    await db.query("UPDATE tenants SET grace_until=$2::date,status=CASE WHEN access_until<=now() THEN 'grace' ELSE status END WHERE id=$1",[tenant.id,deadline]);
+    await changed(db,tenant.id,'tenant.grace.extended');
+  }else if (financeAction(row.kind)) {
     const invoice=await one(db,'SELECT * FROM invoices WHERE id=$1 AND tenant_id=$2 FOR UPDATE',[data.invoiceId,tenant.id]);
     if (!invoice || !data.amount || !data.reference) throw new BadRequestException('An invoice, amount and reconciliation reference are required.');
     if (row.kind==='confirm_transfer') {

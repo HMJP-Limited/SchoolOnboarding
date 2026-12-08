@@ -52,7 +52,12 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
         submit:'Save review',onSubmit:async (values:Item)=>{await run('/v1/applications/'+item.id+'/review',values,'Application review saved.');}}:{cancel:'Close'}),
     });
   }
-  function offer(tenant:Item) {
+  async function offer(tenant:Item) {
+    let catalog:Item[];
+    try{catalog=(await api<Item[]>('/v1/management/packages?country='+tenant.country)).filter(p=>p.sector===tenant.education_sector);}
+    catch(e){show({title:'Cannot load packages',description:(e as Error).message});return;}
+    const available=catalog.filter(p=>p.available);
+    if(catalog.length&&!available.length){show({title:'No available package',description:'Publish a package for this country and education system before offering an agreement.'});return;}
     const market=getMarket(tenant.country);
     show({title:'Offer school agreement',description:tenant.name,
       fields:[choose('model','Pricing model',['fixed','per_student','custom']),choose('currency','Currency',market?.config.currencies||[],market?.config.defaultCurrency),
@@ -61,16 +66,16 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
         yes('withholding','Apply configured withholding'),
         choose('paymentTerms','Payment terms',['prepaid','credit']),{...field('dueDays','Days until due (blank uses country default)',undefined,false),type:'number'},
         {...field('effectiveOn','Effective date',today()),type:'date'},{...field('studentLimit','Per-period student count limit',undefined,false),type:'number'},
-        ...moduleFields(tenant.profile?.modules||[]),field('addonName','Add-on description',undefined,false),field('addonTaxCode','Add-on tax code (optional)',undefined,false),{...field('addonAmount','Add-on amount',undefined,false),type:'number'}],
+        ...(available.length?[{name:'packageId',label:'Subscription package',required:true,options:available.map(p=>({value:p.id,label:p.name+' v'+p.version+' · '+p.modules.join(', ')}))}]:moduleFields(tenant.profile?.modules||[])),field('addonName','Add-on description',undefined,false),field('addonTaxCode','Add-on tax code (optional)',undefined,false),{...field('addonAmount','Add-on amount',undefined,false),type:'number'}],
       submit:'Send agreement',onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/agreements',{
-        ...values,taxCode:values.taxCode||undefined,discountBps:Math.round((values.discount||0)*100),amount:toMinor(values.amount,values.currency),modules:moduleOptions.filter((_,i)=>values['module'+i]),
+        ...values,taxCode:values.taxCode||undefined,discountBps:Math.round((values.discount||0)*100),amount:toMinor(values.amount,values.currency),modules:available.find(p=>p.id===values.packageId)?.modules||moduleOptions.filter((_,i)=>values['module'+i]),
         addOns:values.addonName?[{label:values.addonName,amount:toMinor(values.addonAmount||0,values.currency),taxCode:values.addonTaxCode||undefined}]:[],
       },'Agreement offered to the school.');}});
   }
   function accept(tenant:Item,agreement:Item) {
     show({title:'Accept agreement',description:tenant.name,submit:'Accept agreement',
       detail:<div className="detail-grid"><div><small>Pricing</small><strong>{currency(agreement.terms.amount,agreement.terms.currency)} · {title(agreement.terms.model)}</strong></div><div><small>Modules</small><strong>{agreement.terms.modules.join(', ')}</strong></div>
-      <div><small>Terms version</small><strong>{agreement.terms.termsVersion||'—'}</strong></div><div><small>Billing</small><strong>{title(agreement.terms.interval)}</strong></div>
+      {agreement.terms.packageName&&<div><small>Package</small><strong>{agreement.terms.packageName} · v{agreement.terms.packageVersion}</strong></div>}<div><small>Terms version</small><strong>{agreement.terms.termsVersion||'—'}</strong></div><div><small>Billing</small><strong>{title(agreement.terms.interval)}</strong></div>
       {agreement.terms.termsText&&<p className="preserve full">{agreement.terms.termsText}</p>}</div>,
       fields:[{...yes('consent','I accept the agreement and its terms.'),required:true}],
       onSubmit:async()=>{await run('/v1/tenants/'+tenant.id+'/agreements/'+agreement.id,{},'Agreement accepted.');}});

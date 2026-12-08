@@ -4,6 +4,7 @@ import { demo,id,one,type Store,type Database,type Row } from './db';
 import { credentialValue,storeCredential } from './credentials';
 import { allowedHost } from './operations';
 import { educationSectors } from '../shared/education';
+import {ensurePlan} from './school-management';
 import { classifyInstitution } from './education';
 import { audit,changed,job } from './events';
 import { anyOperator,globalOwner,requireRole,secretRef,type Actor } from './policy';
@@ -127,6 +128,10 @@ export async function classifyTenant(store:Store,actor:Actor,tenantId:string,inp
     }
     await db.query('UPDATE tenants SET deployment_id=$2,education_sector=$3,profile=profile||$4::jsonb WHERE id=$1',
       [tenantId,destination,sector,JSON.stringify({type:input.type,educationSector:sector})]);
+    if(tenant.education_sector!==sector){
+      await db.query('UPDATE implementation_steps SET archived_at=now() WHERE tenant_id=$1 AND archived_at IS NULL',[tenantId]);
+      await ensurePlan(db,{...tenant,education_sector:sector});
+    }
     await changed(db,tenantId,'tenant.placement.changed');
     await audit(db,actor.email,'school.classified',(tenant.education_sector||'Unclassified')+' → '+sector+' · '+input.reason,tenant.country,tenantId);
     return {ok:true};

@@ -1,8 +1,9 @@
 'use client';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardList, CreditCard, Globe2, Headphones, LayoutDashboard, Plus, ReceiptText, Server, Settings2, ShieldCheck, SquareChartGantt, Users, Webhook, X } from 'lucide-react';
+import {ManagementPage} from './management-page';
 import { actions } from './actions';
 import { useBrand } from './branding';
 import { api, Avatar, Badge, Brand, Country, currency, date, download, Empty, Export, flag, Go, LinkButton, Modal, SearchField, Table, title, type Item, type ModalData } from './components';
@@ -19,6 +20,7 @@ import { TeamPage } from './team-page';
 
 const navigation=[
   {label:'Overview',href:'/',icon:LayoutDashboard},
+  {label:'Management',href:'/management',icon:ClipboardList},
   {label:'Applications',href:'/applications',icon:ClipboardList},
   {label:'Schools',href:'/schools',icon:Building2},
   {label:'Billing',href:'/billing',icon:ReceiptText},
@@ -32,7 +34,7 @@ const navigation=[
   {label:'Settings',href:'/settings',icon:Settings2},
 ];
 const names:Record<string,string>={
-  '/settlements':'Settlements','/':'Overview','/applications':'Applications','/schools':'Schools','/billing':'Billing','/support':'Support',
+  '/management':'Management','/settlements':'Settlements','/':'Overview','/applications':'Applications','/schools':'Schools','/billing':'Billing','/support':'Support',
   '/countries':'Countries','/payment-routing':'Payment routing','/hosting':'Hosting','/integrations':'Integrations','/reports':'Reports','/staff':'Company staff','/settings':'Settings',
 };
 function PageHead({heading,body,children}:{heading:string;body:string;children?:ReactNode}) {
@@ -120,7 +122,7 @@ export default function Portal() {
   const operator=data.actor.operator;
   const currentTenant=data.tenants.find((school:Item)=>school.id===pathname.split('/')[2]);
   const labels:Item[]=allCountries.length?allCountries:data.countries;
-  const menu=operator?navigation.filter(item=>!['/payment-routing','/staff'].includes(item.href)||data.actor.owner):navigation.filter(item=>['/','/schools','/billing','/support'].includes(item.href));
+  const menu=operator?navigation.filter(item=>!['/payment-routing','/staff'].includes(item.href)||data.actor.owner):navigation.filter(item=>(['/','/schools','/billing','/support'].includes(item.href)||item.href==='/management'&&data.actor.memberships.some((m:Item)=>['school_owner','school_admin'].includes(m.role))));
   const pending=data.reviewQueue;
   const countryName=(code:string)=>labels.find(m=>m.code===code)?.name||code;
   const exports=async()=>{
@@ -133,6 +135,7 @@ export default function Portal() {
   let view:ReactNode;
   if(section==='/')view=operator?<Overview {...{data,pending,countryName,controls,exports,router}} selectCountry={setCountry}/>:
     <><PageHead heading="School overview" body="Manage your school account, invoices, and support."/><div className="card"><CardHead title="Your schools"/>{!data.tenants.length?<Empty text="Accept a school invitation to see your account here."/>:data.tenants.map((school:Item)=><Link className="school-link" key={school.id} href={'/schools/'+school.id}><Avatar name={school.name} country={school.country}/><span><strong>{school.name}</strong><small>{countryName(school.country)}</small></span><Badge value={school.effectiveStatus}/><ChevronRight size={18}/></Link>)}</div></>;
+  else if(section==='/management')view=<ManagementPage area={pathname.split('/')[2]||''} data={data} country={country} show={setModal}/>;
   else if(section==='/applications'&&operator)view=<><PageHead heading="Applications" body="Review and track school applications across your countries."><Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead><Applications data={data} country={country} countryName={countryName} onOpen={controls.application}/></>;
   else if(section==='/schools'&&pathname.split('/')[3]==='team')view=<TeamPage key={pathname} data={data} tenant={pathname.split('/')[2]} run={run} show={setModal}/>;
   else if(section==='/schools')view=pathname.split('/')[2]?(currentTenant?<SchoolDetails tenant={currentTenant} data={data} actions={controls} countryName={countryName}/>:<Empty text="No school found in the selected country."/>):
@@ -178,6 +181,7 @@ function Overview({data,pending,countryName,controls,exports,router,selectCountr
     {title:'Active schools',count:data.totals.byState.active||0,caption:'With active subscriptions',icon:CircleCheck,tone:'violet',href:'/schools'},
     {title:'Open support tickets',count:data.totals.tickets,caption:data.totals.urgent+' high priority',icon:Headphones,tone:'blue',href:'/support'},
   ];
+  if(data.totals.work)statistics.push({title:'Overdue work',count:data.totals.work.overdue,caption:data.totals.work.unassigned+' open tasks unassigned',icon:ClipboardList,tone:'gold',href:'/management/work'});
   if(data.actor.owner||data.actor.memberships?.some((m:Item)=>['ops','finance'].includes(m.role))||data.totals.overdueInvoices)
     statistics.push({title:'Overdue invoices',count:data.totals.overdueInvoices,caption:'Past due with a balance',icon:ReceiptText,tone:'gold',href:'/billing'});
   statistics.push({title:'Modules awaiting readiness',count:data.totals.modulesPending,caption:'Enabled modules awaiting confirmation',icon:Server,tone:'blue',href:'/integrations'},
@@ -226,11 +230,20 @@ function ApplicationRows({rows,countryName,onOpen,compact=false}:{rows:Item[];co
   </tr>)}</Table>;
 }
 function Applications({data,country,countryName,onOpen}:{data:Item;country:string;countryName:(code:string)=>string;onOpen:(row:Item)=>void}) {
+  const selected=useSearchParams().get('review');
+  const opener=useRef(onOpen);opener.current=onOpen;
+  const [detailError,setDetailError]=useState('');
+  useEffect(()=>{
+    if(!selected)return;
+    let active=true;
+    api('/v1/applications/'+encodeURIComponent(selected)).then(r=>{if(active)opener.current(r);}).catch(e=>{if(active)setDetailError(e.message);});
+    return ()=>{active=false;};
+  },[selected]);
   const [filter,setFilter]=useState('all');
   const [search,setSearch]=useState('');
   const {rows,pager,error,loading}=useDirectory('applications',{country,search,status:filter==='all'?'':filter},data);
   return <section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search applications…"/><select aria-label="Application status" value={filter} onChange={event=>setFilter(event.target.value)}><option value="all">All statuses</option>{['submitted','needs_info','unverified','approved','rejected','withdrawn'].map(state=><option key={state} value={state}>{title(state)}</option>)}</select></div>
-    {rows.length?<ApplicationRows rows={rows} countryName={countryName} onOpen={onOpen}/>:<Empty text={error||(loading?'Loading applications…':'No applications match these filters.')}/>} {pager}</section>;
+    {detailError&&<p className="error">{detailError}</p>}{rows.length?<ApplicationRows rows={rows} countryName={countryName} onOpen={onOpen}/>:<Empty text={error||(loading?'Loading applications…':'No applications match these filters.')}/>} {pager}</section>;
 }
 function Schools({data,country,countryName,groups}:{data:Item;country:string;countryName:(code:string)=>string;groups:Item[]}) {
   const [search,setSearch]=useState('');

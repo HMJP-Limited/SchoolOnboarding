@@ -1,3 +1,4 @@
+import {management} from './management';
 import 'reflect-metadata';
 import { All, BadRequestException, ForbiddenException, UnauthorizedException, Controller, Module, NotFoundException, Req, Res } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -155,6 +156,7 @@ async function handle(req:Request,res:Response) {
   }
   if(user.applicantId&&area==='invite')throw new UnauthorizedException('Sign in to the school portal to accept this invitation.');
   if(user.applicantId||(!user.memberships.length&&area!=='invite'))throw new ForbiddenException('Applicant workspace only.');
+  if(area==='management'&&key)return management(store,user,method,key,action,next,url.searchParams,req.body);
   if(area==='team'){
     const school=key==='schools'?action:undefined;
     const command=school?next:key;
@@ -283,6 +285,11 @@ async function handle(req:Request,res:Response) {
     return saveMarket(store,user,{...market,deployment:undefined},'update');
   }
   if(area==='routes' && method==='POST') return saveRoute(store,user,routeSchema.parse(req.body));
+  if(area==='applications'&&key&&!action&&method==='GET'){
+    const record=await one(store,'SELECT id,country,name,email,profile,status,owner,note,verified_at,mobile_verified_at,created_at FROM applications WHERE id=$1',[key]);
+    if(!record)throw new NotFoundException();
+    requireRole(user,['ops'],record.country);return record;
+  }
   if(area==='applications' && key && (action==='files'||action==='messages') && method==='GET') {
     const app=await one(store,'SELECT country FROM applications WHERE id=$1',[key]);
     if(!app) throw new NotFoundException();

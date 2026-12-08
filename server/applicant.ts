@@ -1,3 +1,4 @@
+import {applicationPackages,validateSelection} from './packages';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { z } from 'zod';
 import { demo, id, json, one, type Database, type Row, type Store } from './db';
@@ -93,13 +94,14 @@ export async function applicantDetail(db:Database,user:Actor,key:string){
   const a=await application(db,user,key);
   const files=await db.query(`SELECT f.id,f.filename,f.document_label FROM attachments f WHERE f.application_id=$1 AND NOT EXISTS
     (SELECT 1 FROM attachments newer WHERE newer.replaces_id=f.id) ORDER BY f.document_label,f.filename`,[key]);
-  return {id:a.id,name:a.name,country:a.country,email:a.email,profile:a.profile,status:a.status,revision:a.edit_revision,
+  return {packages:await applicationPackages(db,a.country),id:a.id,name:a.name,country:a.country,email:a.email,profile:a.profile,status:a.status,revision:a.edit_revision,
     emailVerified:!!a.verified_at,mobileVerified:!!a.mobile_verified_at,files:files.rows,messages:await thread(db,key)};
 }
 export async function correctApplication(store:Store,user:Actor,key:string,input:z.infer<typeof corrections>){
   return store.transaction(async db=>{
     const a=await application(db,user,key,true);
     const {revision,name,...fields}=input;
+    await validateSelection(db,a.country,classifyInstitution(fields.type,fields.educationSector),fields.modules);
     if(a.edit_revision!==revision)throw new ConflictException('The details have changed. Refresh and review the latest version.');
     await db.query('UPDATE applications SET name=$2,profile=profile||$3::jsonb,updated_at=now(),edit_revision=edit_revision+1 WHERE id=$1',[key,name,json({...fields,educationSector:classifyInstitution(fields.type,fields.educationSector)})]);
     await audit(db,user.email,'application.corrected',name+' updated its registration details',a.country);

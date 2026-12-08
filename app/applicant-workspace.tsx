@@ -6,6 +6,7 @@ import { ArrowRight, ArrowUpRight, Building2, ChevronDown, CircleUserRound, File
 import { api, Badge, Control, flag, moduleOptions, type Item } from './components';
 import { AuthLayout } from './auth-layout';
 import { WorkspaceShell } from './workspace-shell';
+import {PackageModules} from './package-modules';
 import { InstitutionFields } from './institution-fields';
 import { sectorName,knownSector } from '../shared/education';
 import { Apply, schoolFields } from './application';
@@ -175,15 +176,16 @@ function DocumentForm({files,busy,send,run}:{files:Item[];busy:boolean;send:(d:F
 }
 function CorrectionForm({app,busy,save,run}:{app:Item;busy:boolean;save:(fields:Item)=>Promise<void>;run:PanelProps['run']}){
   const p=app.profile;
+  const [sector,setSector]=useState(p.educationSector||knownSector(p.type||'')||'');
   const [count,setCount]=useState(Math.max(1,p.campuses?.length||1));
   return <form className="form-grid" onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);void run(async()=>{
     const modules=d.getAll('modules');if(!modules.length)throw Error('Select at least one module.');
     await save({...Object.fromEntries(d),modules,enrolment:Number(d.get('enrolment')),revision:app.revision,
       campuses:Array.from({length:count},(_,i)=>({name:d.get('campusName'+i),address:d.get('campusAddress'+i)}))});
   });}}>
-    {schoolFields.filter(f=>!['phone','email'].includes(f.name)).map(f=>f.name==='type'?<InstitutionFields key={f.name} initialSector={p.educationSector} initialType={p.type}/>:<Control key={f.name} field={{...f,value:f.name==='name'?app.name:p[f.name]}}/>)}
+    {schoolFields.filter(f=>!['phone','email'].includes(f.name)).map(f=>f.name==='type'?<InstitutionFields key={f.name} onSector={setSector} initialSector={p.educationSector} initialType={p.type}/>:<Control key={f.name} field={{...f,value:f.name==='name'?app.name:p[f.name]}}/>)}
     <Control field={{name:'enrolment',label:'Estimated enrolment',type:'number',required:true,value:p.enrolment}}/>
-    <fieldset className="full"><legend>Modules</legend><div className="module-choices">{moduleOptions.map(m=><label key={m}><input name="modules" type="checkbox" defaultChecked={p.modules?.includes(m)} value={m}/>{m}</label>)}</div></fieldset>
+    <fieldset className="full"><legend>Modules</legend><PackageModules key={sector} packages={app.packages||[]} sector={sector} initial={p.modules||[]}/></fieldset>
     {Array.from({length:count},(_,i)=><fieldset className="full form-grid" key={i}><legend>Campus {i+1}</legend>
       <Control field={{name:'campusName'+i,label:'Campus name',required:true,value:p.campuses?.[i]?.name}}/><Control field={{name:'campusAddress'+i,label:'Campus address',required:true,value:p.campuses?.[i]?.address}}/></fieldset>)}
     <div className="full campus-actions"><button className="button secondary" type="button" disabled={count>=30} onClick={()=>setCount(count+1)}>Add campus</button>{count>1&&<button type="button" className="entry-link" onClick={()=>setCount(count-1)}>Remove last campus</button>}</div>

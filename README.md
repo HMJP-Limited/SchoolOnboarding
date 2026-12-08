@@ -161,3 +161,19 @@ Use **Reports → Schedule report** to choose a country scope, report, format, f
 New invoice PDF downloads include a QR code pointing to `PUBLIC_URL`. Anyone holding the code can confirm the invoice number, issuer, billed school, dates, currency, total, amount applied, remaining balance and current ledger status. Re-download existing invoices to obtain a copy with a code.
 
 Connected deployments can publish versioned module events via the REST API or a signed inbound webhook using the `events:write` scope. Retries reuse the same event ID. The operations overview refreshes every 30 seconds while visible, with balances by currency, readiness, delivery failures and recent events. Operator sessions can read the same data at `GET /api/v1/operations-overview?country=GH`. Administration MCP clients can call `get_operations_overview` and read the contract resource `schoolops://integrations/openapi`. [Deployment API and webhook contract](reference/openapi.yaml)
+
+## Management workspace
+
+Open **Management** in the portal sidebar. Company staff see the workspaces permitted by their role and country. School owners and administrators can open their own implementation plans and support authorizations.
+
+| Workspace | Daily use |
+|---|---|
+| Work queue | Assign source-linked tasks, set UTC due dates and choose a staff escalation recipient. The worker reconciles application reviews, overdue invoices, pending provisioning, failed deliveries, overdue recovery and success follow-ups, and delayed first sign-ins. Resolution of the source closes the task. Recurrence opens a new task and preserves the previous resolution time. |
+| Implementation | Set checklist templates per country and education system. Approval creates a school plan. Existing schools receive one on first use. Operations records evidence for each step, and the school signs off after all steps are complete. Staff sign-ins, module readiness and the first reported activity provide independent progress indicators. |
+| Renewals and recovery | Review the renewal calendar, outstanding balances, promises and disputes. The 90-day next-bill forecast uses the last invoice in the same currency for each school with an upcoming bill. Estimates exclude schools without a matching invoice. Finance can request grace through a specified UTC date, up to 90 days ahead. Existing approval policy controls the decision. |
+| Packages | Preview and publish versioned packages per market and education system, with required module dependencies. Retiring a package removes it from new offers. Accepted agreements and outstanding offers keep their original terms. Markets without a catalog retain their existing module choices. |
+| Country launches | Choose the education systems offered, review configuration evidence, and record the verifier for each requirement. Configuration changes invalidate the corresponding verification. A company owner can open registration from a completed checklist. |
+| School success | Assign an account manager and record milestones, training, escalations and dated follow-ups alongside operational activity. Schools awaiting their first staff sign-in after 14 days appear in the work queue. |
+| Support access | A school administrator chooses an active support operator, a school or module scope, a reason and an expiry of 1–168 hours. The authorized operator can inspect provisioning and recent module events. Each inspection is logged and visible to the school. Revocation and expiry apply to subsequent requests. |
+
+The management API is under `/api/v1/management`. All management mutations require an authenticated portal session and enforce the same role and country checks used by the pages.

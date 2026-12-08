@@ -380,3 +380,69 @@ CREATE TABLE IF NOT EXISTS module_events (
   occurred_at timestamptz NOT NULL, received_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(deployment_id,event_id)
 );
 CREATE INDEX IF NOT EXISTS module_events_country_received ON module_events(country,received_at DESC);
+
+CREATE TABLE IF NOT EXISTS management_tasks (
+ id text PRIMARY KEY, source text NOT NULL, source_key text NOT NULL, country text REFERENCES countries(code),
+ tenant_id text REFERENCES tenants(id), title text NOT NULL, href text NOT NULL, assignee text REFERENCES memberships(id),
+ opened_at timestamptz NOT NULL DEFAULT now(), due_on date NOT NULL, escalates_to text REFERENCES memberships(id),
+ escalated_at timestamptz, closed_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS management_active_task ON management_tasks(source,source_key) WHERE closed_at IS NULL;
+CREATE INDEX IF NOT EXISTS management_task_market ON management_tasks(country,closed_at,due_on);
+CREATE TABLE IF NOT EXISTS recovery_entries (
+ id text PRIMARY KEY, tenant_id text NOT NULL REFERENCES tenants(id), country text NOT NULL REFERENCES countries(code),
+ invoice_id text NOT NULL REFERENCES invoices(id), kind text NOT NULL, note text NOT NULL, due_on date NOT NULL,
+ amount bigint, created_by text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), completed_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS implementation_templates (
+ country text NOT NULL REFERENCES countries(code), sector text NOT NULL, steps jsonb NOT NULL, PRIMARY KEY(country,sector)
+);
+CREATE TABLE IF NOT EXISTS implementation_steps (
+ id text PRIMARY KEY,tenant_id text NOT NULL REFERENCES tenants(id),position int NOT NULL,label text NOT NULL,
+ signoff boolean NOT NULL,completed_at timestamptz,completed_by text,note text,archived_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS current_implementation_position ON implementation_steps(tenant_id,position) WHERE archived_at IS NULL;
+CREATE TABLE IF NOT EXISTS package_versions (
+ id text PRIMARY KEY,country text NOT NULL REFERENCES countries(code),sector text NOT NULL,name text NOT NULL,version int NOT NULL,
+ available boolean NOT NULL DEFAULT true,modules jsonb NOT NULL,dependencies jsonb NOT NULL,published_by text NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(country,sector,name,version)
+);
+CREATE TABLE IF NOT EXISTS launch_scopes (country text PRIMARY KEY REFERENCES countries(code),sectors jsonb NOT NULL);
+CREATE TABLE IF NOT EXISTS launch_reviews (
+ country text NOT NULL REFERENCES countries(code),item text NOT NULL,fingerprint text NOT NULL,verified_by text NOT NULL,
+ verified_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(country,item)
+);
+CREATE TABLE IF NOT EXISTS success_accounts (
+ tenant_id text PRIMARY KEY REFERENCES tenants(id),manager_id text REFERENCES memberships(id)
+);
+CREATE TABLE IF NOT EXISTS success_entries (
+ id text PRIMARY KEY,tenant_id text NOT NULL REFERENCES tenants(id),kind text NOT NULL,note text NOT NULL,due_on date,
+ completed_at timestamptz,author text NOT NULL,created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS support_permissions (
+ id text PRIMARY KEY,tenant_id text NOT NULL REFERENCES tenants(id),member_id text NOT NULL REFERENCES memberships(id),
+ grantee_subject text NOT NULL,module text,reason text NOT NULL,granted_by text NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),
+ expires_at timestamptz NOT NULL,revoked_at timestamptz,revoked_by text
+);
+CREATE TABLE IF NOT EXISTS inspection_log (
+ id text PRIMARY KEY,permission_id text NOT NULL REFERENCES support_permissions(id),actor text NOT NULL,
+ action text NOT NULL,created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE OR REPLACE VIEW management_signals AS
+ SELECT 'application'::text AS source,a.id AS source_key,a.country,NULL::text AS tenant_id,
+ 'Review application · '||a.name AS title,'/applications?review='||a.id AS href FROM applications a WHERE a.status IN ('submitted','needs_info')
+ UNION ALL SELECT 'invoice',i.id,i.country,i.tenant_id,'Recover overdue invoice · '||i.number,'/management/renewals?school='||i.tenant_id
+ FROM invoices i WHERE i.amount>i.allocated AND i.due_on<CURRENT_DATE
+ UNION ALL SELECT 'module',g.tenant_id||':'||g.module,g.country,g.tenant_id,g.module||' provisioning · '||t.name,'/schools/'||t.id
+ FROM grants g JOIN tenants t ON t.id=g.tenant_id WHERE g.enabled AND g.readiness<>'ready' AND t.status<>'archived'
+ UNION ALL SELECT 'delivery',j.id,j.country,NULL::text,'Failed '||j.kind||' delivery',
+ CASE WHEN j.kind='webhook' THEN '/integrations/deliveries/'||j.id ELSE '/settings?tab=providers' END
+ FROM jobs j WHERE j.kind IN ('email','text','whatsapp','webhook') AND j.state='failed'
+ UNION ALL SELECT 'renewal',r.id,r.country,r.tenant_id,'Payment follow-up · '||i.number,'/management/renewals?school='||r.tenant_id
+ FROM recovery_entries r JOIN invoices i ON i.id=r.invoice_id
+ WHERE r.due_on<=CURRENT_DATE AND r.completed_at IS NULL AND i.allocated<i.amount
+ UNION ALL SELECT 'success',e.id,t.country,t.id,'School follow-up · '||t.name,'/management/success?school='||t.id
+ FROM success_entries e JOIN tenants t ON t.id=e.tenant_id WHERE e.due_on<=CURRENT_DATE AND e.completed_at IS NULL AND t.status<>'archived'
+ UNION ALL SELECT 'adoption',t.id,t.country,t.id,'First staff sign-in overdue · '||t.name,'/management/success?school='||t.id
+ FROM tenants t WHERE t.status<>'archived' AND t.created_at<=now()-interval '14 days'
+ AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND (m.first_seen_at IS NOT NULL OR m.subject IS NOT NULL));

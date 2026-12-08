@@ -109,6 +109,7 @@ export async function manageMember(store:Store,actor:Actor,key:string,input:z.in
       if(!row.revoked_at){
         if(row.subject||row.invite_hash===null)await protectOwner(db,row,tenant);
         await db.query('UPDATE memberships SET revoked_at=now(),invite_hash=NULL,invite_expires=NULL WHERE id=$1',[key]);
+        await db.query('UPDATE support_permissions SET revoked_at=now(),revoked_by=$2 WHERE member_id=$1 AND revoked_at IS NULL',[key,actor.email]);
         await audit(db,actor.email,'team.revoked',row.email+' · '+row.role,row.country,tenant?.id||null);
       }
       return {ok:true};
@@ -120,6 +121,7 @@ export async function manageMember(store:Store,actor:Actor,key:string,input:z.in
     const duplicate=await one(db,`SELECT id FROM memberships WHERE ${match} AND email=$2 AND role=$3 AND country IS NOT DISTINCT FROM $4::text AND id<>$5`,
       [tenant?.id||null,row.email,input.role,country,key]);
     if(duplicate)throw new ConflictException('This email already has an entry with that role and scope.');
+    if(row.role!==input.role||row.country!==country)await db.query('UPDATE support_permissions SET revoked_at=now(),revoked_by=$2 WHERE member_id=$1 AND revoked_at IS NULL',[key,actor.email]);
     await db.query('UPDATE memberships SET role=$2,country=$3 WHERE id=$1',[key,input.role,country]);
     await audit(db,actor.email,'team.role.changed',row.email+' · '+row.role+' to '+input.role,country,tenant?.id||null);
     return {ok:true};

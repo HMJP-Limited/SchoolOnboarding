@@ -4,6 +4,7 @@ import { deliverIntegrationWebhook } from './integration-operations';
 import { applyAgreement, issueInvoice } from './billing';
 import { audit, changed, job } from './events';
 import { sendCommunication } from './communications';
+import {reconcileTasks} from './work-queue';
 import {queueDueReports} from './report-schedules';
 import { escalateTickets } from './support';
 import { warnSupportDeadlines } from './support-routing';
@@ -63,6 +64,7 @@ export function startWorker(store:Store) {
 }
 
 export async function schedule(store: Store) {
+  await reconcileTasks(store);
   await queueDueReports(store);
   await warnSupportDeadlines(store);
   await escalateTickets(store);

@@ -6,7 +6,8 @@ import { api, Control, Empty, flag, moduleOptions, type Field, type Item } from 
 import { useBrand } from './branding';
 import { encodeDocument } from './document-upload';
 import { InstitutionFields } from './institution-fields';
-import { sectorName } from '../shared/education';
+import {PackageModules} from './package-modules';
+import { knownSector,sectorName } from '../shared/education';
 import { PublicShell, applicationSteps } from './public-shell';
 
 
@@ -29,6 +30,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
   const {setScope}=useBrand();
   const [markets,setMarkets]=useState<Item[]>([]);
   const [draft,setDraft]=useState<Item>({});
+  const [sector,setSector]=useState('');
   const [country,setCountry]=useState('');
   const [step,setStep]=useState(0);
   const [ready,setReady]=useState(false);
@@ -51,7 +53,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       if((resume||account)&&!list.some(m=>m.code===(resume?.country||account?.country)))throw new Error('Applications for this country are closed.');
       if(account&&resume&&(resume.email!==account.email||resume.country!==account.country))throw new Error('This draft belongs to a different applicant account.');
       if(account){restored.email=account.email;restored.country=account.country;}
-      setDraft(restored);setMarkets(account?list.filter(m=>m.code===account.country):list);setCountry(list.some(m=>m.code===restored.country)?restored.country:'');
+      setSector(restored.educationSector||knownSector(restored.type||'')||'');setDraft(restored);setMarkets(account?list.filter(m=>m.code===account.country):list);setCountry(list.some(m=>m.code===restored.country)?restored.country:'');
       setCampusCount(Math.min(30,Math.max(1,Number(restored.campusCount)||1)));
     }).catch(e=>{if(current)setError(e.message);}).finally(()=>{if(current)setReady(true);});
     return ()=>{current=false;};
@@ -128,7 +130,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
         <div className="apply-heading"><h1 tabIndex={-1} ref={heading}>{headings[step]}</h1><p>{instructions[step]}</p></div>
         <fieldset data-step hidden={step!==0}><legend className="entry-sr">School country</legend>
           <div className="country-choices">{markets.map(m=><label className="country-choice" key={m.code}>
-            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account)&&country!==m.code} onChange={()=>{setCountry(m.code);setError('');setSaved('');setEmailDraft('');}}/>
+            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account)&&country!==m.code} onChange={()=>{setCountry(m.code);setSector('');setDraft(d=>({...d,educationSector:'',type:''}));setError('');setSaved('');setEmailDraft('');}}/>
             <span className="country-flag" aria-hidden="true">{flag(m.code)}</span>
             <span className="choice-text"><strong>{m.name}</strong><small>{m.state==='pilot'?'By invitation':'Open for registration'}</small></span>
             <span className="choice-radio" aria-hidden="true">{country===m.code&&<Check size={12}/>}</span>
@@ -136,7 +138,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
           {draftToken&&<p className="entry-foot">Resuming your emailed draft. <Link href={start}>Start a new application</Link></p>}
         </fieldset>
         <fieldset data-step hidden={step!==1}><legend className="entry-sr">School details</legend><div className="form-grid">
-          {schoolFields.map(field=>field.name==='type'?<InstitutionFields key={field.name} initialSector={draft.educationSector} initialType={draft.type}/>:field.name==='email'&&(draftToken||account)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
+          {schoolFields.map(field=>field.name==='type'?<InstitutionFields key={field.name+country} allowed={market?.sectors} onSector={setSector} initialSector={draft.educationSector} initialType={draft.type}/>:field.name==='email'&&(draftToken||account)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
           <label className="field"><span>Estimated enrolment *</span><input name="enrolment" type="number" min="0" max="1000000" step="1" defaultValue={draft.enrolment} required/></label>
         </div></fieldset>
         <fieldset data-step hidden={step!==2}><legend className="entry-sr">Campuses and modules</legend>
@@ -146,7 +148,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
           </div></div>)}
           <div className="campus-actions"><button className="button secondary small" type="button" disabled={campusCount>=30} onClick={()=>setCampusCount(c=>c+1)}><Plus size={14}/> Add campus</button>
           {campusCount>1&&<button type="button" className="entry-link" onClick={()=>setCampusCount(c=>c-1)}>Remove last campus</button>}</div>
-          <h2>Modules of interest</h2><div className="module-choices">{moduleOptions.map(option=><label key={option}><input type="checkbox" name="modules" value={option} defaultChecked={draft.modules?.includes(option)}/>{option}</label>)}</div>
+          <h2>Modules of interest</h2><PackageModules key={country+sector} packages={market?.packages||[]} sector={sector} initial={draft.modules||[]}/>
         </fieldset>
         <fieldset data-step hidden={step!==3}><legend className="entry-sr">Review and submit</legend>
           <dl className="review-list">{[['Country',market?.name,0],['School',summary.name,1],['Education system',sectorName(summary.educationSector),1],['Contact',summary.email,1],['Campuses',campusCount,2],['Modules',summary.modules?.join(', '),2]].map(([label,value,i])=><div key={label}><dt>{label}</dt><dd>{value}</dd><button type="button" aria-label={'Edit '+label} className="entry-link" onClick={()=>move(Number(i))}>Edit</button></div>)}</dl>

@@ -45,6 +45,11 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
     <Heading name={tenant.name} sub={countryName(tenant.country)+' · '+(tenant.profile?.type||'School account')}><Badge value={tenant.effectiveStatus}/>
       {canEdit&&data.actor.operator&&<button className="button secondary" onClick={()=>actions.approval(tenant)}><ShieldCheck size={16}/>Access actions</button>}</Heading>
     {exportError&&<p className="error">{exportError}</p>}
+    <div className="management-nav">
+      {canEdit&&<Link href={'/management/implementation?school='+tenant.id}>Implementation plan</Link>}
+      {data.actor.memberships.some((m:Item)=>['owner','ops','support'].includes(m.role)&&(!m.country||m.country===tenant.country))&&<Link href={'/management/success?school='+tenant.id}>School success</Link>}
+      {data.actor.memberships.some((m:Item)=>['school_admin','school_owner'].includes(m.role)&&m.tenant_id===tenant.id||m.role==='support'&&(!m.country||m.country===tenant.country))&&<Link href={'/management/access?school='+tenant.id}>Support access</Link>}
+    </div>
     {tenant.hold&&<div className="notice">Access suspended · {tenant.hold}</div>}
     <div className="tabs" aria-label="School details">{['Profile','Modules','Agreements','Student counts'].map(item=><button key={item} className={tab===item?'tab selected':'tab'} onClick={()=>setTab(item)}>{item}</button>)}</div>
     {tab==='Profile'&&<div className="overview-grid">
@@ -71,7 +76,7 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
     </Card>}
     {tab==='Agreements'&&<Card name="Commercial agreements" tools={canFinance?<button className="button primary small" onClick={()=>actions.offer(tenant)}><Plus size={16}/>Offer agreement</button>:undefined}>
       {agreements.length?<Table head={['Version','Price model','Amount','Effective','Status','']}>{agreements.map((row:Item)=><tr key={row.id}>
-        <td>v{row.version}</td><td>{title(row.terms.model)}</td><td>{currency(row.terms.amount,row.terms.currency)}</td><td>{date(row.effective_on)}</td><td><Badge value={row.state}/></td>
+        <td>v{row.version}{row.terms.packageName&&<small className="block">{row.terms.packageName} · v{row.terms.packageVersion}</small>}</td><td>{title(row.terms.model)}</td><td>{currency(row.terms.amount,row.terms.currency)}</td><td>{date(row.effective_on)}</td><td><Badge value={row.state}/></td>
         <td>{row.state==='offered'&&(schoolOwner||data.actor.demo&&data.actor.owner)&&<button className="button secondary small" onClick={()=>actions.accept(tenant,row)}>Review and accept</button>}</td>
       </tr>)}</Table>:<Empty text="No agreements have been offered for this school."/>}
     </Card>}
