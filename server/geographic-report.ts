@@ -6,7 +6,7 @@ import {markets,inMarkets} from './management-access';
 import {districts,regions} from './geography';
 
 export const geographicFilter=z.object({
-  country:z.string().regex(/^[A-Z]{2}$/),region:z.string().regex(/^[A-Z]{2}$/).optional(),
+  country:z.string().regex(/^[A-Z]{2}$/),region:z.string().regex(/^(?:[A-Z]{2}|[0-9]{3})$/).optional(),
   from:z.iso.date().optional(),to:z.iso.date().optional()
 }).refine(q=>!q.from||!q.to||q.from<=q.to,'End date must follow start date.');
 export async function geographicReport(db:Database,actor:Actor,filter:z.infer<typeof geographicFilter>){

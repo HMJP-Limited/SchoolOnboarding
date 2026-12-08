@@ -407,3 +407,11 @@ input[type=checkbox] {accent-color:var(--teal);}
 .field .secret-input input {width:100%;min-height:44px;padding-right:48px}
 .secret-input button {position:absolute;inset:0 0 0 auto;width:44px;display:grid;place-items:center;border:0;background:transparent;color:inherit;cursor:pointer;border-radius:6px}
 .secret-input button:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+
+.school-logo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:24px}
+.school-logo-slot{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.school-logo-slot h3{font-size:1rem;margin:0}
+.school-logo-slot .field,.school-logo-slot input{max-width:100%}
+.school-logo-preview{display:grid;place-items:center;width:100%;height:96px;padding:12px;border-radius:8px;background:#f6f5f2;color:#555}
+.school-logo-preview.dark{background:#25292b;color:#ececec}
+.school-logo-preview img{max-width:100%;max-height:72px;object-fit:contain}

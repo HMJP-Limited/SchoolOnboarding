@@ -19,9 +19,9 @@ export function LocationFields({country,initialRegion='',initialDistrict=''}:{co
   if(!labels)return null;
   return <>
     <label className="field"><span>{labels[0]} *</span><select name="regionCode" required value={region} onChange={e=>{setRegion(e.target.value);setDistrict('');}}>
-      <option value="">Select {country==='NG'?'a state or the FCT':'a region'}</option>{parents.rows.map(r=><option value={r.code} key={r.code}>{r.name}</option>)}</select></label>
+      <option value="">Select {labels[0].toLowerCase()}</option>{parents.rows.map(r=><option value={r.code} key={r.code}>{r.name}</option>)}</select></label>
     <label className="field"><span>{labels[1]} *</span><select name="districtCode" required disabled={!region} value={district} onChange={e=>setDistrict(e.target.value)}>
-      <option value="">{region?'Select an area':'Choose '+(country==='NG'?'a state':'a region')+' first'}</option>{children.rows.map(r=><option value={r.code} key={r.code}>{r.name}</option>)}</select></label>
+      <option value="">{region?'Select an area':'Choose '+labels[0].toLowerCase()+' first'}</option>{children.rows.map(r=><option value={r.code} key={r.code}>{r.name}</option>)}</select></label>
     {(parents.error||children.error)&&<p className="error full" role="alert">Location directory could not load. <button type="button" onClick={parents.error?parents.retry:children.retry}>Retry</button></p>}
   </>;
 }

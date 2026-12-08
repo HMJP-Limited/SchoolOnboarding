@@ -16,6 +16,7 @@ import { Apply, ApplicationStatus, Confirm, InterswitchCheckout, PublicShell, Si
 import { Billing, Reports, SchoolDetails, Settings, Support } from './views';
 import {DocumentDesk,RequirementsPage} from './intake-pages';
 import { CountriesPage,HostingPage,IntegrationsPage,PaymentRoutingPage } from './admin-pages';
+import {SchoolIdentityPage} from './school-identity';
 import {SchoolRegistrySettings,GeographicReport} from './school-registry';
 import { ProviderEditor } from './provider-editor';
 import { HealthCard,Settlements,SupportRouting } from './pilot-operations';
@@ -142,6 +143,7 @@ export default function Portal() {
   else if(section==='/management')view=<ManagementPage area={pathname.split('/')[2]||''} data={data} country={country} show={setModal}/>;
   else if((section==='/schools'||section==='/applications'&&operator)&&pathname.split('/')[3]==='documents')view=<DocumentDesk key={pathname} id={pathname.split('/')[2]} school={section==='/schools'}/>;
   else if(section==='/applications'&&operator)view=<><PageHead heading="Applications" body="Review and track school applications across your countries."><Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead><Applications data={data} country={country} countryName={countryName} onOpen={controls.application}/></>;
+  else if(section==='/schools'&&pathname.split('/')[3]==='identity'&&currentTenant)view=<SchoolIdentityPage key={currentTenant.id} tenant={currentTenant}/>;
   else if(section==='/schools'&&pathname.split('/')[3]==='team')view=<TeamPage key={pathname} data={data} tenant={pathname.split('/')[2]} run={run} show={setModal}/>;
   else if(section==='/schools')view=pathname.split('/')[2]?(currentTenant?<SchoolDetails tenant={currentTenant} data={data} actions={controls} countryName={countryName}/>:<Empty text="No school found in the selected country."/>):
     <><PageHead heading={operator?'Schools':'My schools'} body={operator?'Manage school accounts, campuses, and activation.':'Manage your school profile and contacts.'}><Export onClick={exports}/>{data.actor.owner&&<button className="button primary" onClick={controls.group}><Plus size={17}/>Link school group</button>}</PageHead>

@@ -1,0 +1,91 @@
+{
+  "001": {
+    "name": "Banjul City Council",
+    "districts": {
+      "GMB.001.001": "Banjul Central",
+      "GMB.001.002": "Banjul North",
+      "GMB.001.003": "Banjul South"
+    }
+  },
+  "002": {
+    "name": "Upper River",
+    "districts": {
+      "GMB.002.001": "Basse",
+      "GMB.002.004": "Jimara",
+      "GMB.002.002": "Kantora",
+      "GMB.002.003": "Sandu",
+      "GMB.002.005": "Tumana",
+      "GMB.002.007": "Wuli East",
+      "GMB.002.006": "Wuli West"
+    }
+  },
+  "003": {
+    "name": "West Coast",
+    "districts": {
+      "GMB.003.001": "Foni Bintang Karenai",
+      "GMB.003.002": "Foni Bondali",
+      "GMB.003.003": "Foni Brefet",
+      "GMB.003.004": "Foni Jarrol",
+      "GMB.003.005": "Foni Kansala",
+      "GMB.003.006": "Kombo Central",
+      "GMB.003.007": "Kombo East",
+      "GMB.003.008": "Kombo North/St Marie",
+      "GMB.003.009": "Kombo South"
+    }
+  },
+  "004": {
+    "name": "Central River South",
+    "districts": {
+      "GMB.004.002": "Janjanbureh",
+      "GMB.004.001": "Lower Fuladu West",
+      "GMB.004.003": "Niamina Dankunku",
+      "GMB.004.004": "Niamina East",
+      "GMB.004.005": "Niamina West",
+      "GMB.004.006": "Upper Fuladu West"
+    }
+  },
+  "005": {
+    "name": "Kanifing Municipal Council",
+    "districts": {
+      "GMB.005.001": "Bakau",
+      "GMB.005.002": "Jeshwang",
+      "GMB.005.003": "Mangrove",
+      "GMB.005.004": "Sere Kunda Central",
+      "GMB.005.005": "Sere Kunda East",
+      "GMB.005.006": "Sere Kunda West"
+    }
+  },
+  "006": {
+    "name": "North Bank",
+    "districts": {
+      "GMB.006.001": "Central Baddibu",
+      "GMB.006.005": "Illiassa",
+      "GMB.006.002": "Jokadu",
+      "GMB.006.003": "Lower Baddibu",
+      "GMB.006.004": "Lower Niumi",
+      "GMB.006.007": "Sabach - Sanjal",
+      "GMB.006.006": "Upper Niumi"
+    }
+  },
+  "007": {
+    "name": "Central River North",
+    "districts": {
+      "GMB.007.001": "Lower Saloum",
+      "GMB.007.002": "Niani",
+      "GMB.007.003": "Nianija",
+      "GMB.007.004": "Sami",
+      "GMB.007.005": "Upper Saloum"
+    }
+  },
+  "008": {
+    "name": "Lower River",
+    "districts": {
+      "GMB.008.001": "Jarra Central",
+      "GMB.008.002": "Jarra East",
+      "GMB.008.003": "Jarra West",
+      "GMB.008.004": "Kiang Central",
+      "GMB.008.005": "Kiang East",
+      "GMB.008.006": "Kiang West"
+    }
+  }
+}

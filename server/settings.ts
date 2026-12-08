@@ -10,7 +10,7 @@ const blankEmail=z.union([z.email(),z.literal('')]);
 const locale=z.string().max(35).refine(value=>{try{return !value||Intl.DateTimeFormat.supportedLocalesOf(value).length>0;}catch{return false;}});
 const timezone=z.string().max(70).refine(value=>{try{new Intl.DateTimeFormat('en',{timeZone:value||'UTC'});return true;}catch{return false;}});
 const generalSchema=z.object({
-  companyName:z.string().trim().max(160),supportEmail:blankEmail,billingEmail:blankEmail,
+  onboardingGuideEnabled:z.boolean(),companyName:z.string().trim().max(160),supportEmail:blankEmail,billingEmail:blankEmail,
   phone:z.string().trim().max(40),companyAddress:z.string().trim().max(500),
   locale,timezone,defaultGraceDays:z.number().int().min(0).max(90),
   sendInvoiceReminders:z.boolean(),supportEmailUpdates:z.boolean(),textNotifications:z.boolean(),whatsappNotifications:z.boolean(),
@@ -27,7 +27,7 @@ const brandSchema=z.object({
 export const slotSchema=z.enum(['logoLight','logoDark','wordmark','favicon','invoiceLogo']);
 export const brandingUpload=z.object({slot:slotSchema,type:z.enum(['image/png','image/jpeg','image/x-icon']),data:z.string().min(1).max(1_450_000)});
 export const settingsPatch=z.object({section:z.enum(['general','brand']),values:z.unknown(),reset:z.boolean().default(false)});
-const defaults={companyName:'SchoolOps',supportEmail:'',billingEmail:'',phone:'',companyAddress:'',
+const defaults={onboardingGuideEnabled:true,companyName:'SchoolOps',supportEmail:'',billingEmail:'',phone:'',companyAddress:'',
   locale:'en',timezone:'UTC',defaultGraceDays:7,sendInvoiceReminders:true,supportEmailUpdates:true,
   textNotifications:false,whatsappNotifications:false,businessDays:[1,2,3,4,5],businessOpen:'08:00',businessClose:'17:00',supportReplyHours:8,supportResolutionHours:24};
 const defaultBrand={name:'SchoolOps',accent:'#185b4e',theme:'light'};
@@ -45,12 +45,13 @@ export async function settings(db:Database,scope='global') {
 }
 export async function publicBrand(db:Database,scope:string) {
   const {brand,general}=await settings(db,scope);
-  return {brand,companyName:general.companyName,supportEmail:general.supportEmail};
+  return {brand,onboardingGuideEnabled:general.onboardingGuideEnabled,companyName:general.companyName,supportEmail:general.supportEmail};
 }
 export async function updateSettings(store:Store,actor:Actor,scope:string,input:z.infer<typeof settingsPatch>) {
   requireRole(actor,[]);
   if(scope==='global'&&input.reset) throw new BadRequestException('Country overrides can be reset.');
   const values=(input.section==='general'?generalSchema:brandSchema).parse(input.values??{});
+  if(scope!=='global'&&'onboardingGuideEnabled' in values)throw new BadRequestException('Set onboarding guide visibility in company-wide settings.');
   return store.transaction(async db=>{
     await requireScope(db,scope);
     await db.query('INSERT INTO portal_settings(scope) VALUES($1) ON CONFLICT DO NOTHING',[scope]);
@@ -66,7 +67,7 @@ export async function updateSettings(store:Store,actor:Actor,scope:string,input:
     return settings(db,scope);
   });
 }
-function validImage(bytes:Buffer,type:string,slot:string) {
+export function validImage(bytes:Buffer,type:string,slot:string) {
   if(bytes.length<8 || bytes.length>1_048_576)return false;
   if(type==='image/png') {
     return bytes.length>=24&&bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a'&&bytes.readUInt32BE(16)>0&&bytes.readUInt32BE(20)>0&&bytes.readUInt32BE(16)<=4000&&bytes.readUInt32BE(20)<=4000;

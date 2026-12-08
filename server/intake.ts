@@ -39,7 +39,7 @@ export async function intakeAllowance(db:Database, group:string, identity:string
 }
 
 export function openForApplication(market:Row|undefined, address:string) {
-  return !!market && (market.state==='open' || market.state==='pilot' && (market.config.pilotEmails||[]).includes(address));
+  return !!market && market.config.onboardingEnabled!==false && (market.state==='open' || market.state==='pilot' && (market.config.pilotEmails||[]).includes(address));
 }
 
 export async function saveIntakeDraft(store:Store,input:z.infer<typeof draftSchema>):Promise<{saved?:boolean;queued?:boolean;draftUrl?:string;mailbox?:string}> {

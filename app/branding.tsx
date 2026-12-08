@@ -3,12 +3,12 @@ import { createContext,useCallback,useContext,useEffect,useState,type ReactNode 
 import { api,type Item } from './components';
 
 const initial={name:'SchoolOps',accent:'#185b4e',theme:'light'};
-const Branding=createContext({brand:initial as Item,companyName:'SchoolOps',supportEmail:'',setScope:(_scope:string)=>{},refresh:()=>{}});
+const Branding=createContext({brand:initial as Item,companyName:'SchoolOps',supportEmail:'',onboardingGuideEnabled:undefined as boolean|undefined,setScope:(_scope:string)=>{},refresh:()=>{}});
 export function useBrand(){return useContext(Branding);}
 export function BrandProvider({children}:{children:ReactNode}){
   const [scope,setScope]=useState('global');
   const [revision,setRevision]=useState(0);
-  const [config,setConfig]=useState({brand:initial as Item,companyName:'SchoolOps',supportEmail:''});
+  const [config,setConfig]=useState({brand:initial as Item,companyName:'SchoolOps',supportEmail:'',onboardingGuideEnabled:undefined as boolean|undefined});
   const refresh=useCallback(()=>setRevision(x=>x+1),[]);
   useEffect(()=>{
     let current=true;

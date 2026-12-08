@@ -63,7 +63,7 @@ export function SignIn({continuation='/',problem=''}:{continuation?:string;probl
   const {brand}=useBrand();
   const [demoMode,setDemoMode]=useState(false);
   const [signedOut,setSignedOut]=useState(false);
-  const [providers,setProviders]=useState<{alias:string;label:string}[]>([]);
+  const [providers,setProviders]=useState<{alias:string;label:string;provider:'google'|'microsoft'}[]>([]);
   const [needsMembership,setNeedsMembership]=useState(false);
   const [demoError,setDemoError]=useState('');
   useEffect(()=>{api('/auth/session').then(result=>{setDemoMode(result.demo&&!result.identityConfigured);setSignedOut(!result.signedIn);setProviders(result.providers||[]);setNeedsMembership(result.signedIn&&!result.hasPortalAccess&&!result.onboardingOnly);}).catch(()=>{});},[]);
@@ -74,8 +74,8 @@ export function SignIn({continuation='/',problem=''}:{continuation?:string;probl
     {demoMode?<><p>The preview uses demo accounts.</p><button className="button primary" onClick={async()=>{try{if(signedOut)await api('/auth/demo',{role:'owner'});window.location.assign('/');}catch(e){setDemoError((e as Error).message);}}}>Open demo portal<ArrowRight size={16}/></button>{demoError&&<p className="error" role="alert">{demoError}</p>}</>:
       <a href={'/api/auth/login?'+new URLSearchParams({return:continuation,...(needsMembership?{switch:'1'}:{})})} className="button primary">{needsMembership?'Switch sign-in account':'Continue to sign in'}<ArrowRight size={16}/></a>}
     {!!providers.length&&<div className="identity-options">{providers.map(provider=>
-      <a className="button secondary" key={provider.alias} href={'/api/auth/login?'+new URLSearchParams({provider:provider.alias,return:continuation})}>
-        Continue with {provider.label}<ArrowRight aria-hidden="true" size={16}/></a>)}
+      <a className="button secondary" aria-label={'Continue with '+provider.label} key={provider.alias} href={'/api/auth/login?'+new URLSearchParams({provider:provider.alias,return:continuation})}>
+        <img src={'/identity/'+provider.provider+'.svg'} width="18" height="18" alt=""/><span>{provider.label}</span></a>)}
       <p>Already use a portal password? <a href="/api/auth/account">Sign in and link your existing account</a>.</p></div>}
     <div className="auth-links"><p>Still applying? <Link href="/onboarding">Applicant sign-in</Link></p><p>New school? <Link href="/apply">Register your school</Link></p></div>
   </AuthLayout>;

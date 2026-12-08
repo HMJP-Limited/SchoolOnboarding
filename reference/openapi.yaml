@@ -49,7 +49,40 @@ paths:
     get:
       summary: Read a tenant and its campuses and entitlements (tenant:read)
       responses:
-        '200': {description: "Tenant snapshot including educationSector, institutionType, deploymentId and current access revision"}
+        '200':
+          description: Tenant assignment, access revision, campuses, grants and school-managed identity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string, description: Permanent internal tenant identifier}
+                  schoolCode: {type: string, description: School ID issued at approval}
+                  regionCode: {type: [string, 'null']}
+                  districtCode: {type: [string, 'null']}
+                  educationSector: {type: [string, 'null']}
+                  institutionType: {type: [string, 'null']}
+                  institutionTypeCode: {type: [string, 'null']}
+                  deploymentId: {type: string}
+                  identity:
+                    type: object
+                    properties:
+                      contacts:
+                        type: object
+                        description: School-published enquiry contacts for students and families. Fields can be empty.
+                        properties:
+                          email: {type: string}
+                          phone: {type: string}
+                          admissionsEmail: {type: string}
+                          whatsapp: {type: string}
+                          website: {type: string}
+                          address: {type: string}
+                          hours: {type: string}
+                      logos:
+                        type: object
+                        description: Current image URLs relative to the portal origin. Slots include logoLight, logoDark, horizontalLight, horizontalDark, verticalLight, verticalDark, wordmark, favicon and invoiceLogo.
+                        additionalProperties: {type: string}
+
         '403': {description: Tenant assigned to a different deployment}
   /sms/{tenantId}/access-check:
     parameters:

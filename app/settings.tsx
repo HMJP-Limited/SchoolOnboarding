@@ -1,4 +1,5 @@
 'use client';
+import {invoiceFormats,type InvoiceFormat} from '../shared/school-registry';
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import { Building2, CheckCircle2, ChevronRight, CircleDollarSign, ImagePlus, Plug2, Plus, ReceiptText, Settings2, ShieldCheck, Upload } from 'lucide-react';
 import { api,Badge,Control,Country,currency,date,Empty,Table,title,toMinor,today,type Field,type Item,type ModalData } from './components';
@@ -42,7 +43,7 @@ const starterRules:Rule[]=[
 ];
 
 export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show;initialTab?:string}) {
-  const [tab,setTab]=useState(initialTab==='providers'?'providers':'general');
+  const [tab,setTab]=useState(labels.find(item=>item.id===initialTab)?.id||'general');
   const [scope,setScope]=useState('global');
   const [config,setConfig]=useState<Item>();
   const [providers,setProviders]=useState<Item>();
@@ -98,7 +99,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
             event.preventDefault();const form=new FormData(event.currentTarget);
             const values={...fields(form,['companyName','supportEmail','billingEmail','phone','companyAddress','locale','timezone','businessOpen','businessClose']),
               ...Object.fromEntries(['defaultGraceDays','supportReplyHours','supportResolutionHours'].map(key=>[key,Number(form.get(key))])),
-              businessDays:form.getAll('businessDays').map(Number),sendInvoiceReminders:form.has('sendInvoiceReminders'),
+              ...(scope==='global'?{onboardingGuideEnabled:form.has('onboardingGuideEnabled')}:{}),businessDays:form.getAll('businessDays').map(Number),sendInvoiceReminders:form.has('sendInvoiceReminders'),
               supportEmailUpdates:form.has('supportEmailUpdates'),whatsappNotifications:form.has('whatsappNotifications'),textNotifications:form.has('textNotifications')};
             const changed=scope==='global'?values:Object.fromEntries(Object.entries(values).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(general[key])));
             void commit(()=>api('/v1/settings/'+scope,{section:'general',values:changed}),'General settings saved.');
@@ -110,6 +111,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
               {...f('companyAddress','Company address',general.companyAddress,'textarea'),full:true},
               f('defaultGraceDays','Default payment grace days',general.defaultGraceDays,'number'),
             ].map(field=><Control key={field.name} field={field}/>)}</div>
+            {scope==='global'&&<><h3 className="settings-subtitle">School onboarding</h3><Control field={f('onboardingGuideEnabled','Show the onboarding guide to applicants',general.onboardingGuideEnabled,'checkbox')}/></>}
             <h3 className="settings-subtitle">Support hours and targets</h3>
             <div className="check-list">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((day,index)=><label key={day}><input type="checkbox" name="businessDays" value={index} defaultChecked={general.businessDays.includes(index)}/>{day}</label>)}</div>
             <div className="form-grid settings-space">{[
@@ -164,6 +166,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
             {current?.overrides.brand[slot]&&<button className="button secondary small" disabled={busy} onClick={()=>void commit(()=>api('/v1/settings/'+scope+'/clear-asset',{slot}),label+' removed.')}>Remove</button>}
           </div>)}</div>
         </Panel>:<Empty text="Loading branding settings…"/>)}
+        {tab==='invoices'&&owner&&scope==='global'&&<InvoiceNumberSettings/>}
         {tab==='invoices'&&owner&&(scope==='global'?<Panel label="Invoices and tax are configured per country" description="Select an operating country to set its issuer, tax rules, and document series."><div className="padded country-buttons">{data.countries.map((c:Item)=><button key={c.code} type="button" className="button secondary" onClick={()=>setScope(c.code)}><Country code={c.code} name={c.name}/></button>)}</div></Panel>:
           current?<InvoiceSettings key={scope+revision} scope={scope} config={current} market={market} commit={commit} busy={busy}/>:<Empty text="Loading invoice settings…"/>)}
         {tab==='providers'&&owner&&<div className="settings-stack">
@@ -197,6 +200,24 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
       </div>
     </div>
   </>;
+}
+
+function InvoiceNumberSettings(){
+  const [saved,setSaved]=useState<InvoiceFormat>(),[format,setFormat]=useState<InvoiceFormat>('random12');
+  const [saving,setSaving]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
+  useEffect(()=>{let active=true;api('/v1/school-registry').then(r=>{if(active){setSaved(r.invoiceFormat);setFormat(r.invoiceFormat);}}).catch(e=>{if(active)setError(e.message);});return ()=>{active=false;};},[]);
+  async function submit(event:FormEvent){event.preventDefault();setSaving(true);setMessage('');setError('');
+    try{await api('/v1/school-registry/invoice-format',{format});setSaved(format);setMessage('Invoice numbering saved.');}
+    catch(e){setError((e as Error).message);}finally{setSaving(false);}
+  }
+  return <Panel label="Invoice numbering" description="Choose the company-wide format for newly issued invoices.">
+    <form className="padded admin-stack" onSubmit={submit}>
+      <label className="field"><span>Invoice number format</span><select value={format} disabled={!saved||saving} onChange={e=>setFormat(e.target.value as InvoiceFormat)}>
+        {Object.entries(invoiceFormats).map(([key,value])=><option key={key} value={key}>{value.name}</option>)}</select></label>
+      <p>Example <strong>{invoiceFormats[format].example}</strong></p>
+      <button className="button primary" disabled={!saved||format===saved||saving}>Save invoice numbering</button>
+      {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="error">{error}</p>}
+    </form></Panel>;
 }
 
 function InvoiceSettings({scope,config,market,commit,busy}:{scope:string;config:Item;market?:Item;commit:(task:()=>Promise<unknown>,message:string)=>Promise<void>;busy:boolean}) {

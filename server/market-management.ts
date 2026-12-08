@@ -91,6 +91,8 @@ export async function launchAction(store:Store,actor:Actor,country:string,action
       await db.query(`INSERT INTO launch_reviews VALUES($1,$2,$3,$4,now()) ON CONFLICT(country,item) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,verified_by=EXCLUDED.verified_by,verified_at=now()`,[country,item,check.fingerprint,actor.email]);
     }else if(action==='open'){
       requireMarket(actor,['owner'],country);
+      if((await one(db,"SELECT config->'onboardingEnabled' AS enabled FROM countries WHERE code=$1",[country]))?.enabled===false)
+        throw new ConflictException('Enable school onboarding in the country settings before opening signup.');
       if(!report.ready)throw new ConflictException('Verify all launch requirements first.');
       await db.query("UPDATE countries SET state='open' WHERE code=$1",[country]);
     }else throw new NotFoundException();

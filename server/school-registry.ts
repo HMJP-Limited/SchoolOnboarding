@@ -5,9 +5,10 @@ import {json,one,type Database,type Row,type Store} from './db';
 import {audit} from './events';
 import {requireRole,type Actor} from './policy';
 import {type EducationSector} from '../shared/education';
-import {idFormats,type IdFormat,type SchoolType} from '../shared/school-registry';
+import {idFormats,invoiceFormats,type InvoiceFormat,type IdFormat,type SchoolType} from '../shared/school-registry';
 
-const formatSchema=z.enum(['uuid','random8','countryYear','locationType']);
+const formatSchema=z.enum(Object.keys(idFormats) as [IdFormat,...IdFormat[]]);
+export const invoiceFormatInput=z.object({format:z.enum(Object.keys(invoiceFormats) as [InvoiceFormat,...InvoiceFormat[]])});
 export const formatInput=z.object({format:formatSchema});
 export const typeInput=z.object({
   code:z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/),label:z.string().trim().min(1).max(100),
@@ -19,7 +20,7 @@ export async function schoolTypes(db:Database,all=false){
 }
 export async function registrySettings(db:Database,actor:Actor){
   requireRole(actor,[]);
-  return {types:await schoolTypes(db,true),format:(await one(db,"SELECT value FROM controls WHERE key='school_id_format'"))!.value};
+  return {types:await schoolTypes(db,true),invoiceFormat:(await one(db,"SELECT value FROM controls WHERE key='invoice_id_format'"))!.value,format:(await one(db,"SELECT value FROM controls WHERE key='school_id_format'"))!.value};
 }
 export async function setFormat(store:Store,actor:Actor,format:IdFormat){
   requireRole(actor,[]);
@@ -28,6 +29,23 @@ export async function setFormat(store:Store,actor:Actor,format:IdFormat){
     await audit(db,actor.email,'school.id_format_changed',idFormats[format].name);
     return {ok:true};
   });
+}
+export async function setInvoiceFormat(store:Store,actor:Actor,format:InvoiceFormat){
+  requireRole(actor,[]);
+  return store.transaction(async db=>{
+    await db.query("UPDATE controls SET value=$1 WHERE key='invoice_id_format'",[json(format)]);
+    await audit(db,actor.email,'invoice.number_format_changed',invoiceFormats[format].name);
+    return {ok:true};
+  });
+}
+export function randomIdentifier(format:IdFormat|InvoiceFormat,country:string){
+  if(format==='random8')return String(randomInt(10_000_000,100_000_000));
+  if(format==='random12')return String(randomInt(100_000_000_000,1_000_000_000_000));
+  if(format==='countryRandom10'||format==='random10Country'){
+    const digits=String(randomInt(1_000_000_000,10_000_000_000));
+    return format==='countryRandom10'?country+digits:digits+country;
+  }
+  return undefined;
 }
 export async function saveSchoolType(store:Store,actor:Actor,input:SchoolType,existing?:string){
   requireRole(actor,[]);
@@ -65,8 +83,7 @@ export async function createApprovedSchool(db:Database,app:Row,tenantId:string,d
     typeCode=(await one(db,'SELECT code FROM institution_types WHERE lower(label)=lower($1)',[profile.type||'']))?.code||'LEGACY';
   }
   for(let attempt=0;attempt<32;attempt++){
-    let code=tenantId;
-    if(format==='random8')code=String(randomInt(10_000_000,100_000_000));
+    let code=randomIdentifier(format,app.country)??tenantId;
     if(format==='countryYear'||format==='locationType'){
       const serial=String((await one(db,"SELECT nextval('school_code_serial') AS n"))!.n).padStart(6,'0');
       code=format==='countryYear'?[app.country,new Date().getUTCFullYear(),serial].join('-'):

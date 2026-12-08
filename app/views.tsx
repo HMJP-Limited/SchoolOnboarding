@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ArrowLeft, ArrowRight, ChevronRight, Plus, ReceiptText, ShieldCheck } from 'lucide-react';
 import { actions as actionFactory } from './actions';
 import { exportRows,useDirectory } from './directory';
+import {geographyLabels} from '../shared/school-registry';
 import { sectorName } from '../shared/education';
 import { api, Badge, Country, currency, date, download, Empty, Export, Go, moduleOptions, SearchField, Table, title, type Item, type ModalData } from './components';
 
@@ -46,6 +47,7 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
       {canEdit&&data.actor.operator&&<button className="button secondary" onClick={()=>actions.approval(tenant)}><ShieldCheck size={16}/>Access actions</button>}</Heading>
     {exportError&&<p className="error">{exportError}</p>}
     <div className="management-nav">
+      {canEdit&&<Link href={'/schools/'+tenant.id+'/identity'}>School branding and contact information</Link>}
       {canEdit&&<Link href={'/management/implementation?school='+tenant.id}>Implementation plan</Link>}
       {data.actor.memberships.some((m:Item)=>['owner','ops','support'].includes(m.role)&&(!m.country||m.country===tenant.country))&&<Link href={'/management/success?school='+tenant.id}>School success</Link>}
       {data.actor.memberships.some((m:Item)=>['school_admin','school_owner'].includes(m.role)&&m.tenant_id===tenant.id||m.role==='support'&&(!m.country||m.country===tenant.country))&&<Link href={'/management/access?school='+tenant.id}>Support access</Link>}
@@ -55,7 +57,7 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
     {tab==='Profile'&&<div className="overview-grid">
       <Card name="School details" tools={canEdit?<button className="button secondary small" onClick={()=>actions.schoolProfile(tenant)}>Edit profile</button>:undefined}>
         <div className="detail-grid padded"><Name label="Contact">{tenant.profile?.contactName||'—'}</Name><Name label="Email">{tenant.email||'—'}</Name>
-          <Name label="School ID">{tenant.school_code}</Name><Name label="Registered location">{[tenant.profile?.regionName,tenant.profile?.districtName].filter(Boolean).join(', ')||'Unrecorded'}</Name>{canEdit&&['GH','NG'].includes(tenant.country)&&tenant.status!=='archived'&&<button className="button secondary small" onClick={()=>actions.location(tenant)}>Edit registered location</button>}<Name label="Address">{tenant.profile?.address||'—'}</Name><Name label="Country">{countryName(tenant.country)}</Name>
+          <Name label="School ID">{tenant.school_code}</Name><Name label="Registered location">{[tenant.profile?.regionName,tenant.profile?.districtName].filter(Boolean).join(', ')||'Unrecorded'}</Name>{canEdit&&geographyLabels[tenant.country]&&tenant.status!=='archived'&&<button className="button secondary small" onClick={()=>actions.location(tenant)}>Edit registered location</button>}<Name label="Address">{tenant.profile?.address||'—'}</Name><Name label="Country">{countryName(tenant.country)}</Name>
           <Name label="Education system">{sectorName(tenant.education_sector)}</Name><Name label="Assigned integration">{placement?.label||'Awaiting assignment'}</Name>
           {canEdit&&data.actor.operator&&<button className="button secondary small" onClick={()=>actions.classification(tenant)}>Manage education system</button>}<Name label="Group">{group?.name||'—'}</Name><Name label="Access through">{date(tenant.access_until)}</Name></div>
         <div className="card-footer">{(schoolOwner||data.actor.operator&&canEdit)&&<button className="button secondary" onClick={()=>void api('/v1/tenants/'+tenant.id+'/export',{}).then(report=>{

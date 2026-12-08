@@ -1,0 +1,110 @@
+{
+  "001": {
+    "name": "Adamaoua",
+    "districts": {
+      "CMR.001.001": "Djérem",
+      "CMR.001.002": "Faro-et-Déo",
+      "CMR.001.003": "Mayo-Banyo",
+      "CMR.001.004": "Mbéré",
+      "CMR.001.005": "Vina"
+    }
+  },
+  "002": {
+    "name": "Centre",
+    "districts": {
+      "CMR.002.001": "Haute-Sanaga",
+      "CMR.002.002": "Lekié",
+      "CMR.002.003": "Mbam-et-Inoubou",
+      "CMR.002.004": "Mbam-et-Kim",
+      "CMR.002.005": "Mefou-et-Afamba",
+      "CMR.002.006": "Mefou-et-Akono",
+      "CMR.002.007": "Mfoundi",
+      "CMR.002.008": "Nyong-et-Kellé",
+      "CMR.002.009": "Nyong-et-Mfoumou",
+      "CMR.002.010": "Nyong-et-So'o"
+    }
+  },
+  "003": {
+    "name": "Est",
+    "districts": {
+      "CMR.003.001": "Boumba-et-Ngoko",
+      "CMR.003.002": "Haut-Nyong",
+      "CMR.003.003": "Kadey",
+      "CMR.003.004": "Lom-et-Djérem"
+    }
+  },
+  "004": {
+    "name": "Extrême-Nord",
+    "districts": {
+      "CMR.004.001": "Diamaré",
+      "CMR.004.002": "Logone-et-Chari",
+      "CMR.004.003": "Mayo-Danay",
+      "CMR.004.004": "Mayo-Kani",
+      "CMR.004.005": "Mayo-Sava",
+      "CMR.004.006": "Mayo-Tsanaga"
+    }
+  },
+  "005": {
+    "name": "Littoral",
+    "districts": {
+      "CMR.005.001": "Moungo",
+      "CMR.005.002": "Nkam",
+      "CMR.005.003": "Sanaga-Maritime",
+      "CMR.005.004": "Wouri"
+    }
+  },
+  "006": {
+    "name": "Nord",
+    "districts": {
+      "CMR.006.001": "Bénoué",
+      "CMR.006.002": "Faro",
+      "CMR.006.003": "Mayo-Louti",
+      "CMR.006.004": "Mayo-Rey"
+    }
+  },
+  "007": {
+    "name": "Nord-Ouest",
+    "districts": {
+      "CMR.007.001": "Boyo",
+      "CMR.007.002": "Bui",
+      "CMR.007.003": "Donga-Mantung",
+      "CMR.007.004": "Menchum",
+      "CMR.007.005": "Mezam",
+      "CMR.007.006": "Momo",
+      "CMR.007.007": "Ngo-Ketunjia"
+    }
+  },
+  "008": {
+    "name": "Ouest",
+    "districts": {
+      "CMR.008.001": "Bamboutos",
+      "CMR.008.002": "Haut-Nkam",
+      "CMR.008.003": "Hauts-Plateaux",
+      "CMR.008.004": "Koung-Khi",
+      "CMR.008.005": "Menoua",
+      "CMR.008.006": "Mifi",
+      "CMR.008.007": "Ndé",
+      "CMR.008.008": "Noun"
+    }
+  },
+  "009": {
+    "name": "Sud",
+    "districts": {
+      "CMR.009.001": "Dja-et-Lobo",
+      "CMR.009.002": "Mvila",
+      "CMR.009.003": "Océan",
+      "CMR.009.004": "Vallée-du-Ntem"
+    }
+  },
+  "010": {
+    "name": "Sud-Ouest",
+    "districts": {
+      "CMR.010.001": "Fako",
+      "CMR.010.002": "Kupe-Manenguba",
+      "CMR.010.003": "Lebialem",
+      "CMR.010.004": "Manyu",
+      "CMR.010.005": "Meme",
+      "CMR.010.006": "Ndian"
+    }
+  }
+}

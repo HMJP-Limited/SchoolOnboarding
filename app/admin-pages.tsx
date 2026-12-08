@@ -71,7 +71,7 @@ export function CountriesPage({data,code,run}:{data:Item;code?:string;run:Run}){
       const schools=data.totals.byCountry[market.code]||0;
       return <section className="card country-card" key={market.code}>
         <div className="country-card-top"><span className="market-flag">{flag(market.code)}</span>
-          <div><h2>{market.name}</h2><p>{market.code} · {market.config.timezone}</p></div><Badge value={market.state}/></div>
+          <div><h2>{market.name}</h2><p>{market.code} · {market.config.timezone}</p></div><Badge value={market.config.onboardingEnabled===false?'disabled':market.state}/></div>
         <div className="country-details"><div className="attribute"><small>Schools</small><strong>{schools}</strong></div>
           <div className="attribute"><small>Default currency</small><strong>{market.config.defaultCurrency}</strong></div>
           <div className="attribute"><small>Accepted currencies</small><strong>{market.config.currencies.join(', ')}</strong></div>
@@ -103,7 +103,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
     const key=creating?String(values.code).trim().toUpperCase():created;
     try {
       await run('/v1/countries/'+(creating?'create':slug(created)),{
-        ...values,code:key,currencies:split(values.currencies).map(c=>c.toUpperCase()),defaultCurrency:String(values.defaultCurrency).trim().toUpperCase(),
+        ...values,code:key,onboardingEnabled:new FormData(event.currentTarget).has('onboardingEnabled'),currencies:split(values.currencies).map(c=>c.toUpperCase()),defaultCurrency:String(values.defaultCurrency).trim().toUpperCase(),
         taxBps:Math.round(Number(values.taxRate)*100),graceDays:Number(values.graceDays),retentionDays:Number(values.retentionDays),
         pilotEmails:split(values.pilotEmails),requiredDocuments:String(values.requiredDocuments||'').split(/\r?\n/).map(label=>label.trim()).filter(Boolean),
       },creating?'Country added.':'Country settings saved.');
@@ -113,7 +113,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
   }
   return <>
     <Header name={creating?'Add country':market.name} description={creating?'Create a country profile, then configure hosting and payment routing.':'Manage signup, local billing defaults, and country policies.'}
-      back={['/countries','Countries']}>{market&&<Badge value={market.state}/>}</Header>
+      back={['/countries','Countries']}>{market&&<Badge value={market.config.onboardingEnabled===false?'disabled':market.state}/>}</Header>
     <div className="admin-editor">
       <form className="admin-stack" onSubmit={submit} key={code}>
         <FormFeedback error={error}/>
@@ -121,6 +121,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
           <Panel name="Country profile" description="Set the country identity and public signup availability.">
             <Grid fields={[
               ...(creating?[field('code','ISO country code','',{required:true,hint:'Two letters, for example KE.'})]:[]),
+              field('onboardingEnabled','Enable school onboarding',config.onboardingEnabled!==false,{type:'checkbox',hint:'Permit submissions and final approvals while signup is open, or for invited pilot schools.'}),
               field('name','Country name',market?.name,{required:true}),field('state','Signup status',market?.state||'draft',{options:options(['draft','pilot','open','paused'])}),
               field('locale','Locale',config.locale||'en',{required:true}),field('timezone','Time zone',config.timezone||'UTC',{required:true}),
             ]}/>

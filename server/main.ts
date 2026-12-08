@@ -1,6 +1,7 @@
+import {schoolIdentity,saveCommunity,changeSchoolLogo,communityInput,logoInput} from './school-identity';
 import {regions,districts,schoolLocation} from './geography';
 import {geographicFilter,geographicReport} from './geographic-report';
-import {registrySettings,setFormat,formatInput,saveSchoolType,typeInput} from './school-registry';
+import {registrySettings,setFormat,setInvoiceFormat,invoiceFormatInput,formatInput,saveSchoolType,typeInput} from './school-registry';
 import {rulesForm,rulesEdit,editRules} from './intake-rules';
 import {applicationFiles,decideFile,decisionSchema,renewFile,schoolDocuments} from './intake-documents';
 import {management} from './management';
@@ -75,7 +76,7 @@ async function handle(req:Request,res:Response) {
     }
     if(method==='GET' && path[1]==='session') {
       const user=await session(req,store);
-      return {signedIn:Boolean(user),hasPortalAccess:Boolean(user?.memberships.length),onboardingOnly:!!user?.applicantId,providers:process.env.OIDC_ISSUER?readConnections().providers.map(({alias,label})=>({alias,label})):[],demo,identityConfigured:Boolean(process.env.OIDC_ISSUER)};
+      return {signedIn:Boolean(user),hasPortalAccess:Boolean(user?.memberships.length),onboardingOnly:!!user?.applicantId,providers:process.env.OIDC_ISSUER?readConnections().providers.map(({alias,label,provider})=>({alias,label,provider})):[],demo,identityConfigured:Boolean(process.env.OIDC_ISSUER)};
     }
   }
   if(path[0]==='mcp'&&path.length===1)return handleMcp(store,req,res);
@@ -119,6 +120,15 @@ async function handle(req:Request,res:Response) {
   if(area==='payments' && key==='webhook' && action && method==='POST') return paymentWebhook(store,action,req);
   if(area==='sms-deployments'&&key&&action==='connection'&&method==='GET')return deploymentIdentity(store,req,key);
   if(area==='sms' && key && action) return integration(req,store,key,action);
+  if(area==='school-logos'&&key&&method==='GET'){
+    const file=await one(store,'SELECT object_key,content_type FROM school_logos WHERE id=$1',[key]);
+    if(!file)throw new NotFoundException('School logo not found.');
+    res.setHeader('Content-Type',file.content_type);
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Cache-Control','public, max-age=300');
+    res.send(await readAttachment(file.object_key));
+    return;
+  }
   if(area==='brand'&&key==='assets'&&action&&method==='GET'){
     const file=await one(store,`SELECT a.* FROM brand_assets a WHERE a.id=$1 AND EXISTS (
       SELECT 1 FROM portal_settings s WHERE s.scope=a.scope AND s.brand->>a.slot=a.id)`,[action]);
@@ -173,6 +183,7 @@ async function handle(req:Request,res:Response) {
   if(!user.memberships.length&&area!=='invite')throw new UnauthorizedException('Use your invitation or an approved organizational sign-in method.');
   if(area==='school-registry'){
     if(method==='GET'&&!key)return registrySettings(store,user);
+    if(method==='POST'&&key==='invoice-format')return setInvoiceFormat(store,user,invoiceFormatInput.parse(req.body).format);
     if(method==='POST'&&key==='format')return setFormat(store,user,formatInput.parse(req.body).format);
     if(method==='POST'&&key==='types')return saveSchoolType(store,user,typeInput.parse(req.body),action);
   }
@@ -405,6 +416,12 @@ async function handle(req:Request,res:Response) {
   }
   if(area==='tenants' && key) {
     const tenant=await getTenant(store,key);
+    if(action==='identity'&&method==='GET'){
+      requireRole(user,['ops','school_owner','school_admin'],tenant.country,tenant.id);
+      return schoolIdentity(store,tenant);
+    }
+    if(action==='identity'&&method==='POST')return saveCommunity(store,user,key,communityInput.parse(req.body));
+    if(action==='logos'&&method==='POST')return changeSchoolLogo(store,user,key,logoInput.parse(req.body));
     if(action==='export' && method==='POST') {
       requireRole(user,['ops','school_owner'],tenant.country,tenant.id);
       return store.transaction(async db=>{

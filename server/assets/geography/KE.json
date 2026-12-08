@@ -1,0 +1,527 @@
+{
+  "001": {
+    "name": "Mombasa",
+    "districts": {
+      "KEN.001.001": "Changamwe",
+      "KEN.001.002": "Jomvu",
+      "KEN.001.003": "Kisauni",
+      "KEN.001.005": "Likoni",
+      "KEN.001.006": "Mvita",
+      "KEN.001.004": "Nyali"
+    }
+  },
+  "002": {
+    "name": "Kwale",
+    "districts": {
+      "KEN.002.004": "Kinango",
+      "KEN.002.002": "Lunga Lunga",
+      "KEN.002.003": "Matuga",
+      "KEN.002.001": "Msambweni"
+    }
+  },
+  "003": {
+    "name": "Kilifi",
+    "districts": {
+      "KEN.003.005": "Ganze",
+      "KEN.003.003": "Kaloleni",
+      "KEN.003.001": "Kilifi North",
+      "KEN.003.002": "Kilifi South",
+      "KEN.003.007": "Magarini",
+      "KEN.003.006": "Malindi",
+      "KEN.003.004": "Rabai"
+    }
+  },
+  "004": {
+    "name": "Tana River",
+    "districts": {
+      "KEN.004.003": "Bura",
+      "KEN.004.002": "Galole",
+      "KEN.004.001": "Garsen"
+    }
+  },
+  "005": {
+    "name": "Lamu",
+    "districts": {
+      "KEN.005.001": "Lamu East",
+      "KEN.005.002": "Lamu West"
+    }
+  },
+  "006": {
+    "name": "Taita Taveta",
+    "districts": {
+      "KEN.006.003": "Mwatate",
+      "KEN.006.001": "Taveta",
+      "KEN.006.004": "Voi",
+      "KEN.006.002": "Wundanyi"
+    }
+  },
+  "007": {
+    "name": "Garissa",
+    "districts": {
+      "KEN.007.002": "Balambala",
+      "KEN.007.004": "Dadaab",
+      "KEN.007.001": "Dujis",
+      "KEN.007.005": "Fafi",
+      "KEN.007.006": "Ijara",
+      "KEN.007.003": "Lagdera"
+    }
+  },
+  "008": {
+    "name": "Wajir",
+    "districts": {
+      "KEN.008.005": "Eldas",
+      "KEN.008.003": "Tarbaj",
+      "KEN.008.002": "Wajir East",
+      "KEN.008.001": "Wajir North",
+      "KEN.008.006": "Wajir South",
+      "KEN.008.004": "Wajir West"
+    }
+  },
+  "009": {
+    "name": "Mandera",
+    "districts": {
+      "KEN.009.002": "Banissa",
+      "KEN.009.006": "Lafey",
+      "KEN.009.005": "Mandera East",
+      "KEN.009.003": "Mandera North",
+      "KEN.009.004": "Mandera South",
+      "KEN.009.001": "Mandera West"
+    }
+  },
+  "010": {
+    "name": "Marsabit",
+    "districts": {
+      "KEN.010.004": "Laisamis",
+      "KEN.010.001": "Moyale",
+      "KEN.010.002": "North Horr",
+      "KEN.010.003": "Saku"
+    }
+  },
+  "011": {
+    "name": "Isiolo",
+    "districts": {
+      "KEN.011.001": "Isiolo North",
+      "KEN.011.002": "Isiolo South"
+    }
+  },
+  "012": {
+    "name": "Meru",
+    "districts": {
+      "KEN.012.007": "Buuri",
+      "KEN.012.008": "Cental Imenti",
+      "KEN.012.002": "Igembe Central",
+      "KEN.012.003": "Igembe North",
+      "KEN.012.001": "Igembe South",
+      "KEN.012.006": "North Imenti",
+      "KEN.012.009": "South Imenti",
+      "KEN.012.005": "Tigania East",
+      "KEN.012.004": "Tigania West"
+    }
+  },
+  "013": {
+    "name": "Tharaka-Nithi",
+    "districts": {
+      "KEN.013.002": "Maara",
+      "KEN.013.001": "Nithi",
+      "KEN.013.003": "Tharaka"
+    }
+  },
+  "014": {
+    "name": "Embu",
+    "districts": {
+      "KEN.014.003": "Gachoka",
+      "KEN.014.001": "Manyatta",
+      "KEN.014.002": "Runyenjes",
+      "KEN.014.004": "Siakago"
+    }
+  },
+  "015": {
+    "name": "Kitui",
+    "districts": {
+      "KEN.015.006": "Kitui Central",
+      "KEN.015.007": "Kitui East",
+      "KEN.015.005": "Kitui Rural",
+      "KEN.015.008": "Kitui South",
+      "KEN.015.004": "Kitui West",
+      "KEN.015.003": "Mwingi East",
+      "KEN.015.001": "Mwingi North",
+      "KEN.015.002": "Mwingi West"
+    }
+  },
+  "016": {
+    "name": "Machakos",
+    "districts": {
+      "KEN.016.003": "Kangundo",
+      "KEN.016.005": "Kathiani",
+      "KEN.016.007": "Machakos Town",
+      "KEN.016.001": "Masinga",
+      "KEN.016.004": "Matungulu",
+      "KEN.016.006": "Mavoko",
+      "KEN.016.008": "Mwala",
+      "KEN.016.002": "Yatta"
+    }
+  },
+  "017": {
+    "name": "Makueni",
+    "districts": {
+      "KEN.017.003": "Kaiti",
+      "KEN.017.006": "Kibwezi East",
+      "KEN.017.005": "Kibwezi West",
+      "KEN.017.002": "Kilome",
+      "KEN.017.004": "Makueni",
+      "KEN.017.001": "Mbooni"
+    }
+  },
+  "018": {
+    "name": "Nyandarua",
+    "districts": {
+      "KEN.018.001": "Kinangop",
+      "KEN.018.002": "Kipipiri",
+      "KEN.018.005": "Ndaragwa",
+      "KEN.018.004": "Ol Jorok",
+      "KEN.018.003": "Ol Kalou"
+    }
+  },
+  "019": {
+    "name": "Nyeri",
+    "districts": {
+      "KEN.019.002": "Kieni",
+      "KEN.019.003": "Mathira",
+      "KEN.019.005": "Mukurweni",
+      "KEN.019.006": "Nyeri Town",
+      "KEN.019.004": "Othaya",
+      "KEN.019.001": "Tetu"
+    }
+  },
+  "020": {
+    "name": "Kirinyaga",
+    "districts": {
+      "KEN.020.002": "Gichugu",
+      "KEN.020.004": "Kirinyaga Central",
+      "KEN.020.001": "Mwea",
+      "KEN.020.003": "Ndia"
+    }
+  },
+  "021": {
+    "name": "Murang'a",
+    "districts": {
+      "KEN.021.007": "Gatanga",
+      "KEN.021.006": "Kandara",
+      "KEN.021.001": "Kangema",
+      "KEN.021.004": "Kigumo",
+      "KEN.021.003": "Kiharu",
+      "KEN.021.005": "Maragwa",
+      "KEN.021.002": "Mathioya"
+    }
+  },
+  "022": {
+    "name": "Kiambu",
+    "districts": {
+      "KEN.022.002": "Gatundu North",
+      "KEN.022.001": "Gatundu South",
+      "KEN.022.006": "Githunguri",
+      "KEN.022.003": "Juja",
+      "KEN.022.009": "Kabete",
+      "KEN.022.008": "Kiambaa",
+      "KEN.022.007": "Kiambu",
+      "KEN.022.010": "Kikuyu",
+      "KEN.022.012": "Lari",
+      "KEN.022.011": "Limuru",
+      "KEN.022.005": "Ruiru",
+      "KEN.022.004": "Thika Town"
+    }
+  },
+  "023": {
+    "name": "Turkana",
+    "districts": {
+      "KEN.023.004": "Loima",
+      "KEN.023.003": "Turkana Central",
+      "KEN.023.006": "Turkana East",
+      "KEN.023.001": "Turkana North",
+      "KEN.023.005": "Turkana South",
+      "KEN.023.002": "Turkana West"
+    }
+  },
+  "024": {
+    "name": "West Pokot",
+    "districts": {
+      "KEN.024.003": "Kacheliba",
+      "KEN.024.001": "Kapenguria",
+      "KEN.024.004": "Pokot South",
+      "KEN.024.002": "Sigor"
+    }
+  },
+  "025": {
+    "name": "Samburu",
+    "districts": {
+      "KEN.025.003": "Samburu East",
+      "KEN.025.002": "Samburu North",
+      "KEN.025.001": "Samburu West"
+    }
+  },
+  "026": {
+    "name": "Trans Nzoia",
+    "districts": {
+      "KEN.026.005": "Cherangany",
+      "KEN.026.002": "Endebess",
+      "KEN.026.004": "Kiminini",
+      "KEN.026.001": "Kwanza",
+      "KEN.026.003": "Saboti"
+    }
+  },
+  "027": {
+    "name": "Uasin Gishu",
+    "districts": {
+      "KEN.027.004": "Ainabkoi",
+      "KEN.027.005": "Kapseret",
+      "KEN.027.006": "Kesses",
+      "KEN.027.003": "Moiben",
+      "KEN.027.001": "Soy",
+      "KEN.027.002": "Turbo"
+    }
+  },
+  "028": {
+    "name": "Elgeyo-Marakwet",
+    "districts": {
+      "KEN.028.003": "Keiyo North",
+      "KEN.028.004": "Keiyo South",
+      "KEN.028.001": "Marakwet East",
+      "KEN.028.002": "Marakwet West"
+    }
+  },
+  "029": {
+    "name": "Nandi",
+    "districts": {
+      "KEN.029.002": "Aldai",
+      "KEN.029.004": "Chesumei",
+      "KEN.029.005": "Emgwen",
+      "KEN.029.006": "Mosop",
+      "KEN.029.003": "Nandi Hills",
+      "KEN.029.001": "Tinderet"
+    }
+  },
+  "030": {
+    "name": "Baringo",
+    "districts": {
+      "KEN.030.003": "Baringo Central",
+      "KEN.030.002": "Baringo North",
+      "KEN.030.004": "Baringo South",
+      "KEN.030.006": "Eldama Ravine",
+      "KEN.030.005": "Mogotio",
+      "KEN.030.001": "Tiaty"
+    }
+  },
+  "031": {
+    "name": "Laikipia",
+    "districts": {
+      "KEN.031.002": "Laikipia East",
+      "KEN.031.003": "Laikipia North",
+      "KEN.031.001": "Laikipia West"
+    }
+  },
+  "032": {
+    "name": "Nakuru",
+    "districts": {
+      "KEN.032.009": "Bahati",
+      "KEN.032.004": "Gilgil",
+      "KEN.032.006": "Kuresoi North",
+      "KEN.032.005": "Kuresoi South",
+      "KEN.032.001": "Molo",
+      "KEN.032.003": "Naivasha",
+      "KEN.032.011": "Nakuru Town East",
+      "KEN.032.010": "Nakuru Town West",
+      "KEN.032.002": "Njoro",
+      "KEN.032.008": "Rongai",
+      "KEN.032.007": "Subukia"
+    }
+  },
+  "033": {
+    "name": "Narok",
+    "districts": {
+      "KEN.033.002": "Emurua Dikirr",
+      "KEN.033.001": "Kilgoris",
+      "KEN.033.004": "Narok East",
+      "KEN.033.003": "Narok North",
+      "KEN.033.005": "Narok South",
+      "KEN.033.006": "Narok West"
+    }
+  },
+  "034": {
+    "name": "Kajiado",
+    "districts": {
+      "KEN.034.002": "Kajiado Central",
+      "KEN.034.004": "Kajiado East",
+      "KEN.034.001": "Kajiado North",
+      "KEN.034.005": "Kajiado South",
+      "KEN.034.003": "Kajiado West"
+    }
+  },
+  "035": {
+    "name": "Kericho",
+    "districts": {
+      "KEN.035.003": "Ainamoi",
+      "KEN.035.005": "Belgut",
+      "KEN.035.004": "Buret",
+      "KEN.035.001": "Kipkelion East",
+      "KEN.035.002": "Kipkelion West",
+      "KEN.035.006": "Sigowet/Soin"
+    }
+  },
+  "036": {
+    "name": "Bomet",
+    "districts": {
+      "KEN.036.004": "Bomet Central",
+      "KEN.036.003": "Bomet East",
+      "KEN.036.002": "Chepalungu",
+      "KEN.036.005": "Konoin",
+      "KEN.036.001": "Sotik"
+    }
+  },
+  "037": {
+    "name": "Kakamega",
+    "districts": {
+      "KEN.037.009": "Butere",
+      "KEN.037.012": "Ikolomani",
+      "KEN.037.010": "Khwisero",
+      "KEN.037.002": "Likuyani",
+      "KEN.037.001": "Lugari",
+      "KEN.037.004": "Lurambi",
+      "KEN.037.003": "Malava",
+      "KEN.037.008": "Matungu",
+      "KEN.037.007": "Mumias East",
+      "KEN.037.006": "Mumias West",
+      "KEN.037.005": "Navakholo",
+      "KEN.037.011": "Shinyalu"
+    }
+  },
+  "038": {
+    "name": "Vihiga",
+    "districts": {
+      "KEN.038.005": "Emuhaya",
+      "KEN.038.003": "Hamisi",
+      "KEN.038.004": "Luanda",
+      "KEN.038.002": "Sabatia",
+      "KEN.038.001": "Vihiga"
+    }
+  },
+  "039": {
+    "name": "Bungoma",
+    "districts": {
+      "KEN.039.004": "Bumula",
+      "KEN.039.003": "Kabuchai",
+      "KEN.039.005": "Kanduyi",
+      "KEN.039.008": "Kimilili",
+      "KEN.039.001": "Mt. Elgon",
+      "KEN.039.002": "Sirisia",
+      "KEN.039.009": "Tongaren",
+      "KEN.039.006": "Webuye East",
+      "KEN.039.007": "Webuye West"
+    }
+  },
+  "040": {
+    "name": "Busia",
+    "districts": {
+      "KEN.040.007": "Budalangi",
+      "KEN.040.005": "Butula",
+      "KEN.040.006": "Funyula",
+      "KEN.040.004": "Matayos",
+      "KEN.040.003": "Nambale",
+      "KEN.040.001": "Teso North",
+      "KEN.040.002": "Teso South"
+    }
+  },
+  "041": {
+    "name": "Siaya",
+    "districts": {
+      "KEN.041.003": "Alego Usonga",
+      "KEN.041.005": "Bondo",
+      "KEN.041.004": "Gem",
+      "KEN.041.006": "Rarieda",
+      "KEN.041.001": "Ugenya",
+      "KEN.041.002": "Ugunja"
+    }
+  },
+  "042": {
+    "name": "Kisumu",
+    "districts": {
+      "KEN.042.003": "Kisumu Central",
+      "KEN.042.001": "Kisumu East",
+      "KEN.042.002": "Kisumu West",
+      "KEN.042.006": "Muhoroni",
+      "KEN.042.007": "Nyakach",
+      "KEN.042.005": "Nyando",
+      "KEN.042.004": "Seme"
+    }
+  },
+  "043": {
+    "name": "Homa Bay",
+    "districts": {
+      "KEN.043.005": "Homa Bay",
+      "KEN.043.002": "Kabondo Kasipul",
+      "KEN.043.003": "Karachuonyo",
+      "KEN.043.001": "Kasipul",
+      "KEN.043.006": "Ndhiwa",
+      "KEN.043.004": "Rangwe",
+      "KEN.043.007": "Suba North",
+      "KEN.043.008": "Suba South"
+    }
+  },
+  "044": {
+    "name": "Migori",
+    "districts": {
+      "KEN.044.002": "Awendo",
+      "KEN.044.008": "Kuria East",
+      "KEN.044.007": "Kuria West",
+      "KEN.044.006": "Nyatike",
+      "KEN.044.001": "Rongo",
+      "KEN.044.003": "Suna East",
+      "KEN.044.004": "Suna West",
+      "KEN.044.005": "Uriri"
+    }
+  },
+  "045": {
+    "name": "Kisii",
+    "districts": {
+      "KEN.045.004": "Bobasi",
+      "KEN.045.003": "Bomachoge Borabu",
+      "KEN.045.005": "Bomachoge Chache",
+      "KEN.045.001": "Bonchari",
+      "KEN.045.008": "Kitutu Chache North",
+      "KEN.045.009": "Kitutu Chache South",
+      "KEN.045.007": "Nyaribari Chache",
+      "KEN.045.006": "Nyaribari Masaba",
+      "KEN.045.002": "South Mugirango"
+    }
+  },
+  "046": {
+    "name": "Nyamira",
+    "districts": {
+      "KEN.046.004": "Borabu",
+      "KEN.046.001": "Kitutu Masaba",
+      "KEN.046.003": "North Mugirango",
+      "KEN.046.002": "West Mugirango"
+    }
+  },
+  "047": {
+    "name": "Nairobi",
+    "districts": {
+      "KEN.047.003": "Dagoretti",
+      "KEN.047.011": "Embakasi Central",
+      "KEN.047.012": "Embakasi East",
+      "KEN.047.010": "Embakasi North",
+      "KEN.047.009": "Embakasi South",
+      "KEN.047.013": "Embakasi West",
+      "KEN.047.015": "Kamukunji",
+      "KEN.047.007": "Kasarani",
+      "KEN.047.005": "Kibra",
+      "KEN.047.002": "Kilimani",
+      "KEN.047.004": "Langata",
+      "KEN.047.014": "Makadara",
+      "KEN.047.017": "Mathare",
+      "KEN.047.006": "Roysambu",
+      "KEN.047.008": "Ruaraka",
+      "KEN.047.016": "Starehe",
+      "KEN.047.001": "Westlands"
+    }
+  }
+}

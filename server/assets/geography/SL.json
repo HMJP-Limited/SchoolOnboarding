@@ -1,0 +1,43 @@
+{
+  "001": {
+    "name": "Eastern",
+    "districts": {
+      "SLE.001.001": "Kailahun",
+      "SLE.001.002": "Kenema",
+      "SLE.001.003": "Kono"
+    }
+  },
+  "002": {
+    "name": "North Western",
+    "districts": {
+      "SLE.002.001": "Kambia",
+      "SLE.002.002": "Karene",
+      "SLE.002.003": "Port Loko"
+    }
+  },
+  "003": {
+    "name": "Northern",
+    "districts": {
+      "SLE.003.001": "Bombali",
+      "SLE.003.002": "Falaba",
+      "SLE.003.003": "Koinadugu",
+      "SLE.003.004": "Tonkolili"
+    }
+  },
+  "004": {
+    "name": "Southern",
+    "districts": {
+      "SLE.004.001": "Bo",
+      "SLE.004.002": "Bonthe",
+      "SLE.004.003": "Moyamba",
+      "SLE.004.004": "Pujehun"
+    }
+  },
+  "005": {
+    "name": "Western Area",
+    "districts": {
+      "SLE.005.001": "Western Rural",
+      "SLE.005.002": "Western Urban"
+    }
+  }
+}

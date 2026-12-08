@@ -1,0 +1,213 @@
+{
+  "001": {
+    "name": "Bomi",
+    "districts": {
+      "LBR.001.001": "Dowein",
+      "LBR.001.002": "Klay",
+      "LBR.001.003": "Senjeh",
+      "LBR.001.004": "Suehn Mecca"
+    }
+  },
+  "002": {
+    "name": "Bong",
+    "districts": {
+      "LBR.002.001": "Boinsen",
+      "LBR.002.002": "Fuamah",
+      "LBR.002.003": "Jorquelleh",
+      "LBR.002.004": "Kokoyah",
+      "LBR.002.005": "Kpaai",
+      "LBR.002.006": "Panta",
+      "LBR.002.007": "Salala",
+      "LBR.002.008": "Sanoyeah",
+      "LBR.002.009": "Suakoko",
+      "LBR.002.010": "Tukpahblee",
+      "LBR.002.011": "Yeallequelleh",
+      "LBR.002.012": "Zota"
+    }
+  },
+  "003": {
+    "name": "Gbarpolu",
+    "districts": {
+      "LBR.003.001": "Belleh",
+      "LBR.003.002": "Bokomu",
+      "LBR.003.003": "Bopolu",
+      "LBR.003.004": "Gbarma",
+      "LBR.003.005": "Gounwolaila",
+      "LBR.003.006": "Kongba"
+    }
+  },
+  "004": {
+    "name": "Grand Bassa",
+    "districts": {
+      "LBR.004.001": "Commonwealth 2",
+      "LBR.004.002": "District #1",
+      "LBR.004.003": "District #2",
+      "LBR.004.004": "District #3",
+      "LBR.004.005": "District #4",
+      "LBR.004.006": "Neekreen",
+      "LBR.004.007": "Owensgrove",
+      "LBR.004.008": "St. John River City"
+    }
+  },
+  "005": {
+    "name": "Grand Cape Mount",
+    "districts": {
+      "LBR.005.001": "Commonwealth",
+      "LBR.005.002": "Garwula",
+      "LBR.005.003": "Golakonneh",
+      "LBR.005.004": "Porkpa",
+      "LBR.005.005": "Tewor"
+    }
+  },
+  "006": {
+    "name": "Grand Gedeh",
+    "districts": {
+      "LBR.006.001": "B'hai",
+      "LBR.006.002": "Cavala",
+      "LBR.006.003": "Gbao",
+      "LBR.006.004": "Gboe-Ploe",
+      "LBR.006.005": "Glio-Twarbo",
+      "LBR.006.006": "Konobo",
+      "LBR.006.007": "Putu",
+      "LBR.006.008": "Tchien"
+    }
+  },
+  "007": {
+    "name": "Grand Kru",
+    "districts": {
+      "LBR.007.001": "Barclayville",
+      "LBR.007.002": "Bleebo",
+      "LBR.007.003": "Bolloh",
+      "LBR.007.004": "Buah",
+      "LBR.007.005": "Dorbor",
+      "LBR.007.006": "Dweh",
+      "LBR.007.007": "Felo-Jekwi",
+      "LBR.007.008": "Fenetoe",
+      "LBR.007.009": "Forpoh",
+      "LBR.007.010": "Garraway",
+      "LBR.007.011": "Gee",
+      "LBR.007.012": "Grand Cess Wedabo",
+      "LBR.007.013": "Kpi",
+      "LBR.007.014": "Lower Jloh",
+      "LBR.007.015": "Nrokwia-Wesldow",
+      "LBR.007.016": "Trenbo",
+      "LBR.007.017": "Upper Jloh",
+      "LBR.007.018": "Wlogba"
+    }
+  },
+  "008": {
+    "name": "Lofa",
+    "districts": {
+      "LBR.008.001": "Foya",
+      "LBR.008.002": "Kolahun",
+      "LBR.008.003": "Quardu Boundi",
+      "LBR.008.004": "Salayea",
+      "LBR.008.005": "Vahun",
+      "LBR.008.006": "Voinjama",
+      "LBR.008.007": "Zorzor"
+    }
+  },
+  "009": {
+    "name": "Margibi",
+    "districts": {
+      "LBR.009.001": "Firestone",
+      "LBR.009.002": "Gibi",
+      "LBR.009.003": "Kakata",
+      "LBR.009.004": "Mambah Kaba"
+    }
+  },
+  "010": {
+    "name": "Maryland",
+    "districts": {
+      "LBR.010.001": "Gwelekpoken",
+      "LBR.010.002": "Harper",
+      "LBR.010.003": "Karluway #1",
+      "LBR.010.004": "Karluway #2",
+      "LBR.010.005": "Nyorken",
+      "LBR.010.006": "Pleebo/Sodoken",
+      "LBR.010.007": "Whojah"
+    }
+  },
+  "011": {
+    "name": "Montserrado",
+    "districts": {
+      "LBR.011.001": "Careysburg",
+      "LBR.011.002": "Commonwealth 1",
+      "LBR.011.003": "Greater Monrovia",
+      "LBR.011.004": "St. Paul River",
+      "LBR.011.005": "Todee"
+    }
+  },
+  "012": {
+    "name": "Nimba",
+    "districts": {
+      "LBR.012.001": "Boe & Quilla",
+      "LBR.012.002": "Buu-Yao",
+      "LBR.012.003": "Doe",
+      "LBR.012.004": "Garr-Bain",
+      "LBR.012.005": "Gbehlay-Geh",
+      "LBR.012.006": "Gbi & Doru",
+      "LBR.012.007": "Gbor",
+      "LBR.012.008": "Kparblee",
+      "LBR.012.009": "Leewehpea-Mahn",
+      "LBR.012.010": "Meinpea-Mahn",
+      "LBR.012.011": "Sanniquellie Mahn",
+      "LBR.012.012": "Twan River",
+      "LBR.012.013": "Wee-Gbehyi-Mahn",
+      "LBR.012.014": "Yarmein",
+      "LBR.012.015": "Yarpea Mahn",
+      "LBR.012.016": "Yarwein Mehnsonnoh",
+      "LBR.012.017": "Zoe-Gbao"
+    }
+  },
+  "013": {
+    "name": "River Gee",
+    "districts": {
+      "LBR.013.001": "Chedepo",
+      "LBR.013.002": "Gbeapo",
+      "LBR.013.003": "Glaro",
+      "LBR.013.004": "Karforh",
+      "LBR.013.005": "Nanee",
+      "LBR.013.006": "Nyenawliken",
+      "LBR.013.007": "Nyenebo",
+      "LBR.013.008": "Potupo",
+      "LBR.013.009": "Sarbo",
+      "LBR.013.010": "Tuobo"
+    }
+  },
+  "014": {
+    "name": "Rivercess",
+    "districts": {
+      "LBR.014.001": "Beawor",
+      "LBR.014.002": "Central Rivercess",
+      "LBR.014.003": "Doedain",
+      "LBR.014.004": "Fen River",
+      "LBR.014.005": "Jo River",
+      "LBR.014.006": "Norwein",
+      "LBR.014.007": "Sam Gbalor",
+      "LBR.014.008": "Zarflahn"
+    }
+  },
+  "015": {
+    "name": "Sinoe",
+    "districts": {
+      "LBR.015.001": "Bodae",
+      "LBR.015.002": "Bokon",
+      "LBR.015.003": "Butaw",
+      "LBR.015.004": "Dugbe River",
+      "LBR.015.005": "Greenville",
+      "LBR.015.006": "Jaedae",
+      "LBR.015.007": "Jeadepo",
+      "LBR.015.008": "Juarzon",
+      "LBR.015.009": "Kpayan",
+      "LBR.015.010": "Kulu Shaw Boe",
+      "LBR.015.011": "Plahn Nyarn",
+      "LBR.015.012": "Pynes Town",
+      "LBR.015.013": "Sanquin Dist #1",
+      "LBR.015.015": "Sanquin Dist #2",
+      "LBR.015.014": "Sanquin Dist #3",
+      "LBR.015.016": "Seekon",
+      "LBR.015.017": "Wedjah"
+    }
+  }
+}

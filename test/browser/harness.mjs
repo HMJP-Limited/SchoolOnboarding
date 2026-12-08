@@ -32,7 +32,9 @@ async function localIdentity(origin){
       if(url.pathname.endsWith('/auth')){
         const email=p.get('login_hint');
         if(p.get('redirect_uri')!==origin+'/api/auth/callback'||!/^journey-(gh|ng)-(higher|k12)@example\.test$/.test(email))throw Error();
-        const code=randomUUID();codes.set(code,{email,nonce:p.get('nonce'),challenge:p.get('code_challenge')});
+        const broker=p.get('kc_idp_hint')||undefined;
+        if(broker&&!['google','microsoft'].includes(broker))throw Error();
+        const code=randomUUID();codes.set(code,{email,broker,nonce:p.get('nonce'),challenge:p.get('code_challenge')});
         const callback=new URL(p.get('redirect_uri'));callback.search=new URLSearchParams({code,state:p.get('state')});
         res.writeHead(302,{location:callback.href});return res.end();
       }
@@ -40,7 +42,7 @@ async function localIdentity(origin){
         let body='';for await(const chunk of req)body+=chunk;
         const data=new URLSearchParams(body),code=data.get('code'),record=codes.get(code);codes.delete(code);
         if(!record||createHash('sha256').update(data.get('code_verifier')||'').digest('base64url')!==record.challenge)throw Error();
-        const jwt=await new SignJWT({email:record.email,email_verified:true,nonce:record.nonce}).setProtectedHeader({alg:'RS256',kid:'journey'})
+        const jwt=await new SignJWT({email:record.email,email_verified:true,schoolops_identity_version:'1',schoolops_idp:record.broker,nonce:record.nonce}).setProtectedHeader({alg:'RS256',kid:'journey'})
           .setIssuer(issuer).setAudience('school-portal').setSubject(record.email).setIssuedAt().setExpirationTime('2m').sign(privateKey);
         return res.end(JSON.stringify({id_token:jwt}));
       }
@@ -65,7 +67,7 @@ export async function withPortal(run){
     // A fresh database, directory and environment prevent real delivery and
     // keep all synthetic school data outside the developer's working copy.
     const env={PATH:process.env.PATH,HOME:scratch,TMPDIR:scratch,DEMO_MODE:'true',DEMO_DB:'memory://',PUBLIC_URL:origin,
-      API_PORT:apiPort,OIDC_ISSUER:idp.issuer,NEXT_TELEMETRY_DISABLED:'1',TSX_TSCONFIG_PATH:join(root,'tsconfig.api.json')};
+      API_PORT:apiPort,OIDC_ISSUER:idp.issuer,OIDC_CONNECTIONS:JSON.stringify({providers:[{provider:'google'},{provider:'microsoft'}]}),NEXT_TELEMETRY_DISABLED:'1',TSX_TSCONFIG_PATH:join(root,'tsconfig.api.json')};
     function start(args,cwd){
       const child=spawn(process.execPath,args,{cwd,env,stdio:['ignore','ignore','inherit']});children.push(child);return child;
     }

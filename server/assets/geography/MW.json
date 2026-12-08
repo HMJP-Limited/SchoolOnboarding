@@ -1,0 +1,49 @@
+{
+  "001": {
+    "name": "Northern",
+    "districts": {
+      "MWI.001.001": "Chitipa",
+      "MWI.001.002": "Karonga",
+      "MWI.001.003": "Likoma",
+      "MWI.001.004": "Mzimba",
+      "MWI.001.005": "Mzuzu City",
+      "MWI.001.006": "Nkhatabay",
+      "MWI.001.007": "Rumphi"
+    }
+  },
+  "002": {
+    "name": "Central",
+    "districts": {
+      "MWI.002.001": "Dedza",
+      "MWI.002.002": "Dowa",
+      "MWI.002.003": "Kasungu",
+      "MWI.002.004": "Lilongwe",
+      "MWI.002.005": "Lilongwe City",
+      "MWI.002.006": "Mchinji",
+      "MWI.002.007": "Nkhotakota",
+      "MWI.002.008": "Ntcheu",
+      "MWI.002.009": "Ntchisi",
+      "MWI.002.010": "Salima"
+    }
+  },
+  "003": {
+    "name": "Southern",
+    "districts": {
+      "MWI.003.001": "Balaka",
+      "MWI.003.002": "Blantyre",
+      "MWI.003.003": "Blantyre City",
+      "MWI.003.004": "Chikwawa",
+      "MWI.003.005": "Chiradzulu",
+      "MWI.003.006": "Machinga",
+      "MWI.003.007": "Mangochi",
+      "MWI.003.008": "Mulanje",
+      "MWI.003.009": "Mwanza",
+      "MWI.003.010": "Neno",
+      "MWI.003.011": "Nsanje",
+      "MWI.003.012": "Phalombe",
+      "MWI.003.013": "Thyolo",
+      "MWI.003.014": "Zomba",
+      "MWI.003.015": "Zomba City"
+    }
+  }
+}

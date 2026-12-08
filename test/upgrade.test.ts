@@ -1,3 +1,5 @@
+import type {InvoiceFormat} from '../shared/school-registry';
+import {setInvoiceFormat} from '../server/school-registry';
 import assert from 'node:assert/strict';
 import { before,after,test } from 'node:test';
 import { createHmac } from 'node:crypto';
@@ -72,6 +74,7 @@ test('tax calculation supports inclusive, exclusive, exempt, discount, withholdi
 
 test('country invoice profiles create immutable, numbered, downloadable invoice PDFs',async()=>{
   for(const [country,currency,tenantKey] of [['NG','NGN','demo-school-1'],['GH','GHS','demo-school-2']]){
+    if(country==='GH')await setInvoiceFormat(store,owner,'series');
     const profile=await saveInvoiceProfile(store,owner,country,config);
     const tenant=(await one(store,'SELECT * FROM tenants WHERE id=$1',[tenantKey]))!;
     const offer=await store.transaction(db=>agreementDraft(db,tenant,{model:'fixed',currency,interval:'annual',amount:10000,modules:['SIS'],paymentTerms:'prepaid',effectiveOn:today(),addOns:[]}));
@@ -80,7 +83,8 @@ test('country invoice profiles create immutable, numbered, downloadable invoice 
     const key=await store.transaction(db=>issueInvoice(db,agreement,tenant,today()));
     const first=(await one(store,'SELECT * FROM invoices WHERE id=$1',[key]))!;
     assert.equal(Number(first.amount),10750);assert.equal(first.snapshot.invoiceProfileId,profile.id);
-    assert.match(first.number,new RegExp('^'+country+'-INV-\\d{4}-000001$'));
+    if(country==='NG')assert.match(first.number,/^[1-9][0-9]{11}$/);
+    else assert.match(first.number,new RegExp('^'+country+'-INV-\\d{4}-000001$'));
     await saveInvoiceProfile(store,owner,country,{...config,issuer:'Later issuer'});
     assert.equal((await invoiceSettings(store,country,agreement.terms,today())).config.issuer,'Later issuer');
     assert.equal((await one(store,'SELECT snapshot FROM invoices WHERE id=$1',[key]))?.snapshot.issuer,config.issuer);
@@ -89,6 +93,7 @@ test('country invoice profiles create immutable, numbered, downloadable invoice 
     assert.ok(pdf.getPageCount()>=1);
     assert.equal(pdf.getTitle(),'Invoice '+first.number);
   }
+  await setInvoiceFormat(store,owner,'random12');
 });
 
 test('support targets respect country business hours and inbox search respects internal notes',async()=>{
@@ -212,4 +217,44 @@ test('credit notes preserve the original tax on the selected line',async()=>{
   assert.equal(taxable.tax,375);
   assert.equal(taxable.lines[0].net,5000);
   await assert.rejects(()=>calculateCredit(store,invoice,4001,1),/remaining value/);
+});
+
+test('all invoice formats issue once per agreement period and preserve the original number on retry',async()=>{
+  const tenant=(await one(store,"SELECT * FROM tenants WHERE id='demo-school-1'"))!;
+  const agreement=(await one(store,"SELECT * FROM agreements WHERE tenant_id=$1 ORDER BY version DESC LIMIT 1",[tenant.id]))!;
+  const patterns:Record<InvoiceFormat,RegExp>={random12:/^[1-9]\d{11}$/,series:/^NG-INV-\d{4}-\d{6}$/,countryYear:/^NG-\d{4}-\d{6}$/,
+    countryRandom10:/^NG[1-9]\d{9}$/,random10Country:/^[1-9]\d{9}NG$/,schoolSerial:/^demo-school-1-INV-\d{6}$/,uuid:/^[a-f\d-]{36}$/};
+  let month=0;
+  for(const format of Object.keys(patterns) as InvoiceFormat[]){
+    const period='2030-'+String(++month).padStart(2,'0')+'-01';
+    await setInvoiceFormat(store,owner,format);
+    const issue=()=>store.transaction(db=>issueInvoice(db,agreement,tenant,period));
+    const ids=await Promise.all([issue(),issue()]);
+    assert.equal(ids[0],ids[1]);
+    const invoice=(await one(store,'SELECT * FROM invoices WHERE id=$1',[ids[0]]))!;
+    assert.match(invoice.number,patterns[format]);
+    if(format==='uuid')assert.equal(invoice.number,invoice.id);
+  }
+  await setInvoiceFormat(store,owner,'random12');
+});
+test('onboarding guide visibility is company-wide and independent of school and operator guides',async()=>{
+  await updateSettings(store,owner,'global',{section:'general',values:{onboardingGuideEnabled:false},reset:false});
+  assert.equal((await publicBrand(store,'KE')).onboardingGuideEnabled,false);
+  await assert.rejects(updateSettings(store,owner,'KE',{section:'general',values:{onboardingGuideEnabled:true},reset:false}),/company-wide/);
+  await updateSettings(store,owner,'global',{section:'general',values:{onboardingGuideEnabled:true},reset:false});
+});
+test('school contacts and logos enforce tenant scope and image validation',async()=>{
+  const {changeSchoolLogo,saveCommunity,communityInput,schoolIdentity}=await import('../server/school-identity');
+  const contacts=communityInput.parse({email:'office@school.example',admissionsEmail:'',phone:'+2348123456789',whatsapp:'',website:'https://school.example',address:'Office',hours:'Weekdays'});
+  const id='demo-school-1';
+  await saveCommunity(store,school,id,contacts);
+  await assert.rejects(saveCommunity(store,school,'demo-school-2',contacts),/access/);
+  const tenant=(await one(store,'SELECT * FROM tenants WHERE id=$1',[id]))!;
+  assert.equal((await schoolIdentity(store,tenant)).contacts.email,contacts.email);
+  assert.throws(()=>communityInput.parse({...contacts,website:'javascript:alert(1)'}));
+  const image={slot:'horizontalDark' as const,type:'image/png' as const,data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X+MYAAAAASUVORK5CYII='};
+  await assert.rejects(changeSchoolLogo(store,school,'demo-school-2',image),/access/);
+  await assert.rejects(changeSchoolLogo(store,school,id,{...image,data:'invalid'}),/Choose/);
+  await changeSchoolLogo(store,school,id,{slot:'horizontalDark',remove:true});
+  assert.equal((await schoolIdentity(store,tenant)).logos.horizontalDark,undefined);
 });

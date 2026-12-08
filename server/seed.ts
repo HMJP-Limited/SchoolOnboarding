@@ -2,6 +2,13 @@ import { Store, id, json } from './db';
 import { addDays, today } from './policy';
 
 export const countryDefaults = [
+  { code:'KE', name:'Kenya', currency:'KES', locale:'en-KE', timezone:'Africa/Nairobi', label:'Kenya SMS' },
+  { code:'ZA', name:'South Africa', currency:'ZAR', locale:'en-ZA', timezone:'Africa/Johannesburg', label:'South Africa SMS' },
+  { code:'CM', name:'Cameroon', currency:'XAF', locale:'fr-CM', timezone:'Africa/Douala', label:'Cameroon SMS' },
+  { code:'SL', name:'Sierra Leone', currency:'SLE', locale:'en-SL', timezone:'Africa/Freetown', label:'Sierra Leone SMS' },
+  { code:'LR', name:'Liberia', currency:'LRD', locale:'en-LR', timezone:'Africa/Monrovia', label:'Liberia SMS' },
+  { code:'GM', name:'The Gambia', currency:'GMD', locale:'en-GM', timezone:'Africa/Banjul', label:'The Gambia SMS' },
+  { code:'MW', name:'Malawi', currency:'MWK', locale:'en-MW', timezone:'Africa/Blantyre', label:'Malawi SMS' },
   { code:'NG', name:'Nigeria', currency:'NGN', locale:'en-NG', timezone:'Africa/Lagos', label:'Nigeria SMS' },
   { code:'GH', name:'Ghana', currency:'GHS', locale:'en-GH', timezone:'Africa/Accra', label:'Ghana SMS' },
 ];
@@ -14,7 +21,7 @@ export async function seed(store: Store, withDemo: boolean) {
         [country.code,country.name,withDemo?'open':'draft',json({
           currencies:[country.currency,'USD'], defaultCurrency:country.currency,
           locale:country.locale, timezone:country.timezone, issuer:'', taxNumber:'', taxBps:0,
-          verificationRequirements:'', termsVersion:'1', termsText:'', graceDays:7, pilotEmails:[],
+          onboardingEnabled:true, verificationRequirements:'', termsVersion:'1', termsText:'', graceDays:7, pilotEmails:[],
         })],
       );
       await db.query(
@@ -22,6 +29,12 @@ export async function seed(store: Store, withDemo: boolean) {
         [country.code.toLowerCase()+'-sms',country.code,country.label,withDemo?'Demo region':'Unassigned',
           'SMS_'+country.code+'_TOKEN','SMS_'+country.code+'_SIGNING_SECRET'],
       );
+      if(!['GH','NG'].includes(country.code)){
+        await db.query(`INSERT INTO deployments(id,country,education_sector,label,region,credential_ref,signing_ref)
+          VALUES($1,$2,'higher',$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
+          [country.code.toLowerCase()+'-higher',country.code,country.name+' higher education',withDemo?'Demo region':'Unassigned',
+            'SMS_'+country.code+'_HIGHER_TOKEN','SMS_'+country.code+'_HIGHER_SIGNING_SECRET']);
+      }
     }
     await db.query(`INSERT INTO controls VALUES ('approvals','"two_person"'),('outage','"short"') ON CONFLICT DO NOTHING`);
     const ownerEmail = process.env.BOOTSTRAP_OWNER_EMAIL?.toLowerCase();

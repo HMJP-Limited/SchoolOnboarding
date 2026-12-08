@@ -1,4 +1,5 @@
 'use client';
+import {useBrand} from './branding';
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -47,7 +48,9 @@ export function ApplicantWorkspace({access,initial,page}:{access:string;initial:
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [confirmEnd,setConfirmEnd]=useState(false);
-  const current=page==='register'?{key:page,label:'School registration'}:pages.find(p=>p.key===page);
+  const {onboardingGuideEnabled}=useBrand();
+  const availablePages=pages.filter(p=>p.key!=='guide'||onboardingGuideEnabled);
+  const current=page==='register'?{key:page,label:'School registration'}:availablePages.find(p=>p.key===page);
   async function fetchWorkspace(){
     const result=await api('/v1/applicant');
     const accounts:Item[]=result.accounts;
@@ -85,7 +88,7 @@ export function ApplicantWorkspace({access,initial,page}:{access:string;initial:
   if(detail)params.set('application',detail.id);
   if(data.accounts.length>1&&account)params.set('account',account.id);
   const href=(key:string)=>'/onboarding'+(key?'/'+key:'')+(params.size?'?'+params:'');
-  const links=pages.map(p=>({...p,href:href(p.key),count:p.key==='messages'&&detail?.status==='needs_info'?1:undefined}));
+  const links=availablePages.map(p=>({...p,href:href(p.key),count:p.key==='messages'&&detail?.status==='needs_info'?1:undefined}));
   const logout=()=>act(async()=>{const result=await api('/auth/logout',{});window.location.assign(result.logoutUrl||'/onboarding');});
   const name=account?.display_name||account?.email||'Applicant';
   const next=detail?.status==='needs_info'?'messages':detail&&!detail.mobileVerified?'verification':'details';

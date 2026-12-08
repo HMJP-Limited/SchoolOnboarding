@@ -1,3 +1,5 @@
+import type {InvoiceFormat} from '../shared/school-registry';
+import {randomIdentifier} from './school-registry';
 import {validateSelection} from './packages';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
@@ -58,7 +60,26 @@ export async function applyAgreement(db: Database, agreement: Row, tenant: Row) 
   await changed(db,tenant.id,'tenant.entitlements.changed');
 }
 
+async function invoiceNumber(db:Database,tenant:Row,series:string,period:string,invoiceId:string){
+  const format:InvoiceFormat=(await one(db,"SELECT value FROM controls WHERE key='invoice_id_format' FOR SHARE"))!.value;
+  for(let attempt=0;attempt<32;attempt++){
+    let number=randomIdentifier(format,tenant.country);
+    if(format==='uuid')number=invoiceId;
+    if(format==='series'||format==='countryYear')number=await nextDocumentNumber(db,tenant.country,'invoice',format==='series'?series:tenant.country,period);
+    if(format==='schoolSerial'){
+      const serial=(await one(db,"SELECT nextval('invoice_school_serial') AS serial"))!.serial;
+      number=(tenant.school_code||tenant.id)+'-INV-'+String(serial).padStart(6,'0');
+    }
+    if(!number)throw new ConflictException('Unknown invoice numbering format.');
+    const reserved=await one(db,`INSERT INTO issued_invoice_numbers(number)
+      SELECT $1::text WHERE NOT EXISTS(SELECT 1 FROM invoices WHERE number=$1)
+      ON CONFLICT DO NOTHING RETURNING number`,[number]);
+    if(reserved)return number;
+  }
+  throw new ConflictException('Could not allocate a unique invoice number. Retry issuing the invoice.');
+}
 export async function issueInvoice(db: Database, agreement: Row, tenant: Row, period: string) {
+  await db.query('SELECT id FROM agreements WHERE id=$1 FOR UPDATE',[agreement.id]);
   const existing=await one(db,'SELECT id FROM invoices WHERE agreement_id=$1 AND period=$2',[agreement.id,period]);
   if (existing) return existing.id;
   const terms=agreement.terms;
@@ -73,7 +94,7 @@ export async function issueInvoice(db: Database, agreement: Row, tenant: Row, pe
   const key=id();
   const due=addDays(period,terms.dueDays??config.dueDays);
   const end=nextPeriod(period,terms.interval,Number(String(agreement.effective_on).slice(8,10)));
-  const number=await nextDocumentNumber(db,tenant.country,'invoice',config.invoiceSeries,period);
+  const number=await invoiceNumber(db,tenant,config.invoiceSeries,period,key);
   await db.query(`INSERT INTO invoices(id,tenant_id,country,agreement_id,currency,amount,state,number,period,service_end,due_on,snapshot)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
     [key,tenant.id,tenant.country,agreement.id,terms.currency,total,total===0?'paid':'open',number,period,end,due,

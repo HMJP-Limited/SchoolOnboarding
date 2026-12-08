@@ -74,7 +74,7 @@ async function review(page,operator,origin,id){
 }
 async function ownerLogin(page,operator,origin,id,tenant){
   const {invitationUrl}=await api(origin,operator,'/applications/'+id+'/resend',{kind:'invitation'});
-  await page.goto(origin+'/api/auth/login?return='+encodeURIComponent(invitationUrl));
+  await page.goto(origin+'/api/auth/login?'+new URLSearchParams({return:invitationUrl,provider:page.viewportSize().width<600?'google':'microsoft'}));
   await page.getByRole('button',{name:'Accept school invitation'}).click();
   await page.getByRole('link',{name:'Go to portal'}).click();await page.getByRole('heading',{name:'School overview'}).waitFor();
   await page.goto(origin+'/schools/'+tenant+'/documents');
@@ -85,6 +85,34 @@ async function ownerLogin(page,operator,origin,id,tenant){
 await withPortal(async(browser,origin)=>{
   const operator=await browser.newPage();
   await api(origin,operator,'/controls',{key:'approvals',value:'owner'});
+  await operator.setViewportSize({width:375,height:812});
+  await operator.goto(origin+'/sign-in');
+  const google=operator.getByRole('link',{name:'Continue with Google'}),ms=operator.getByRole('link',{name:'Continue with Microsoft'});
+  await google.waitFor();await ms.waitFor();
+  assert.equal((await google.boundingBox()).y,(await ms.boundingBox()).y);
+  assert.ok(await google.locator('img').evaluate(img=>img.complete&&img.naturalWidth>0));
+  await operator.setViewportSize({width:1280,height:850});
+  await operator.goto(origin+'/settings');
+  const guide=operator.getByLabel('Show the onboarding guide to applicants');
+  await guide.uncheck();
+  await operator.getByRole('button',{name:'Save general settings'}).click();
+  await operator.getByText('General settings saved.').waitFor();
+  await operator.goto(origin+'/guide');await operator.getByText('The onboarding guide is currently disabled.').waitFor();
+  await api(origin,operator,'/settings/global',{section:'general',values:{onboardingGuideEnabled:true}});
+  await operator.reload();await operator.getByRole('heading',{name:'School onboarding guide'}).waitFor();
+  await operator.goto(origin+'/settings?tab=invoices');
+  await operator.getByLabel('Invoice number format').selectOption('countryRandom10');
+  await operator.getByRole('button',{name:'Save invoice numbering'}).click();
+  await operator.getByText('Invoice numbering saved.').waitFor();
+  await operator.goto(origin+'/countries/KE');
+  await operator.getByLabel('Enable school onboarding').uncheck();
+  await operator.getByRole('button',{name:'Save country'}).click();
+  await operator.getByText('Country settings saved.').first().waitFor();
+  assert.ok(!(await api(origin,operator,'/markets')).some(c=>c.code==='KE'));
+  await operator.getByLabel('Enable school onboarding').check();
+  await Promise.all([operator.waitForResponse(r=>r.url().includes('/api/v1/countries/KE')&&r.request().method()==='GET'),
+    operator.getByRole('button',{name:'Save country'}).click()]);
+  assert.ok((await api(origin,operator,'/markets')).some(c=>c.code==='KE'));
   const tenants=[];
   for(const country of ['GH','NG'])for(const sector of ['k12','higher']){
     await operator.goto(origin+'/settings/school-registry');
@@ -106,6 +134,25 @@ await withPortal(async(browser,origin)=>{
     const id=await register(page,origin,country,sector,config.question);
     const tenant=await review(page,operator,origin,id);assert.ok(tenant);
     await ownerLogin(page,operator,origin,id,tenant);
+    if(country==='GH'&&sector==='k12'){
+      const logo={name:'mark.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X+MYAAAAASUVORK5CYII=','base64')};
+      await page.goto(origin+'/schools/'+tenant+'/identity');
+      await page.getByLabel('General enquiries email').fill('office@school.example');
+      await page.getByRole('button',{name:'Save contact information'}).click();
+      await page.getByText('Contact information saved.').waitFor();
+      const upload=page.getByLabel('Upload Horizontal logo for dark backgrounds');
+      const slot='horizontalDark';
+      await upload.setInputFiles(logo);await page.getByText('School logo saved.').waitFor();
+      const snapshot=()=>api(origin,operator,'/sms/'+tenant+'/snapshot',undefined,200,config.token);
+      const first=(await snapshot()).identity;assert.equal(first.contacts.email,'office@school.example');
+      assert.equal((await page.request.get(origin+first.logos[slot])).status(),200);
+      const saved=page.waitForResponse(r=>r.url().endsWith('/logos')&&r.request().method()==='POST');
+      await upload.setInputFiles(logo);await saved;
+      const second=(await snapshot()).identity;assert.notEqual(first.logos[slot],second.logos[slot]);
+      assert.equal((await page.request.get(origin+first.logos[slot])).status(),404);
+      await page.getByRole('button',{name:'Remove horizontal logo for dark backgrounds'}).click();await page.getByText('School logo removed.').waitFor();
+      assert.equal((await snapshot()).identity.logos[slot],undefined);
+    }
     const path='/sms/'+tenant;
     const state=await api(origin,operator,path+'/snapshot',undefined,200,config.token);
     if(format==='uuid')assert.equal(state.schoolCode,tenant);

@@ -1,0 +1,99 @@
+{
+  "001": {
+    "name": "Western Cape",
+    "districts": {
+      "ZAF.001.002": "Cape Winelands",
+      "ZAF.001.005": "Central Karoo",
+      "ZAF.001.006": "City of Cape Town",
+      "ZAF.001.004": "Eden",
+      "ZAF.001.003": "Overberg",
+      "ZAF.001.001": "West Coast"
+    }
+  },
+  "002": {
+    "name": "Eastern Cape",
+    "districts": {
+      "ZAF.002.006": "Alfred Nzo",
+      "ZAF.002.002": "Amathole",
+      "ZAF.002.007": "Buffalo City",
+      "ZAF.002.001": "Cacadu",
+      "ZAF.002.003": "Chris Hani",
+      "ZAF.002.004": "Joe Gqabi",
+      "ZAF.002.008": "Nelson Mandela Bay",
+      "ZAF.002.005": "O.R.Tambo"
+    }
+  },
+  "003": {
+    "name": "Northern Cape",
+    "districts": {
+      "ZAF.003.004": "Frances Baard",
+      "ZAF.003.005": "John Taolo Gaetsewe",
+      "ZAF.003.001": "Namakwa",
+      "ZAF.003.002": "Pixley ka Seme",
+      "ZAF.003.003": "Z F Mgcawu"
+    }
+  },
+  "004": {
+    "name": "Free State",
+    "districts": {
+      "ZAF.004.004": "Fezile Dabi",
+      "ZAF.004.002": "Lejweleputswa",
+      "ZAF.004.005": "Mangaung",
+      "ZAF.004.003": "Thabo Mofutsanyane",
+      "ZAF.004.001": "Xhariep"
+    }
+  },
+  "005": {
+    "name": "KwaZulu-Natal",
+    "districts": {
+      "ZAF.005.005": "Amajuba",
+      "ZAF.005.010": "Sisonke",
+      "ZAF.005.001": "Ugu",
+      "ZAF.005.002": "Umgungundlovu",
+      "ZAF.005.007": "Umkhanyakude",
+      "ZAF.005.004": "Umzinyathi",
+      "ZAF.005.003": "Uthukela",
+      "ZAF.005.008": "Uthungulu",
+      "ZAF.005.006": "Zululand",
+      "ZAF.005.011": "eThekwini",
+      "ZAF.005.009": "iLembe"
+    }
+  },
+  "006": {
+    "name": "North West",
+    "districts": {
+      "ZAF.006.001": "Bojanala",
+      "ZAF.006.004": "Dr Kenneth Kaunda",
+      "ZAF.006.003": "Dr Ruth Segomotsi Mompati",
+      "ZAF.006.002": "Ngaka Modiri Molema"
+    }
+  },
+  "007": {
+    "name": "Gauteng",
+    "districts": {
+      "ZAF.007.004": "City of Johannesburg",
+      "ZAF.007.005": "City of Tshwane",
+      "ZAF.007.003": "Ekurhuleni",
+      "ZAF.007.001": "Sedibeng",
+      "ZAF.007.002": "West Rand"
+    }
+  },
+  "008": {
+    "name": "Mpumalanga",
+    "districts": {
+      "ZAF.008.003": "Ehlanzeni",
+      "ZAF.008.001": "Gert Sibande",
+      "ZAF.008.002": "Nkangala"
+    }
+  },
+  "009": {
+    "name": "Limpopo",
+    "districts": {
+      "ZAF.009.003": "Capricorn",
+      "ZAF.009.001": "Mopani",
+      "ZAF.009.005": "Sekhukhune",
+      "ZAF.009.002": "Vhembe",
+      "ZAF.009.004": "Waterberg"
+    }
+  }
+}

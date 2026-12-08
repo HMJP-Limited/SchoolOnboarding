@@ -1,3 +1,4 @@
+import {geographyLabels} from '../shared/school-registry';
 import {answersSchema,pickRules,sectorOptions,validateAnswers} from './intake-rules';
 import {createApprovedSchool,resolveSchoolType,schoolTypes} from './school-registry';
 import {schoolLocation} from './geography';
@@ -29,7 +30,7 @@ const campusSchema=z.object({name:text(),address:text(500)});
 const isoCurrency=z.string().regex(currencyCode).refine(value=>Intl.supportedValuesOf('currency').includes(value),'Use an ISO currency code.');
 const optionalUrl=z.union([z.url(),z.literal('')]).default('');
 export const marketSchema=z.object({
-  code:countrySchema, name:text(), state:z.enum(['draft','pilot','open','paused']),
+  code:countrySchema, name:text(), onboardingEnabled:z.boolean().optional(), state:z.enum(['draft','pilot','open','paused']),
   currencies:z.array(isoCurrency).min(1).max(20), defaultCurrency:isoCurrency,
   locale:text(35), timezone:text(50).refine(value=>{try{new Intl.DateTimeFormat('en',{timeZone:value});return true;}catch{return false;}}),
   issuer:optionalText(), taxNumber:optionalText(), taxBps:z.number().int().min(0).max(10_000).default(0),
@@ -54,7 +55,7 @@ export const approvalSchema=z.object({kind:z.enum(['suspend','restore','trial','
 }).refine(v=>v.kind!=='extend_grace'||Boolean(v.until&&v.until>today()&&v.until<=addDays(today(),90)),'Choose a grace deadline within the next 90 days.');
 
 export async function publicMarkets(store: Store) {
-  const result=await store.query(`SELECT c.code,c.name,c.state,c.config,l.sectors FROM countries c LEFT JOIN launch_scopes l ON l.country=c.code WHERE c.state IN ('open','pilot') ORDER BY name`);
+  const result=await store.query(`SELECT c.code,c.name,c.state,c.config,l.sectors FROM countries c LEFT JOIN launch_scopes l ON l.country=c.code WHERE c.state IN ('open','pilot') AND coalesce((c.config->>'onboardingEnabled')::boolean,true) ORDER BY name`);
   const types=await schoolTypes(store);
   return Promise.all(result.rows.map(async row=>({types,intake:await sectorOptions(store,row.code),sectors:row.sectors||['k12','higher'],packages:await applicationPackages(store,row.code),code:row.code,name:row.name,state:row.state,termsVersion:row.config.termsVersion,termsText:row.config.termsText,
     verificationRequirements:row.config.verificationRequirements,requiredDocuments:row.config.requiredDocuments||[],locale:row.config.locale})));
@@ -62,10 +63,6 @@ export async function publicMarkets(store: Store) {
 
 export async function saveMarket(store: Store, actor: Actor, market: z.infer<typeof marketSchema>, intent?:'create'|'update') {
   requireRole(actor,[]);
-  if (['open','pilot'].includes(market.state) && !demo &&
-      (!market.termsText || !market.issuer && !await one(store,'SELECT id FROM invoice_profiles WHERE country=$1 AND effective_on<=CURRENT_DATE',[market.code]))) {
-    throw new BadRequestException('Set signup terms and an invoice issuer before opening this country.');
-  }
   for(const url of [market.deployment?.portalUrl,market.deployment?.webhookUrl]) {
     if (url && new URL(url).protocol!=='https:' && !demo) throw new BadRequestException('Deployment URLs must use HTTPS.');
   }
@@ -73,9 +70,13 @@ export async function saveMarket(store: Store, actor: Actor, market: z.infer<typ
   const {code,name,state,deployment,...config}=market;
   return store.transaction(async db=>{
     const existingMarket=await one(db,'SELECT state,config FROM countries WHERE code=$1 FOR UPDATE',[code]);
+    config.onboardingEnabled??=existingMarket?.config.onboardingEnabled??true;
+    if(config.onboardingEnabled&&['open','pilot'].includes(state)&&!demo&&
+      (!config.termsText||!config.issuer&&!await one(db,'SELECT id FROM invoice_profiles WHERE country=$1 AND effective_on<=CURRENT_DATE',[code])))
+      throw new BadRequestException('Set signup terms and an invoice issuer before opening this country.');
     if(existingMarket?.config.termsText && existingMarket.config.termsText!==config.termsText && existingMarket.config.termsVersion===config.termsVersion)throw new ConflictException('Change the terms version when updating registration terms.');
     if(intent==='update'&&!existingMarket)throw new NotFoundException('Country not found.');
-    if(state==='open'&&['GH','NG'].includes(code)&&existingMarket?.state!=='open')throw new ConflictException('Open this country from its verified launch checklist.');
+    if(state==='open'&&Object.hasOwn(geographyLabels,code)&&existingMarket?.state!=='open')throw new ConflictException('Open this country from its verified launch checklist.');
     if(state==='open'&&await one(db,`SELECT code FROM countries WHERE code=$1 AND state<>'open' AND
       (EXISTS(SELECT 1 FROM launch_reviews WHERE country=$1) OR EXISTS(SELECT 1 FROM launch_scopes WHERE country=$1))`,[code]))
       throw new ConflictException('Open this country from its verified launch checklist.');
@@ -196,7 +197,8 @@ export async function reviewApplication(store: Store, actor: Actor, key: string,
       if(application.status==='needs_info')throw new ConflictException('The school must respond to the outstanding query before approval.');
       if (!application.owner && !input.owner) input.owner=actor.email;
       const sector=application.profile.educationSector||classifyInstitution(application.profile.type||'');
-      await db.query('SELECT code FROM countries WHERE code=$1 FOR SHARE',[application.country]);
+      const market=await one(db,'SELECT state,config FROM countries WHERE code=$1 FOR SHARE',[application.country]);
+      if(!openForApplication(market,application.email))throw new ConflictException('Onboarding is disabled for this school in its country.');
       const deployment=await one(db,'SELECT id FROM deployments WHERE country=$1 AND education_sector=$2',[application.country,sector]);
       tenantId=id();
       const duplicates=await one(db,`SELECT id FROM tenants WHERE country=$1 AND lower(name)=lower($2) AND status<>'archived' LIMIT 1`,[application.country,application.name]);

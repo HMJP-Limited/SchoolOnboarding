@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after,before,test } from 'node:test';
 import { one,Store } from '../server/db';
 import { seed } from '../server/seed';
-import { applicationSchema,reviewApplication,snapshot,submitApplication,submitTicket,verifyApplication } from '../server/operations';
+import { applicationSchema,reviewApplication,saveMarket,publicMarkets,marketSchema,snapshot,submitApplication,submitTicket,verifyApplication } from '../server/operations';
 import { draftSchema,intakeDelivery,intakeStatus,readIntakeDraft,recoverIntake,resendIntakeAsOperator,saveIntakeDraft } from '../server/intake';
 import { redeemInvite } from '../server/auth';
 import { requestMobile, verifyMobile, workspaceDrafts, resumeDraft } from '../server/applicant';
@@ -299,7 +299,7 @@ test('expired documents create one reminder and work item, preserving access thr
 
 test('country directories validate parent-child selections, including the FCT and Guan',async()=>{
   const {regions,districts,schoolLocation}=await import('../server/geography');
-  for(const [country,parents,children] of [['NG',37,774],['GH',16,261]] as const){
+  for(const [country,parents,children] of [['NG',37,774],['GH',16,261],['KE',47,290],['ZA',9,52],['CM',10,58],['SL',5,16],['LR',15,136],['GM',8,49],['MW',3,32]] as const){
     const list=regions(country);
     assert.equal(list.length,parents);
     assert.equal(new Set(list.flatMap(r=>districts(country,r.code).map(d=>d.code))).size,children);
@@ -309,7 +309,8 @@ test('country directories validate parent-child selections, including the FCT an
   assert.throws(()=>schoolLocation('NG','FC','NGA.025.014'),/belonging/);
   assert.throws(()=>schoolLocation('GH','AA','NGA.025.014'),/belonging/);
   assert.throws(()=>schoolLocation('GH'),/Choose/);
-  assert.deepEqual(schoolLocation('KE'),{});
+  assert.deepEqual(schoolLocation('TZ'),{});
+  assert.equal(schoolLocation('KE','001','KEN.001.001').districtName,'Changamwe');
 });
 
 test('approval issues one permanent school code using the selected format and catalog sector',async()=>{
@@ -318,7 +319,7 @@ test('approval issues one permanent school code using the selected format and ca
   await assert.rejects(()=>saveSchoolType(store,ngFinance,type));
   await saveSchoolType(store,owner,type);
   await assert.rejects(()=>setFormat(store,ngFinance,'random8'));
-  for(const format of ['uuid','random8','countryYear','locationType'] as const){
+  for(const format of ['uuid','random8','countryYear','locationType','random12','countryRandom10','random10Country'] as const){
     await setFormat(store,owner,format);
     const school={...input,name:'School code '+format,country:'NG',email:format.toLowerCase()+'@registry.example.test',regionCode:'LA',districtCode:'NGA.025.014',type:type.label,typeCode:type.code,educationSector:'higher' as const};
     await assert.rejects(()=>submitApplication(store,{...school,districtCode:'GH-D104'}),/belonging/);
@@ -331,6 +332,9 @@ test('approval issues one permanent school code using the selected format and ca
     const first=await approve(),again=await approve();assert.equal(again.schoolCode,first.schoolCode);assert.equal(again.tenantId,first.tenantId);
     if(format==='uuid')assert.equal(first.schoolCode,first.tenantId);
     if(format==='random8')assert.match(first.schoolCode!,/^[1-9][0-9]{7}$/);
+    if(format==='random12')assert.match(first.schoolCode!,/^[1-9][0-9]{11}$/);
+    if(format==='countryRandom10')assert.match(first.schoolCode!,/^NG[1-9][0-9]{9}$/);
+    if(format==='random10Country')assert.match(first.schoolCode!,/^[1-9][0-9]{9}NG$/);
     if(format==='countryYear')assert.match(first.schoolCode!,/^NG-\d{4}-\d{6,}$/);
     if(format==='locationType')assert.match(first.schoolCode!,/^NG-LA-TECH-\d{6,}$/);
   }
@@ -364,4 +368,38 @@ test('geographic dashboard counts schools independently of currency and reconcil
   await assert.rejects(()=>geographicReport(store,ngFinance,{country:'GH'}),/outside/);
   const support={...ngFinance,memberships:[{role:'support',country:'NG',tenant_id:null}]};
   const counts=await geographicReport(store,support,filters);assert.equal(counts.canFinance,false);assert.ok(counts.areas.every(a=>!a.money.length));
+});
+
+test('market switch blocks new submissions and pending approvals and survives configuration edits',async()=>{
+  const market=await one(store,"SELECT * FROM countries WHERE code='KE'");
+  const write=(config:Record<string,unknown>)=>saveMarket(store,owner,marketSchema.parse({...market!.config,...config,code:'KE',name:'Kenya',state:'open'}),'update');
+  const school={...input,country:'KE',regionCode:'001',districtCode:'KEN.001.001',email:'ke-launch@example.test',name:'Kenya launch school'};
+  const approval=await submitApplication(store,school);
+  await store.query("UPDATE applications SET status='submitted',verified_at=now(),mobile_verified_at=now() WHERE id=$1",[approval.id]);
+  await write({onboardingEnabled:false});
+  await write({onboardingEnabled:undefined});
+  assert.ok(!(await publicMarkets(store)).some(m=>m.code==='KE'));
+  await assert.rejects(submitApplication(store,school),/not open/);
+  await assert.rejects(reviewApplication(store,owner,approval.id,{action:'approve',owner:'',note:''}),/disabled/);
+  await write({onboardingEnabled:true,issuer:'Pilot office',termsText:'Pilot terms'});
+  assert.ok((await publicMarkets(store)).some(m=>m.code==='KE'));
+  assert.ok((await reviewApplication(store,owner,approval.id,{action:'approve',owner:'',note:''})).tenantId);
+});
+
+test('all seven new markets route approved schools to the selected education system',async()=>{
+  const {regions,districts}=await import('../server/geography');
+  for(const country of ['KE','ZA','CM','SL','LR','GM','MW']){
+    const region=regions(country)[0],area=districts(country,region.code)[0];
+    for(const educationSector of ['k12','higher'] as const){
+      const name='Registration '+country+' '+educationSector;
+      const registration=await submitApplication(store,{...input,name,country,educationSector,
+        type:educationSector==='higher'?'University':'Primary school',regionCode:region.code,districtCode:area.code,
+        email:country.toLowerCase()+'-'+educationSector+'@new-markets.example.test'});
+      await store.query("UPDATE applications SET status='submitted',verified_at=now(),mobile_verified_at=now() WHERE id=$1",[registration.id]);
+      const approved=await reviewApplication(store,owner,registration.id,{action:'approve',owner:'',note:''});
+      const tenant=(await one(store,'SELECT t.profile,d.country,d.education_sector FROM tenants t JOIN deployments d ON d.id=t.deployment_id WHERE t.id=$1',[approved.tenantId]))!;
+      assert.equal(tenant.country,country);assert.equal(tenant.education_sector,educationSector);
+      assert.equal(tenant.profile.districtName,area.name);
+    }
+  }
 });

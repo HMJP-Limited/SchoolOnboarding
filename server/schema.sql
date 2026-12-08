@@ -497,3 +497,12 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER tenant_school_code_default BEFORE INSERT ON tenants FOR EACH ROW EXECUTE FUNCTION fill_school_code();
 ALTER TABLE tenants ALTER COLUMN school_code SET NOT NULL;
+
+INSERT INTO controls(key,value) VALUES('invoice_id_format','"random12"') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS issued_invoice_numbers(number text PRIMARY KEY);
+CREATE SEQUENCE IF NOT EXISTS invoice_school_serial;
+
+CREATE TABLE IF NOT EXISTS school_logos(
+  tenant_id text NOT NULL REFERENCES tenants(id),slot text NOT NULL,id text NOT NULL UNIQUE,
+  object_key text NOT NULL,content_type text NOT NULL,PRIMARY KEY(tenant_id,slot)
+);

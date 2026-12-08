@@ -102,11 +102,11 @@ test('applicant access, mobile lockout and query replies gate idempotent approva
 });
 
 test('a new country is configured with multiple currencies and an independent deployment',async()=>{
-  await saveMarket(store,owner,{code:'KE',name:'Kenya',state:'open',currencies:['KES','USD'],defaultCurrency:'KES',locale:'en-KE',
-    timezone:'Africa/Nairobi',issuer:'Kenya pilot issuer',taxNumber:'',taxBps:0,termsVersion:'1',termsText:'Pilot terms',
-    verificationRequirements:'',graceDays:7,retentionDays:365,pilotEmails:[],deployment:{label:'Kenya SMS',region:'Approved test region',
-      portalUrl:'',webhookUrl:'',credentialRef:'SMS_KE_TOKEN',signingRef:'SMS_KE_SIGNING_SECRET'}});
-  assert.equal((await one(store,'SELECT id FROM deployments WHERE country=\'KE\''))?.id,'ke-sms');
+  await saveMarket(store,owner,{code:'TZ',name:'Tanzania',state:'open',currencies:['TZS','USD'],defaultCurrency:'TZS',locale:'en-TZ',
+    timezone:'Africa/Dar_es_Salaam',issuer:'Tanzania pilot issuer',taxNumber:'',taxBps:0,termsVersion:'1',termsText:'Pilot terms',
+    verificationRequirements:'',graceDays:7,retentionDays:365,pilotEmails:[],deployment:{label:'Tanzania SMS',region:'Approved test region',
+      portalUrl:'',webhookUrl:'',credentialRef:'SMS_TZ_TOTZN',signingRef:'SMS_TZ_SIGNING_SECRET'}});
+  assert.equal((await one(store,'SELECT id FROM deployments WHERE country=\'TZ\''))?.id,'tz-sms');
 });
 
 test('access mode bounds cached decisions by policy and by entitlement expiry',()=>{

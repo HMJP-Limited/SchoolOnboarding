@@ -99,6 +99,13 @@ const topics: Record<GuideAudience, Topic[]> = {
         'When the review team asks for a replacement, read the reason and upload the corrected copy. Expiry reminders go to the registered school email.'],
       action: 'Open my schools', href: '/schools', roles: ['school_owner','school_admin']
     },
+    {
+      title: 'Publish school logos and family enquiry contacts',
+      steps: ['Open My schools, choose your school and open School branding and contact information.',
+        'Enter the email, telephone or WhatsApp number families should use. Add the visitor address and hours, then save contact information.',
+        'Choose the matching logo slot and upload a PNG or JPEG up to 1 MB. Check its preview. Connected systems receive current logos and contact information through the school snapshot.'],
+      action: 'Open my schools', href: '/schools', roles: ['school_owner','school_admin']
+    },
     corporateSignIn,
     {
       title: 'Invite colleagues with the right access',
@@ -173,7 +180,8 @@ const topics: Record<GuideAudience, Topic[]> = {
     {
       title: 'Prepare a country for applications',
       steps: [
-        'In Countries, open the market and select Manage country and sector requirements. Choose K–12 or higher education, add the required questions and documents, and mark documents that expire.',
+        'In Countries, open the market. Enable school onboarding to accept applications under the selected signup status. Turn it off to pause submissions and approvals.',
+        'Select Manage country and sector requirements. Choose K–12 or higher education, add the required questions and documents, and mark documents that expire.',
         'Save and preview the draft. A company owner confirms the country team’s approval and publishes it. Saved applications keep their requirements. Set current terms, currencies and education systems in the country settings.',
         'In Hosting, assign a deployment for each supported country and education system. In Payment routing, match the country and currency to the intended provider account.',
         'Open Country launches to inspect readiness. Test a registration through the configured market before opening intake to schools.'
@@ -229,6 +237,7 @@ const topics: Record<GuideAudience, Topic[]> = {
       title: 'Configure brand assets and invoice presentation',
       steps: [
         'Open Settings and select the brand settings. Upload the light and dark logos, wordmark, favicon and invoice logo as needed. Check the previews before saving.',
+        'In company-wide Invoices & tax, choose the number format and save. Each new invoice receives its permanent number when issued.',
         'Open the invoice settings and confirm the issuer details, invoice identifiers and tax configuration for the intended scope.',
         'Download an issued invoice from Billing and check its issuer, tax amounts, logo and verification QR code.'
       ],
