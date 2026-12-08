@@ -1,3 +1,6 @@
+import {staffInput,offboardInput} from './staff-profile';
+import {assignmentInput} from './ticket-team';
+import {newEndpoint,editEndpoint,rotateInput,endpointFilter} from './webhooks';
 import {caseNote,reviewSettings,verifyInstitution,retentionHold} from './registration';
 import {admissionIdentity,decisionInput,queueFilter,savePolicyInput} from './admission';
 import {z} from 'zod';
@@ -55,6 +58,17 @@ const manage=(name:string,label:string,roles:McpRole[],path:string,body?:z.ZodTy
 // Only these fixed portal routes are callable with an operator token. File responses
 // use the portal's authenticated reader. Callers never supply a URL or HTTP method.
 export const workflows=[
+  read('get_staff_record','Read employment details, access grants, workload and review status',owner,'staff-records/:memberId'),
+  manage('update_staff_record','Maintain staff number, reporting line, department and induction',owner,'staff-records/:memberId',staffInput),
+  manage('offboard_company_staff','Revoke all company grants and route open support work after confirming the staff email',owner,'staff-records/:memberId/offboard',offboardInput),
+  manage('attest_staff_access','Record an administrative review of current staff access',owner,'staff-records/:memberId/review'),
+  manage('manage_ticket_team','Claim, hand off, release, add or remove collaborators using the routing revision',service,'tickets/:ticketId/assignment',assignmentInput),
+  read('list_webhook_endpoints','Read webhook subscriptions, pause state and delivery counts',everyone,'webhooks',endpointFilter),
+  manage('create_webhook_endpoint','Create a scoped destination and obtain its one-time signing secret',owner,'webhooks/endpoints',newEndpoint),
+  manage('update_webhook_endpoint','Edit subscriptions or pause and resume delivery',owner,'webhooks/endpoints/:endpointId/edit',editEndpoint),
+  manage('retire_webhook_endpoint','Retire a paused additional subscription and cancel its queued deliveries',owner,'webhooks/endpoints/:endpointId/retire',rotateInput),
+  manage('rotate_webhook_signing_key','Rotate a signing secret with a 24-hour overlap',owner,'webhooks/endpoints/:endpointId/rotate',rotateInput),
+  manage('test_webhook_endpoint','Queue a signed test for one active endpoint',owner,'webhooks/endpoints/:endpointId/test'),
   read('get_registration_dossier','Read evidence, correspondence, deadlines and existing school matches',operations,'registrations/:caseId'),
   read('download_registration_evidence','Download a scanner-cleared file from a registration case',operations,'registrations/:caseId/files/:fileId'),
   read('registration_conversion_metrics','Count requests through approval and overdue cases by assigned country',operations,'registrations/metrics'),

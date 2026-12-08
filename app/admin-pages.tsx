@@ -15,7 +15,7 @@ const toObject=(form:HTMLFormElement)=>Object.fromEntries(new FormData(form));
 const split=(value:unknown)=>String(value||'').split(/[\s,]+/).filter(Boolean);
 const flagColor=(code:string)=>code==='GH'?'gold':'mint';
 function localTime(value:string|undefined){return value?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';}
-function useApi(path:string,interval=0){
+export function useApi(path:string,interval=0){
   const [result,setResult]=useState<{path:string;data:Item}>();
   const [failure,setFailure]=useState<{path:string;error:string}>();
   const [revision,setRevision]=useState(0);
@@ -29,11 +29,11 @@ function useApi(path:string,interval=0){
   },[path,revision,interval]);
   return {data:result?.path===path?result?.data:undefined,error:failure?.path===path?failure?.error:'',refresh:()=>setRevision(n=>n+1)};
 }
-function Header({name,description,back,children}:{name:string;description:string;back?:[string,string];children?:ReactNode}){
+export function Header({name,description,back,children}:{name:string;description:string;back?:[string,string];children?:ReactNode}){
   return <>{back&&<Link href={back[0]} className="back"><ArrowLeft size={16}/>{back[1]}</Link>}
     <div className="page-head"><div><h1>{name}</h1><p>{description}</p></div>{children&&<div className="page-actions">{children}</div>}</div></>;
 }
-function Panel({name,description,tools,children}:{name:string;description?:string;tools?:ReactNode;children?:ReactNode}){
+export function Panel({name,description,tools,children}:{name:string;description?:string;tools?:ReactNode;children?:ReactNode}){
   return <section className="card admin-panel"><div className="card-head"><div><h2>{name}</h2>{description&&<p>{description}</p>}</div>{tools}</div>{children}</section>;
 }
 function Grid({fields}:{fields:Field[]}){
@@ -466,11 +466,8 @@ function PlacementEditor({code,sector,catalog,run,refresh,owner}:{code:string;se
           ]}/>
           {!regions.length&&owner&&<div className="padded"><Link href="/hosting/regions/new" className="button secondary">Register an active region</Link></div>}
         </Panel>
-        <Panel name="Integration endpoints">
+        <Panel name="Service access" tools={placement&&<Link className="button secondary small" href={'/webhooks/endpoints/primary:'+slug(placement.id)}>Manage webhook</Link>}>
           <Grid fields={[
-            field('webhookUrl','Webhook destination URL',placement?.webhook_url,{type:'url',full:true,hint:'Use a host approved for integration deliveries.'}),
-            field('signingSecret','New webhook signing secret','',{type:'password',hint:'At least 32 characters. Leave blank to retain the saved secret.'}),
-            field('signingRef','Webhook signing environment reference',placement?.signingRef),
             ...(sector==='k12'?[field('credentialRef','Legacy bearer environment reference',placement?.credentialRef,{full:true,hint:'Use scoped credentials from Integrations for new consumers.'}),
             field('disableLegacy','Disable the legacy bearer credential',false,{type:'checkbox',full:true,hint:'Enable this after all callers have moved to scoped credentials.'})]:[]),
           ]}/>
@@ -490,20 +487,19 @@ function PlacementEditor({code,sector,catalog,run,refresh,owner}:{code:string;se
 export function IntegrationsPage({data,path,country,run}:{data:Item;path:string[];country:string;run:Run}){
   const deployment=path[0]==='deployments'?path[1]:undefined;
   const event=path[0]==='deliveries'?path[1]:undefined;
-  const [state,setState]=useState('');
-  const [page,setPage]=useState(0);
-  const query=new URLSearchParams({offset:String(page*25),...(!deployment&&country?{country}:{}),...(deployment?{deployment}:{}),...(state?{state}:{})});
+  const query=new URLSearchParams({...(!deployment&&country?{country}:{}),...(deployment?{deployment}:{})});
   const {data:info,error,refresh}=useApi(event?'':'/v1/integration-ops?'+query,6000);
-  useEffect(()=>{setState('');setPage(0);},[deployment,country]);
+
   if(event)return <DeliveryPage key={event} event={event} data={data} run={run}/>;
-  if(!info)return <><Header name="Integrations" description="Track deployment connections, credentials, and webhook deliveries."/><Empty text={error||'Loading integrations…'}/></>;
+  if(!info)return <><Header name="Integrations" description="Manage deployment connections and service credentials."/><Empty text={error||'Loading integrations…'}/></>;
   const placement=info.placements.find((p:Item)=>p.id===deployment);
   const open=!deployment||Boolean(placement);
   if(!open)return <Empty text="Deployment not found in your integration scope."/>;
   return <>
     <Header name={placement?placement.label:'Integrations'}
-      description={placement?'Manage this deployment’s service access and webhook deliveries.':'Manage school management connections and monitor signed webhook deliveries.'}
+      description={placement?'Manage service access for this deployment.':'Manage connections and credentials for school systems.'}
       back={placement?['/integrations','Integrations']:undefined}>
+      <Link className="button secondary" href="/webhooks"><Webhook size={16}/>Webhooks</Link>
       {placement&&<Link className="button secondary" href={'/hosting/placements/'+slug(placement.country)+'/'+placement.education_sector}><Server size={16}/>Hosting settings</Link>}
       {!placement&&<Link className="button secondary" href="/hosting"><Server size={16}/>Hosting</Link>}
     </Header>
@@ -516,21 +512,6 @@ export function IntegrationsPage({data,path,country,run}:{data:Item;path:string[
         <div className="attribute"><small>School assignments</small><strong>{p.schools}</strong></div></div>
       <Link className="button secondary" href={'/integrations/deployments/'+slug(p.id)}>View integration<ArrowRight size={15}/></Link>
       </section>)}</div>}
-    <div className="admin-metrics admin-space">{[
-      ['Queued',Number(info.totals.pending||0)+Number(info.totals.running||0)],['Delivered',info.totals.delivered||0],['Failed',info.totals.failed||0],
-    ].map(([label,count])=><div key={label} className="card money-card"><span className="metric-icon mint"><Webhook size={17}/></span><span><small>{label}</small><strong>{count}</strong></span></div>)}</div>
-    <Panel name="Webhook deliveries" description="Delivery state and most recent transport result for each event."
-      tools={<div className="inline-tools"><select className="composer-select" aria-label="Delivery state" value={state} onChange={e=>{setState(e.target.value);setPage(0);}}>
-        <option value="">All states</option>{options(['pending','running','delivered','failed']).map(o=><option value={o.value} key={o.value}>{o.label}</option>)}
-      </select><button className="button secondary small" onClick={refresh} aria-label="Refresh webhook deliveries"><RefreshCw size={15}/></button></div>}>
-      {info.deliveries.length?<Table head={['Event','Country','Status','Last result','Last attempt','']}>{info.deliveries.map((row:Item)=><tr key={row.id}>
-        <td><strong>{row.topic}</strong><small className="block">{row.deployment_id}</small></td><td><Country code={row.country}/></td>
-        <td><Badge value={row.state}/></td><td>{row.http_status?'HTTP '+row.http_status:row.outcome?title(row.outcome):'—'}{row.duration_ms!==null&&<small className="block">{row.duration_ms} ms</small>}</td>
-        <td>{localTime(row.last_attempt_at)}</td><td><Link className="button secondary small" href={'/integrations/deliveries/'+slug(row.id)}>Details</Link></td>
-      </tr>)}</Table>:<Empty text="No webhook events match this view."/>}
-      {(page>0||info.hasMore)&&<div className="card-footer pagination"><button className="button secondary small" disabled={page===0} onClick={()=>setPage(n=>n-1)}>Previous</button>
-        <span>Page {page+1}</span><button className="button secondary small" disabled={!info.hasMore} onClick={()=>setPage(n=>n+1)}>Next</button></div>}
-    </Panel>
     {!deployment&&<div className="admin-space"><Panel name="Administration MCP" description="The operator connection uses scoped OAuth tokens and the same access policies as the portal.">
       <div className="padded mcp-config"><code>/api/mcp</code><p>Use <code>schoolops.read</code> for scoped access and <code>schoolops.request</code> for drafts or requests that require review. Management tools require <code>schoolops.manage</code>.</p>{data.actor.owner&&<Link href="/integrations/mcp">MCP features and access</Link>}</div>
     </Panel></div>}
@@ -555,10 +536,7 @@ function DeploymentTools({placement,credentials,owner,run,refresh}:{placement:It
   return <>
     <FormFeedback error={error} notice={notice}/>
     <div className="admin-stack">
-      <Panel name="Connection" description="Confirm inbound access with the status endpoint and send a signed test event to the configured webhook."
-        tools={owner?<button type="button" className="button secondary small" disabled={busy} onClick={()=>void action(
-          ()=>run('/v1/integration-ops/deployments/'+slug(placement.id)+'/test',{}),'Test webhook queued.')}>
-          <Webhook size={15}/>Send test event</button>:undefined}>
+      <Panel name="Connection" tools={<Link className="button secondary small" href={'/webhooks/endpoints/primary:'+slug(placement.id)}>Webhook settings</Link>}>
         <Summary items={[
           ['Assigned region',placement.region_name||'Unassigned'],
           ['Webhook destination',placement.webhook_url||'Unconfigured'],
@@ -592,24 +570,25 @@ function DeploymentTools({placement,credentials,owner,run,refresh}:{placement:It
     </div>
   </>;
 }
-function DeliveryPage({event,data,run}:{event:string;data:Item;run:Run}){
+export function DeliveryPage({event,data,run}:{event:string;data:Item;run:Run}){
   const view=useApi('/v1/integration-ops/deliveries/'+slug(event),4000);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   if(!view.data)return <Empty text={view.error||'Loading delivery…'}/>;
   const delivery=view.data.event;
   const replay=data.actor.owner||data.actor.memberships.some((m:Item)=>m.role==='ops'&&(!m.country||m.country===delivery.country));
-  const back='/integrations/deployments/'+slug(delivery.deployment_id);
+  const back='/webhooks/deliveries';
   async function replayEvent(){
     setBusy(true);setError('');
     try{await run('/v1/integration-ops/deliveries/'+slug(event)+'/replay',{});setNotice('Replay queued with the original event ID.');view.refresh();}
     catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
-  return <><Header name="Webhook delivery" description={delivery.topic} back={[back,'Deployment integration']}>
+  return <><Header name="Webhook delivery" description={delivery.topic} back={[back,'Webhook deliveries']}>
     <Badge value={delivery.state}/>{replay&&['failed','delivered'].includes(delivery.state)&&<button type="button" className="button secondary" onClick={()=>void replayEvent()} disabled={busy}><RefreshCw size={15}/>Replay event</button>}
   </Header><FormFeedback error={error} notice={notice}/>
   <Panel name="Delivery attempts" description="A replay uses the original event ID so the receiving deployment can deduplicate it.">
     {view.data.attempts.length?<Table head={['Attempt','Result','HTTP','Duration','Recorded','Details']}>{view.data.attempts.map((row:Item)=><tr key={row.id}>
       <td>{row.attempt}</td><td><Badge value={row.state}/></td><td>{row.http_status||'—'}</td><td>{row.duration_ms} ms</td><td>{localTime(row.created_at)}</td><td>{row.detail}</td>
     </tr>)}</Table>:<Empty text="No attempt has been recorded for this delivery."/>}
-  </Panel></>;
+  </Panel><Panel name="Event payload" description={delivery.webhook_destination||'Destination unconfigured'}><pre className="ops-payload">{JSON.stringify(delivery.payload,null,2)}</pre>
+    </Panel></>;
 }

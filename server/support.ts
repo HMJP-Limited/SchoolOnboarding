@@ -1,5 +1,6 @@
-import { createHmac } from 'node:crypto';
-import { ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
+import {alertTicketTeam,eligibleAgents,ticketEvent} from './ticket-team';
+import { createHash,createHmac } from 'node:crypto';
+import { ForbiddenException, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { z } from 'zod';
 import { id, one, type Database, type Row, type Store } from './db';
 import { audit, notify, job } from './events';
@@ -11,14 +12,14 @@ import { supportTeams } from './support-routing';
 
 export const supportRoles=['ops','support','school_owner','school_admin','school_support'];
 export const teams=supportTeams;
-export const replySchema=z.object({body:z.string().trim().min(1).max(6500),internal:z.boolean().default(false),draftId:z.string().uuid().optional()});
-export const supportUpdate=z.object({state:z.enum(['open','in_progress','waiting_school','resolved']),owner:z.string().trim().max(180),
+export const replySchema=z.object({body:z.string().trim().min(1).max(6500),internal:z.boolean().default(false),draftId:z.string().uuid().optional(),clientId:z.uuid().optional(),outcome:z.enum(['in_progress','waiting_school','resolved']).optional(),format:z.enum(['plain','markdown']).optional()});
+export const supportUpdate=z.object({state:z.enum(['open','in_progress','waiting_school','resolved']),owner:z.string().trim().max(180),revision:z.number().int().nonnegative().optional(),
   priority:z.enum(['normal','high','urgent']),team:z.enum(teams).default('General')});
 export const contentSchema=z.object({id:z.uuid().optional(),country:z.string().regex(/^([A-Z]{2})?$/),kind:z.enum(['article','template']),
   title:z.string().trim().min(1).max(160),body:z.string().trim().min(1).max(12000),published:z.boolean()});
 export const searchSchema=z.object({country:z.string().regex(/^[A-Z]{2}$/).optional(),q:z.string().max(180).default(''),
   state:z.enum(['all','open','in_progress','waiting_school','resolved']).default('all'),team:z.enum(teams).optional(),
-  owner:z.string().max(180).optional(),offset:z.coerce.number().int().min(0).max(1_000_000).default(0),
+  participating:z.enum(['me']).optional(),owner:z.string().max(180).optional(),offset:z.coerce.number().int().min(0).max(1_000_000).default(0),
   limit:z.coerce.number().int().min(1).max(100).default(30)});
 
 export async function searchTickets(db:Database,actor:Actor,input:z.infer<typeof searchSchema>) {
@@ -32,8 +33,9 @@ export async function searchTickets(db:Database,actor:Actor,input:z.infer<typeof
     AND ($6::text IS NULL OR t.team=$6) AND ($7::text IS NULL OR COALESCE(t.owner,'')=$7)
     AND ($8='' OR t.title ILIKE '%'||$8||'%' OR s.name ILIKE '%'||$8||'%' OR EXISTS
       (SELECT 1 FROM messages m WHERE m.ticket_id=t.id AND (NOT m.internal OR $1 OR t.country=ANY($2::text[])) AND m.body ILIKE '%'||$8||'%'))
+    AND (NOT $11::boolean OR ((lower(t.owner)=$12 OR EXISTS(SELECT 1 FROM ticket_collaborators cc WHERE cc.ticket_id=t.id AND cc.email=$12)) AND ($1 OR t.country=ANY($2::text[]))))
     ORDER BY COALESCE(t.last_activity_at,t.created_at) DESC,t.id LIMIT $9 OFFSET $10`,
-    [global,countries,tenants,input.country||null,input.state,input.team||null,input.owner??null,input.q,input.limit+1,input.offset]);
+    [global,countries,tenants,input.country||null,input.state,input.team||null,input.owner??null,input.q,input.limit+1,input.offset,input.participating==='me',actor.email.toLowerCase()]);
   return {items:rows.rows.slice(0,input.limit),hasMore:rows.rows.length>input.limit};
 }
 export async function ticketDetails(db:Database,actor:Actor,key:string) {
@@ -42,11 +44,13 @@ export async function ticketDetails(db:Database,actor:Actor,key:string) {
   requireRole(actor,supportRoles,ticket.country,ticket.tenant_id);
   const staff=can(actor,['ops','support'],ticket.country);
   const [messages,attachments,drafts]=await Promise.all([
-    db.query('SELECT id,author,body,internal,created_at FROM messages WHERE ticket_id=$1 AND (NOT internal OR $2) ORDER BY created_at,id',[key,staff]),
+    db.query('SELECT id,author,body,internal,format,created_at FROM messages WHERE ticket_id=$1 AND (NOT internal OR $2) ORDER BY created_at,id',[key,staff]),
     db.query('SELECT id,filename,content_type,internal FROM attachments WHERE ticket_id=$1 AND (NOT internal OR $2) ORDER BY filename',[key,staff]),
-    db.query('SELECT id,body,created_at FROM support_drafts WHERE ticket_id=$1 AND subject=$2 ORDER BY created_at DESC LIMIT 10',[key,actor.subject]),
+    db.query('SELECT id,body,internal,format,created_at FROM support_drafts WHERE ticket_id=$1 AND subject=$2 AND (NOT internal OR $3) ORDER BY created_at DESC LIMIT 10',[key,actor.subject,staff]),
   ]);
-  return {ticket,messages:messages.rows,attachments:attachments.rows,drafts:drafts.rows};
+  const team=staff?{agents:await eligibleAgents(db,ticket.country),collaborators:(await db.query('SELECT email,added_at FROM ticket_collaborators WHERE ticket_id=$1 ORDER BY email',[key])).rows,
+    activity:(await db.query('SELECT actor,action,detail,created_at FROM ticket_activity WHERE ticket_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100',[key])).rows}:undefined;
+  return {ticket,team,messages:messages.rows,attachments:attachments.rows,drafts:drafts.rows};
 }
 function replyAddress(ticket:Row) {
   const key=process.env.SUPPORT_REPLY_SECRET,domain=process.env.SUPPORT_REPLY_DOMAIN;
@@ -66,12 +70,27 @@ export async function postReply(store:Store,actor:Actor,key:string,input:z.infer
     requireRole(actor,supportRoles,ticket.country,ticket.tenant_id);
     const staff=can(actor,['ops','support'],ticket.country);
     if(input.internal&&!staff)throw new ForbiddenException('Internal notes are for support operators.');
+    if(input.outcome&&(!staff||input.internal))throw new ForbiddenException('Only a public staff reply can set the ticket status.');
+    const token=input.clientId?createHash('sha256').update(JSON.stringify([actor.subject,input.clientId])).digest('hex'):null;
+    if(token){
+      const prior=await one(db,'SELECT * FROM messages WHERE ticket_id=$1 AND client_key=$2',[key,token]);
+      if(prior){
+        if(prior.body!==input.body||prior.internal!==input.internal||prior.format!==(input.format||'plain')||prior.reply_outcome!==(input.outcome||null))throw new ConflictException('This reply reference has already been used.');
+        return {id:prior.id};
+      }
+    }
+    if(input.draftId){
+      const draft=await one(db,'DELETE FROM support_drafts WHERE id=$1 AND ticket_id=$2 AND subject=$3 AND internal=$4 RETURNING id',[input.draftId,key,actor.subject,input.internal]);
+      if(!draft)throw new ConflictException('This draft is unavailable for the selected audience.');
+    }
     const message=id();
-    await db.query('INSERT INTO messages(id,ticket_id,tenant_id,country,author,body,internal) VALUES($1,$2,$3,$4,$5,$6,$7)',[message,key,ticket.tenant_id,ticket.country,actor.email,input.body,input.internal]);
-    if(input.draftId)await db.query('DELETE FROM support_drafts WHERE id=$1 AND ticket_id=$2 AND subject=$3',[input.draftId,key,actor.subject]);
+    await db.query(`INSERT INTO messages(id,ticket_id,tenant_id,country,author,body,internal,format,client_key,reply_outcome)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[message,key,ticket.tenant_id,ticket.country,actor.email,input.body,input.internal,input.format||'plain',token,input.outcome||null]);
     await db.query(`UPDATE tickets SET last_activity_at=now(),first_response_at=CASE WHEN $2 AND NOT $3 THEN COALESCE(first_response_at,now()) ELSE first_response_at END,
-      state=CASE WHEN NOT $2 AND state IN ('resolved','waiting_school') THEN 'open' WHEN $2 AND NOT $3 AND state='open' THEN 'in_progress' ELSE state END,
-      resolved_at=CASE WHEN NOT $2 THEN NULL ELSE resolved_at END WHERE id=$1`,[key,staff,input.internal]);
+      state=CASE WHEN $4::text IS NOT NULL THEN $4 WHEN NOT $2 AND state IN ('resolved','waiting_school') THEN 'open' WHEN $2 AND NOT $3 AND state='open' THEN 'in_progress' ELSE state END,
+      resolved_at=CASE WHEN $4='resolved' THEN coalesce(resolved_at,now()) WHEN $4 IS NOT NULL OR NOT $2 THEN NULL ELSE resolved_at END,
+      routing_revision=routing_revision+CASE WHEN NOT $3 THEN 1 ELSE 0 END WHERE id=$1`,[key,staff,input.internal,input.outcome||null]);
+    if(input.outcome)await ticketEvent(db,ticket,actor.email,'status',input.outcome);
     if(staff&&!input.internal){
       const tenant=await one(db,'SELECT * FROM tenants WHERE id=$1',[ticket.tenant_id]);
       const {general}=await settings(db,ticket.country);
@@ -80,34 +99,44 @@ export async function postReply(store:Store,actor:Actor,key:string,input:z.infer
         input.body+'\n\nView the conversation: '+link,ticket.country,{replyTo:replyAddress(ticket)});
       await tenantText(db,tenant!,'support:'+message,'SchoolOps support has replied. View the ticket: '+link);
     }
+    await alertTicketTeam(db,ticket,actor.email,message,input.internal?'Internal ticket note':'Ticket reply');
     await audit(db,actor.email,input.internal?'support.note':'support.reply',ticket.title,ticket.country,ticket.tenant_id);
     return {id:message};
   });
 }
 export async function updateTicket(store:Store,actor:Actor,key:string,input:z.infer<typeof supportUpdate>) {
   return store.transaction(async db=>{
+    await db.query('SELECT pg_advisory_xact_lock_shared(49610531)');
     const ticket=await one(db,'SELECT * FROM tickets WHERE id=$1 FOR UPDATE',[key]);
     if(!ticket)throw new NotFoundException('Ticket not found.');
     requireRole(actor,['ops','support'],ticket.country);
-    if(input.owner&&input.owner.toLowerCase()!==actor.email.toLowerCase()&&!await one(db,`SELECT id FROM effective_memberships WHERE lower(email)=lower($1) AND tenant_id IS NULL AND revoked_at IS NULL
-      AND (country IS NULL OR country=$2) AND role IN ('owner','ops','support') LIMIT 1`,[input.owner,ticket.country]))throw new BadRequestException('Choose a support operator assigned to this country.');
-    await db.query(`UPDATE tickets SET state=$2,owner=NULLIF($3,''),priority=$4,team=$5,last_activity_at=now(),
+    if(input.revision!==undefined&&input.revision!==ticket.routing_revision)throw new ConflictException('Ticket routing changed. Reload before saving.');
+    const owner=input.owner.toLowerCase();
+    if(owner&&!(await eligibleAgents(db,ticket.country)).some(a=>a.email===owner))throw new BadRequestException('Choose an active support operator assigned to this country.');
+    await db.query(`UPDATE tickets SET state=$2,owner=NULLIF($3,''),priority=$4,team=$5,last_activity_at=now(),routing_revision=routing_revision+1,
       resolved_at=CASE WHEN $2='resolved' THEN COALESCE(resolved_at,now()) ELSE NULL END WHERE id=$1`,
-      [key,input.state,input.owner,input.priority,input.team]);
+      [key,input.state,owner,input.priority,input.team]);
+    if(owner)await db.query('DELETE FROM ticket_collaborators WHERE ticket_id=$1 AND email=$2',[key,owner]);
+    await ticketEvent(db,ticket,actor.email,'updated',[input.state,input.priority,input.team,owner||'Unassigned'].join(' · '));
+    if(owner!==(ticket.owner||'').toLowerCase())await alertTicketTeam(db,{...ticket,owner},actor.email,id(),'Ticket reassigned',ticket.owner?[ticket.owner]:[]);
     await audit(db,actor.email,'support.updated',ticket.title,ticket.country,ticket.tenant_id);
     return {ok:true};
   });
 }
-export async function saveDraft(store:Store,actor:Actor,key:string,body:string) {
-  const ticket=await one(store,'SELECT * FROM tickets WHERE id=$1',[key]);
-  if(!ticket)throw new NotFoundException('Ticket not found.');
-  requireRole(actor,['ops','support'],ticket.country);
-  const draft=id();
-  await store.transaction(async db=>{
-    await db.query('INSERT INTO support_drafts(id,ticket_id,tenant_id,country,subject,body) VALUES($1,$2,$3,$4,$5,$6)',[draft,key,ticket.tenant_id,ticket.country,actor.subject,body]);
+export const draftInput=z.object({body:z.string().trim().min(1).max(6500),id:z.uuid().optional(),internal:z.boolean().optional(),format:z.enum(['plain','markdown']).optional()});
+export async function saveDraft(store:Store,actor:Actor,key:string,body:string,options:Omit<z.infer<typeof draftInput>,'body'>={}){
+  return store.transaction(async db=>{
+    const ticket=await one(db,'SELECT * FROM tickets WHERE id=$1 FOR UPDATE',[key]);if(!ticket)throw new NotFoundException();
+    requireRole(actor,supportRoles,ticket.country,ticket.tenant_id);
+    if(options.internal&&!can(actor,['ops','support'],ticket.country))throw new ForbiddenException();
+    const draft=options.id||id();
+    const written=await one(db,`INSERT INTO support_drafts(id,ticket_id,tenant_id,country,subject,body,internal,format) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT(id) DO UPDATE SET body=excluded.body,internal=excluded.internal,format=excluded.format,created_at=now()
+      WHERE support_drafts.subject=excluded.subject AND support_drafts.ticket_id=excluded.ticket_id AND support_drafts.internal=excluded.internal RETURNING id`,[draft,key,ticket.tenant_id,ticket.country,actor.subject,body,options.internal||false,options.format||'plain']);
+    if(!written)throw new NotFoundException();
     await audit(db,actor.email,'support.reply_drafted',ticket.title,ticket.country,ticket.tenant_id);
+    return {id:draft,ticketId:key};
   });
-  return {id:draft,ticketId:key};
 }
 export async function inboundReply(store:Store,key:string,req:Request) {
   const provider=await one(store,"SELECT * FROM communication_providers WHERE id=$1 AND channel='email' AND driver='postmark'",[key]);
@@ -132,18 +161,21 @@ export async function inboundReply(store:Store,key:string,req:Request) {
       VALUES($1,$2,$3,$4,$5,$6,false,$7) ON CONFLICT(inbound_ref) DO NOTHING RETURNING id`,[id(),ticket.id,ticket.tenant_id,ticket.country,sender,body,key+':'+data.MessageID]);
     if(inserted.rows.length){
       await db.query(`UPDATE tickets SET last_activity_at=now(),state=CASE WHEN state IN ('resolved','waiting_school') THEN 'open' ELSE state END,resolved_at=NULL WHERE id=$1`,[ticket.id]);
+      await alertTicketTeam(db,ticket,sender,inserted.rows[0].id,'School replied by email');
       await audit(db,sender,'support.email_reply',ticket.title,ticket.country,ticket.tenant_id);
     }
     return {ok:true};
   });
 }
 export async function contentList(db:Database,actor:Actor,country?:string) {
-  const staff=anyOperator(actor);
   if(country&&!actor.memberships.some(m=>!m.country||m.country===country))throw new ForbiddenException();
   const codes=actor.memberships.flatMap(m=>m.country?[m.country]:[]);
   const all=actor.memberships.some(m=>!m.country&&!m.tenant_id);
+  const grants=actor.memberships.filter(m=>!m.tenant_id&&['owner','ops','support'].includes(m.role));
+  const globalSupport=grants.some(m=>!m.country),supportCountries=grants.flatMap(m=>m.country?[m.country]:[]);
   return (await db.query(`SELECT * FROM support_content WHERE (country='' OR ($1::text IS NULL OR country=$1) AND ($2 OR country=ANY($3::text[])))
-    AND ($4 OR published AND kind='article') ORDER BY kind,title LIMIT 200`,[country||null,all,codes,staff])).rows;
+    AND (published AND kind='article' OR $4 OR country=ANY($5::text[]) OR country='' AND $6)
+    ORDER BY kind,title LIMIT 200`,[country||null,all,codes,globalSupport,supportCountries,grants.length>0])).rows;
 }
 export async function saveContent(store:Store,actor:Actor,input:z.infer<typeof contentSchema>) {
   requireRole(actor,input.country?['ops','support']:[],input.country||undefined);

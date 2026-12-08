@@ -2,7 +2,7 @@
 import {useRegistrationLanguage,LanguagePicker} from './registration-language';
 import {useSecurityCheck} from './captcha';
 import {useBrand} from './branding';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {AcceptanceReceipt,LaunchStatus} from './registration-case';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -49,6 +49,14 @@ export function ApplicantWorkspace({access,initial,page}:{access:string;initial:
   const [login,setLogin]=useState(false);
   const [busy,setBusy]=useState(false);
   const [menu,setMenu]=useState(false);
+  const accountMenu=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!menu)return;
+    const outside=(e:PointerEvent)=>{if(!accountMenu.current?.contains(e.target as Node))setMenu(false);};
+    const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMenu(false);accountMenu.current?.querySelector('button')?.focus();}};
+    document.addEventListener('pointerdown',outside);document.addEventListener('keydown',close);
+    return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',close);};
+  },[menu]);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [confirmEnd,setConfirmEnd]=useState(false);
@@ -118,13 +126,10 @@ export function ApplicantWorkspace({access,initial,page}:{access:string;initial:
             {confirmEnd?<div className="applicant-security"><button className="button primary" disabled={busy} onClick={()=>act(async()=>{const r=await api('/v1/applicant/accounts/'+account.id+'/end-sessions',{});if(r.endedCurrent)window.location.assign('/onboarding');else{setConfirmEnd(false);setNotice('All applicant email-link sessions ended.');}})}>{t("Confirm sign-out")}</button><button className="button secondary" onClick={()=>setConfirmEnd(false)}>{t("Cancel")}</button></div>:<button className="button secondary" onClick={()=>setConfirmEnd(true)}>{t("Sign out all sessions")}</button>}</section>;
   else view=detail?<ApplicationPanel key={detail.id} page={page} app={detail} busy={busy} run={act} refresh={refresh} notify={setNotice}/>:noApp;
   return <WorkspaceShell home={href('')} label="SCHOOL ONBOARDING" links={links} current={href(page)} title={current?.label||'Page unavailable'}
-    footer={<div className="user-wrap">
-      {menu&&<div className="profile-menu"><Link className="nav-link" href={href('account')}>{t("Manage profile")}</Link><Link className="nav-link" href={href('security')}>{t("Sign-in & security")}</Link><button onClick={logout}>{t("Sign out")}</button></div>}
-      <button className="user-button" aria-expanded={menu} onClick={()=>setMenu(!menu)}><span className="user-avatar">{name.slice(0,2).toUpperCase()}</span><span><strong>{name}</strong><small>{t("Applicant account")}</small></span><ChevronDown size={14}/></button>
-    </div>}
     actions={<>{data.accounts.length>1?<label className="market-select"><Globe2 size={15}/><select aria-label="Applicant country" value={account?.id} onChange={e=>router.push('/onboarding'+(page?'/'+page:'')+'?account='+encodeURIComponent(e.target.value))}>{data.accounts.map((c:Item)=><option key={c.id} value={c.id}>{flag(c.country)} {c.country}</option>)}</select></label>:account&&<span className="app-market">{flag(account.country)} {account.country}</span>}
       {data.apps.length>1&&<select className="app-switcher" aria-label="Choose application" value={detail?.id} onChange={e=>{params.set('application',e.target.value);router.push('/onboarding'+(page?'/'+page:'')+'?'+params);}}>{data.apps.map((a:Item)=><option key={a.id} value={a.id}>{a.name}</option>)}</select>}
-      <Link className="icon-button" aria-label="My profile" href={href('account')}><CircleUserRound size={20}/></Link></>}>
+      <div className="account-pop" ref={accountMenu} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setMenu(false);}}><button className="account-trigger" aria-label={t("Account menu")} aria-expanded={menu} onClick={()=>setMenu(!menu)}><span className="user-avatar">{name.slice(0,2).toUpperCase()}</span><ChevronDown size={14}/></button>
+        {menu&&<div className="account-panel"><strong>{name}</strong><small>{account?.email}</small><Link href={href('account')}>{t("Manage profile")}</Link><Link href={href('security')}>{t("Sign-in & security")}</Link><button onClick={logout}>{t("Sign out")}</button></div>}</div></>}>
     <div className="app-work">
       <div className="page-head"><div><h1>{current?(page===''?'Application overview':current.label):'Page unavailable'}</h1>{page&&detail&&<p>{detail.name}</p>}</div>{page===''&&<Link className="button secondary" href={href('register')}>{t("Register a school")} <ArrowUpRight size={15}/></Link>}</div>
       {feedback}

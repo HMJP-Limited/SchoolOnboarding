@@ -2,9 +2,9 @@ import {maintainRegistrations} from './registration-lifecycle';
 import {remindExpiries} from './intake-documents';
 import { pathToFileURL } from 'node:url';
 import { type Store, Store as DatabaseStore, one } from './db';
-import { deliverIntegrationWebhook } from './integration-operations';
+import { deliverIntegrationWebhook,PausedDelivery,PermanentDelivery,RetryDelivery } from './integration-operations';
 import { applyAgreement, issueInvoice } from './billing';
-import { audit, changed, job } from './events';
+import { audit, changed, job,notify } from './events';
 import { sendCommunication } from './communications';
 import {reconcileTasks} from './work-queue';
 import {queueDueReports} from './report-schedules';
@@ -31,6 +31,8 @@ export function startWorker(store:Store) {
       }
       const row=await one(store,`WITH ready AS (
         SELECT id FROM jobs WHERE kind IN ('email','text','whatsapp','webhook','report-export') AND ((state='pending' AND available_at<=now()) OR (state='running' AND claimed_at<now()-interval '2 minutes'))
+        AND (kind<>'webhook' OR NOT EXISTS(SELECT 1 FROM webhook_endpoints e WHERE e.id=jobs.webhook_endpoint AND e.paused)
+          AND (webhook_endpoint IS NOT NULL OR NOT EXISTS(SELECT 1 FROM deployments d WHERE d.id=jobs.payload->>'deploymentId' AND d.webhook_paused)))
         ORDER BY available_at FOR UPDATE SKIP LOCKED LIMIT 1)
         UPDATE jobs SET state='running',attempts=attempts+1,claimed_at=now() FROM ready WHERE jobs.id=ready.id RETURNING jobs.*`);
       if(!row) return;
@@ -42,11 +44,21 @@ export function startWorker(store:Store) {
         } else {
           await deliverIntegrationWebhook(store,row);
         }
-        await store.query("UPDATE jobs SET state='delivered',error=NULL WHERE id=$1 AND attempts=$2",[row.id,row.attempts]);
+        await store.query("UPDATE jobs SET state='delivered',error=NULL WHERE id=$1 AND attempts=$2 AND state='running'",[row.id,row.attempts]);
       } catch(e) {
-        const delay=Math.min(3600,15*2**Math.min(row.attempts,9));
-        await store.query(`UPDATE jobs SET state=$3,error=$4,available_at=now()+($5::int*interval '1 second') WHERE id=$1 AND attempts=$2`,
-          [row.id,row.attempts,row.attempts<8?'pending':'failed',['email','text','whatsapp'].includes(row.kind)?'Provider delivery failed':e instanceof Error?e.message.slice(0,180):'Delivery failed',delay]);
+        if(e instanceof PausedDelivery){
+          await store.query("UPDATE jobs SET state='pending',attempts=attempts-1,claimed_at=NULL WHERE id=$1 AND attempts=$2 AND state='running'",[row.id,row.attempts]);return;
+        }
+        const exhausted=row.attempts>=8||e instanceof PermanentDelivery;
+        const delay=Math.max(e instanceof RetryDelivery?e.seconds:0,Math.min(3600,15*2**Math.min(row.attempts,9))+(row.kind==='webhook'?Math.floor(Math.random()*15):0));
+        await store.transaction(async db=>{
+          const update=await db.query(`UPDATE jobs SET state=$3,error=$4,available_at=now()+($5::int*interval '1 second') WHERE id=$1 AND attempts=$2 AND state='running' RETURNING id`,
+            [row.id,row.attempts,exhausted?'failed':'pending',['email','text','whatsapp'].includes(row.kind)?'Provider delivery failed':e instanceof Error?e.message.slice(0,180):'Delivery failed',delay]);
+          if(update.rows.length&&exhausted&&row.kind==='webhook'){
+            const recipients=(await db.query("SELECT DISTINCT email FROM effective_memberships WHERE subject IS NOT NULL AND revoked_at IS NULL AND tenant_id IS NULL AND role IN ('ops','owner') AND (country=$1 OR country IS NULL)",[row.country])).rows;
+            for(const r of recipients)await notify(db,'webhook-failed:'+row.id+':'+r.email,r.email,'Webhook delivery needs attention',row.payload.type+' · '+row.country+'\n'+(process.env.PUBLIC_URL||'http://localhost:3000')+'/webhooks/deliveries/'+row.id,row.country);
+          }
+        });
         if(row.attempts>=8&&row.kind==='report-export') await store.query("UPDATE report_exports SET state='failed',error='Export failed' WHERE id=$1 AND state<>'ready'",[row.payload.id]);
         if(row.attempts>=8&&(['email','text','whatsapp'].includes(row.kind))) await store.query("UPDATE communication_deliveries SET state='failed' WHERE job_id=$1 AND state='retrying'",[row.id]);
       }

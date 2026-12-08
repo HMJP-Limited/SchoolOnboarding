@@ -18,6 +18,7 @@ const roles:Record<string,[string,string]>={
 type Run=(path:string,body:unknown,message?:string)=>Promise<Item>;
 export function TeamPage({data,tenant,run,show}:{data:Item;tenant?:string;run:Run;show:(value:ModalData)=>void}){
   const [result,setResult]=useState<Item>();
+  const [department,setDepartment]=useState(''),[roleFilter,setRoleFilter]=useState('');
   const [search,setSearch]=useState(''),[status,setStatus]=useState('all');
   const [error,setError]=useState(''),[notice,setNotice]=useState('');
   const [inviting,setInviting]=useState(false),[busy,setBusy]=useState(false);
@@ -31,7 +32,7 @@ export function TeamPage({data,tenant,run,show}:{data:Item;tenant?:string;run:Ru
     api(root).then(value=>{if(alive){setResult(value);setError('');}}).catch(e=>{if(alive)setError(e.message);});
     return ()=>{alive=false;};
   },[root,revision]);
-  const available=(result?.members||[]).filter((m:Item)=>(status==='all'||m.status===status)&&m.email.toLowerCase().includes(search.toLowerCase()));
+  const available=(result?.members||[]).filter((m:Item)=>(status==='all'||m.status===status)&&(!department||m.department===department)&&(!roleFilter||m.role===roleFilter)&&[m.email,m.display_name,m.employee_code,m.department].some(v=>v?.toLowerCase().includes(search.toLowerCase())));
   async function invite(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=new FormData(e.currentTarget);
     setBusy(true);setError('');setNotice('');setLinks([]);
@@ -71,6 +72,7 @@ export function TeamPage({data,tenant,run,show}:{data:Item;tenant?:string;run:Ru
     {error&&<p className="error" role="alert">{error}</p>}
     {notice&&<p className="settings-success" role="status"><Mail size={16}/>{notice}</p>}
     {links.length>0&&<div className="notice"><strong>Demo invitation links</strong>{links.map(item=><div key={item.email}><a className="link-button" href={item.invitationUrl}>{item.email}</a></div>)}</div>}
+    {result&&!tenant&&<div className="ops-metrics">{[['Active staff',result.members.filter((m:Item)=>m.status==='active')],['Pending invitations',result.members.filter((m:Item)=>m.status==='invited')],['Awaiting induction',result.members.filter((m:Item)=>m.status==='active'&&!m.induction_at)]].map(([label,list])=><div className="card" key={label as string}><span>{label as string}</span><strong>{new Set((list as Item[]).map(m=>m.email)).size}</strong></div>)}</div>}
     {result&&<div className="admin-editor">
       <div className="admin-stack">
         <AccessGroups root={root} tenant={tenant} roles={roleList} members={result.members} countries={data.countries}/>
@@ -84,12 +86,14 @@ export function TeamPage({data,tenant,run,show}:{data:Item;tenant?:string;run:Ru
             <div className="dialog-actions"><button type="button" className="button secondary" onClick={()=>setInviting(false)}>Cancel</button><button className="button primary" disabled={busy}><Mail size={15}/>Send invitations</button></div>
           </form></section>}
         <section className="card admin-panel"><div className="card-head"><div><h2>{tenant?'School users':'Team members'}</h2><p>Manage active access and pending invitations.</p></div><span className="metric-icon mint"><Users size={18}/></span></div>
-          <div className="table-tools admin-filters"><SearchField value={search} onChange={setSearch} placeholder="Search by email…"/>
-            <select aria-label="Team member status" value={status} onChange={e=>setStatus(e.target.value)}>
+          <div className="table-tools admin-filters"><SearchField value={search} onChange={setSearch} placeholder="Search people…"/>
+            <select aria-label="Filter access level" value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="">All access levels</option>{roleList.map(([key,[label]])=><option key={key} value={key}>{label}</option>)}</select>
+            {!tenant&&<select aria-label="Filter department" value={department} onChange={e=>setDepartment(e.target.value)}><option value="">All departments</option>{Array.from(new Set<string>(result.members.map((m:Item)=>m.department).filter(Boolean))).sort().map(d=><option key={d}>{d}</option>)}</select>}
+            <select aria-label="Team member status"  value={status} onChange={e=>setStatus(e.target.value)}>
               <option value="all">All statuses</option><option value="active">Active</option><option value="invited">Invited</option><option value="expired">Expired</option><option value="revoked">Revoked</option>
             </select></div>
           {available.length?<Table head={['Member','Access level',...(!tenant?['Scope']:[]),'Status','Actions']}>{available.map((m:Item)=><tr key={m.id}>
-            <td><div className="record"><Avatar name={m.email}/><span><strong>{m.email}</strong><small>{m.me?'You':m.status==='invited'?'Expires '+date(m.invite_expires):'Added '+date(m.created_at)}</small></span></div></td>
+            <td><div className="record"><Avatar name={m.display_name||m.email}/><span><strong>{tenant?(m.display_name||m.email):<Link href={'/staff/'+m.id}>{m.display_name||m.email}</Link>}</strong>{m.display_name&&<small>{m.email}</small>}{m.department&&<small>{m.department} {m.employee_code&&' · '+m.employee_code}</small>}<small>{m.me?'You':m.status==='invited'?'Expires '+date(m.invite_expires):'Added '+date(m.created_at)}</small></span></div></td>
             <td>{roles[m.role]?.[0]||m.role}</td>{!tenant&&<td>{m.country?<Country code={m.country}/>: 'Company-wide'}</td>}
             <td><Badge value={m.status}/></td><td><div className="inline-tools">
               {m.status!=='active'&&<button type="button" className="button secondary small" disabled={busy} onClick={()=>void resend(m)}>{m.status==='revoked'?'Reinvite':'Resend'}</button>}

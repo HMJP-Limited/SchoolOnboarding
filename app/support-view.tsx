@@ -1,6 +1,8 @@
 'use client';
 import { useEffect,useState,type FormEvent } from 'react';
 import Link from 'next/link';
+import {RichMessage,TicketComposer,MarkdownEditor} from './support-editor';
+import {TicketTeamPanel} from './ticket-team';
 import { ArrowLeft,ArrowRight,BookOpen,Clock,Headphones,MessageSquare,Paperclip,Plus,Send } from 'lucide-react';
 import { api,Badge,Control,Country,date,Empty,SearchField,Table,title,type Item,type ModalData } from './components';
 import type { actions as actionFactory } from './actions';
@@ -11,9 +13,10 @@ type Show=(modal:ModalData)=>void;
 const teams=['General','Billing','Onboarding','Technical'];
 const states=['open','in_progress','waiting_school','resolved'];
 const choices=(items:string[])=>items.map(value=>({value,label:title(value)}));
-const timestamp=(value:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
+
 
 export function Support({data,country,countryName,actions,ticketId,run,show}:{data:Item;country:string;countryName:(value:string)=>string;actions:Actions;ticketId?:string;run:Run;show:Show}) {
+  const timestamp=(value:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:data.actor.timezone||undefined,timeZoneName:'short'}).format(new Date(value));
   const [search,setSearch]=useState('');
   const [state,setState]=useState('all');
   const [team,setTeam]=useState('');
@@ -24,16 +27,13 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
   const [detail,setDetail]=useState<Item>();
   const [entries,setEntries]=useState<Item[]>([]);
   const [error,setError]=useState('');
-  const [reply,setReply]=useState('');
-  const [internal,setInternal]=useState(false);
-  const [draftId,setDraftId]=useState<string>();
-  const [busy,setBusy]=useState(false);
+  const [editing,setEditing]=useState<Item|null>(null);
   const [refreshCount,refresh]=useState(0);
   const staff=data.actor.owner||data.actor.memberships.some((m:Item)=>['ops','support'].includes(m.role)&&(!m.country||!country||m.country===country));
   const item=detail?.ticket.id===ticketId?detail?.ticket:undefined;
-  const canAssign=staff&&item&&(data.actor.owner||data.actor.memberships.some((m:Item)=>['ops','support'].includes(m.role)&&(!m.country||m.country===item.country)));
+  const canAssign=!!detail?.team&&!!item;
   const filter=new URLSearchParams({q:search,state,offset:String(page*30),...(country?{country}:{}),...(team?{team}:{}),
-    ...(assignee==='mine'?{owner:data.actor.email}:assignee==='unassigned'?{owner:''}:{})}).toString();
+    ...(assignee==='mine'?{owner:data.actor.email}:assignee==='unassigned'?{owner:''}:assignee==='participating'?{participating:'me'}:{})}).toString();
   const contentPath='/v1/support-content'+(country?'?country='+country:'');
   useEffect(()=>{
     let current=true;
@@ -49,59 +49,33 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
     api<Item[]>(contentPath).then(value=>{if(current)setEntries(value);}).catch(e=>{if(current)setError(e.message);});
     return ()=>{current=false;};
   },[contentPath,refreshCount]);
-  useEffect(()=>{setReply('');setInternal(false);setDraftId(undefined);},[ticketId]);
-  function createContent(existing?:Item) {
-    show({title:existing?'Edit help content':'Create help content',fields:[
-      {name:'country',label:'Country scope',value:existing?.country??country,options:[...(data.actor.owner?[{value:'',label:'Company-wide'}]:[]),...data.countries.map((m:Item)=>({value:m.code,label:m.name}))]},
-      {name:'kind',label:'Content type',value:existing?.kind,options:[{value:'article',label:'Help article'},{value:'template',label:'Canned response'}]},
-      {name:'title',label:'Title',required:true,value:existing?.title,full:true},{name:'body',label:'Content',value:existing?.body,type:'textarea',full:true,required:true},
-      {name:'published',label:'Published',value:existing?.published??true,type:'checkbox'},
-    ],onSubmit:async values=>{await run('/v1/support-content',{...values,id:existing?.id},'Support content saved.');refresh(x=>x+1);}});
-  }
-  async function submitReply(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault();if(!reply.trim())return;
-    setBusy(true);setError('');
-    try{await run('/v1/tickets/'+ticketId+'/reply',{body:reply,internal,draftId},internal?'Internal note added.':'Reply sent.');setReply('');setDraftId(undefined);refresh(x=>x+1);}
-    catch(e){setError((e as Error).message);}finally{setBusy(false);}
-  }
-  async function attach(file:File) {
-    setError('');
-    try{
-      if(file.size>2*1024*1024)throw new Error('Files must be 2 MB or smaller.');
-      const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
-      await run('/v1/tickets/'+item?.id+'/attachment',{filename:file.name,type:file.type,data,internal},'Attachment uploaded.');refresh(x=>x+1);
-    }catch(e){setError((e as Error).message);}
-  }
+  function createContent(existing?:Item){setEditing(existing||{country:country||(data.actor.owner?'':data.countries[0]?.code),kind:'article',title:'',body:'',published:true});}
+  if(editing)return <><div className="page-head"><div><h1>{editing.id?'Edit help content':'Create help content'}</h1></div></div><form className="card padded admin-stack" onSubmit={async e=>{e.preventDefault();try{await run('/v1/support-content',editing,'Support content saved.');setEditing(null);refresh(x=>x+1);setError('');}catch(err){setError((err as Error).message);}}}>
+    <label className="field"><span>Country scope</span><select disabled={!!editing.id} value={editing.country} onChange={e=>setEditing({...editing,country:e.target.value})}>{data.actor.owner&&<option value="">Company-wide</option>}{data.countries.map((c:Item)=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
+    <label className="field"><span>Content type</span><select value={editing.kind} onChange={e=>setEditing({...editing,kind:e.target.value})}><option value="article">Help article</option><option value="template">Canned response</option></select></label>
+    <label className="field"><span>Title</span><input required maxLength={160} value={editing.title} onChange={e=>setEditing({...editing,title:e.target.value})}/></label>
+    <MarkdownEditor label="Content" value={editing.body} onChange={body=>setEditing({...editing,body})} max={12000}/>
+    <label><input type="checkbox" checked={editing.published} onChange={e=>setEditing({...editing,published:e.target.checked})}/> Published</label>
+    {error&&<p className="error" role="alert">{error}</p>}<div className="inline-tools"><button className="button primary" disabled={!editing.body.trim()}>Save content</button><button type="button" className="button secondary" onClick={()=>setEditing(null)}>Cancel</button></div></form></>;
   if(ticketId)return <><Link href="/support" className="back"><ArrowLeft size={16}/>Support inbox</Link>
     {error&&<p className="error" role="alert">{error}</p>}{item?<><div className="page-head"><div><h1>{item.title}</h1><p>{countryName(item.country)} · Opened {date(item.created_at)}</p></div>
       <div className="page-actions"><Badge value={item.state}/>{canAssign&&<button className="button secondary" onClick={()=>show({
         title:'Manage ticket',fields:[{name:'state',label:'Status',value:item.state,options:choices(states)},
-          {name:'team',label:'Team',value:item.team,options:choices(teams)},{name:'owner',label:'Assigned operator email',value:item.owner||''},
+          {name:'team',label:'Team',value:item.team,options:choices(teams)},
           {name:'priority',label:'Priority',value:item.priority,options:choices(['normal','high','urgent'])}],
-        onSubmit:async values=>{await run('/v1/tickets/'+item.id+'/update',values,'Ticket updated.');refresh(x=>x+1);},
+        onSubmit:async values=>{await run('/v1/tickets/'+item.id+'/update',{...values,owner:item.owner||'',revision:item.routing_revision},'Ticket updated.');refresh(x=>x+1);},
       })}>Manage ticket</button>}</div></div>
       <div className="ticket-layout"><section className="card"><div className="card-head"><div><h2>Conversation</h2><p>Replies and attachments for this ticket.</p></div><span className="metric-icon mint"><MessageSquare size={18}/></span></div>
         <div className="thread">{detail?.messages.map((message:Item)=><article className={message.internal?'private-note':''} key={message.id}>
-          <div><strong>{message.author}</strong><small>{timestamp(message.created_at)}{message.internal?' · Internal note':''}</small></div><p className="preserve">{message.body}</p>
+          <div><strong>{message.author}</strong><small>{timestamp(message.created_at)}{message.internal?' · Internal note':''}</small></div><RichMessage body={message.body} format={message.format}/>
         </article>)}{detail?.attachments.map((file:Item)=><a key={file.id} href={'/api/v1/attachments/'+file.id}><Paperclip size={14}/> {file.filename}</a>)}</div>
-        <form className="reply-composer" onSubmit={submitReply}>
-          <label className="field"><span>{internal?'Internal note':'Reply to conversation'}</span><textarea rows={4} value={reply} onChange={event=>setReply(event.target.value)} required maxLength={6500}/></label>
-          {canAssign&&<div className="inline-tools settings-space">
-            <label className="check-list"><input type="checkbox" checked={internal} onChange={event=>setInternal(event.target.checked)}/> Internal note</label>
-            <select aria-label="Insert canned response" className="composer-select" value="" onChange={event=>{const entry=entries.find(e=>e.id===event.target.value);if(entry)setReply(v=>v+(v?'\n\n':'')+entry.body);}}>
-              <option value="">Insert saved response</option>{entries.filter(e=>e.kind==='template'&&e.published&&(!e.country||e.country===item.country)).map(e=><option key={e.id} value={e.id}>{e.title}</option>)}</select>
-            {!!detail?.drafts.length&&<select className="composer-select" aria-label="Load saved draft" value="" onChange={event=>{const draft=detail?.drafts.find((d:Item)=>d.id===event.target.value);if(draft){setReply(draft.body);setDraftId(draft.id);}}}>
-              <option value="">Load MCP draft</option>{detail?.drafts.map((d:Item)=><option key={d.id} value={d.id}>{d.body.slice(0,50)}</option>)}</select>}
-          </div>}
-          <div className="dialog-actions"><label className="button secondary upload"><Paperclip size={15}/>Attach file<input type="file" aria-label="Attach file" accept=".pdf,.png,.jpg,.jpeg" onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void attach(file);}}/></label>
-            <button className="button primary" disabled={busy||!reply.trim()}><Send size={15}/>{internal?'Save note':'Send reply'}</button>
-          </div>
-        </form>
+        <TicketComposer key={item.id} ticket={item} staff={!!canAssign} drafts={detail?.drafts||[]} entries={entries} refresh={()=>refresh(x=>x+1)}/>
       </section><section className="card ticket-meta"><div className="card-head"><h2>Ticket details</h2><Clock size={18}/></div>
         <dl>{[['Team',item.team],['Assigned to',item.owner||'Unassigned'],['Priority',title(item.priority)],
           ['First response due',item.due_at?timestamp(item.due_at):'—'],['First response',item.first_response_at?timestamp(item.first_response_at):'Awaiting reply'],
           ['Resolution due',item.resolution_due_at?timestamp(item.resolution_due_at):'—'],['Resolved',item.resolved_at?timestamp(item.resolved_at):'—'],
         ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        {canAssign&&detail?.team&&<TicketTeamPanel ticket={item} team={detail.team} email={data.actor.email} refresh={()=>refresh(x=>x+1)}/>}
         {item.escalated_at&&<p className="notice">Escalated after an SLA deadline.</p>}
       </section></div></>:<Empty text={error?'Ticket could not be loaded.':'Loading ticket…'}/>}</>;
   return <>
@@ -113,13 +87,13 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
     {mode==='help'?<div className="market-grid">{entries.length?entries.filter(e=>staff||e.kind==='article').map(e=><section className="card country-card" key={e.id}>
       <div className="country-card-top"><span className="metric-icon mint"><BookOpen size={18}/></span><div><h2>{e.title}</h2><p>{e.kind==='article'?'Help article':'Canned response'} · {e.country?countryName(e.country):'All countries'}</p></div></div>
       <p className="preserve help-excerpt">{e.body}</p>
-      <div className="inline-tools settings-space"><button className="button secondary small" onClick={()=>show({title:e.title,detail:<p className="preserve">{e.body}</p>,cancel:'Close'})}>Read</button>
+      <div className="inline-tools settings-space"><button className="button secondary small" onClick={()=>show({title:e.title,detail:<RichMessage body={e.body}/>,cancel:'Close'})}>Read</button>
         {staff&&(e.country||data.actor.owner)&&<button className="button secondary small" onClick={()=>createContent(e)}>Edit</button>}</div>
     </section>):<Empty text="No help articles published yet."/>}</div>:<section className="card">
       <div className="table-tools inbox-tools"><SearchField value={search} onChange={value=>{setSearch(value);setPage(0);}} placeholder="Search tickets and replies…"/>
         <select aria-label="Ticket status" value={state} onChange={event=>{setState(event.target.value);setPage(0);}}><option value="all">All statuses</option>{choices(states).map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>
         {staff&&<><select aria-label="Team" value={team} onChange={event=>{setTeam(event.target.value);setPage(0);}}><option value="">All teams</option>{teams.map(value=><option key={value}>{value}</option>)}</select>
-          <select aria-label="Ticket assignment" value={assignee} onChange={event=>{setAssignee(event.target.value);setPage(0);}}><option value="all">All assignments</option><option value="mine">Assigned to me</option><option value="unassigned">Unassigned</option></select></>}
+          <select aria-label="Ticket assignment" value={assignee} onChange={event=>{setAssignee(event.target.value);setPage(0);}}><option value="all">All assignments</option><option value="mine">Assigned to me</option><option value="participating">My ticket team</option><option value="unassigned">Unassigned</option></select></>}
       </div>
       {queue.items.length?<Table head={['Ticket','Country','Team','Priority','Next deadline','Status','']}>{queue.items.map((row:Item)=><tr key={row.id}><td><Link className="record" href={'/support/'+row.id}>
         <span className="metric-icon mint"><Headphones size={16}/></span><span><strong>{row.title}</strong><small>{row.school_name}</small></span>

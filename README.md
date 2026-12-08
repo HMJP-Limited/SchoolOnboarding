@@ -93,6 +93,15 @@ School owners and administrators can publish contacts for students and families 
 
 School representatives can invite named collaborators, authorize agreements, resume document uploads and request registration for a network of institutions. Reviewers verify the institution against an independent source and handle existing-school claims. After approval the school can track its country- and sector-specific SIS handoff. [School and reviewer guide](docs/registration-workspace.md)
 
+## Staff, support and webhooks
+
+- **Company staff** lets owners invite operators, manage direct and group-based access, record a staff number, department, reporting line and induction, and review each person’s open support work. Offboarding revokes company grants and lets the owner hand open tickets to an eligible successor or return them to the queue.
+- **The header account menu** opens personal details, time zone, notification preferences, access and security, guides and sign-out. Applicant accounts open their country-specific profile and security pages.
+- **Support** gives each ticket an owner and collaborators. Staff can claim, hand off, release or leave a ticket and review the assignment history. The editor supports formatting, preview, private drafts, saved responses and attachments. Files are shared immediately with the audience selected in the composer.
+- **Webhooks** manages the primary SIS receiver and additional subscriptions per country and institution deployment. Owners configure approved HTTPS destinations, select topics, send tests, pause delivery and rotate signing keys. The delivery log shows the event payload, individual attempts and transport results. Owners and country operations staff can replay a delivery.
+
+Webhook delivery is at least once. Verify the timestamp and HMAC over the raw body, deduplicate by event ID, and use the tenant revision when applying changes. Rotation signs with the current key and also supplies a previous-key signature for 24 hours. Paused subscriptions retain queued events. Owners can retire a paused additional subscription to cancel its queue and retain delivery history. Transient failures retry up to eight attempts. Terminal failures create an email notification for eligible operations staff. Configure `APPROVED_INTEGRATION_HOSTS`, `PROVIDER_MASTER_KEY`, the worker and an email transport before connecting production receivers. See the [integration contract](reference/openapi.yaml) and [reference receiver](reference/consumer.ts).
+
 ## Run the demo
 
 Install Node.js 24 and use two terminals from this directory.

@@ -323,7 +323,7 @@ export async function snapshot(store: Store, actor: Actor, country?: string, sch
   const visibleTickets=tickets.rows.filter(canSeeSupport);
   const visiblePayments=payments.rows.filter(p=>can(actor,['finance'],p.country));
   return {
-    institutionTypes:operator?await schoolTypes(store):[],totals,reviewQueue:reviewQueue.rows,actor:{ email:actor.email,owner:globalOwner(actor),operator,memberships:actor.memberships,demo },
+    institutionTypes:operator?await schoolTypes(store):[],totals,reviewQueue:reviewQueue.rows,actor:{ ...(await one(store,'SELECT display_name AS "displayName",timezone FROM portal_user_profiles WHERE subject=$1',[actor.subject])),email:actor.email,owner:globalOwner(actor),operator,memberships:actor.memberships,demo },
     countries:markets.rows.map(m=>globalOwner(actor)?m:{...m,config:{...m.config,pilotEmails:undefined}}),
     deployments:deployments.rows.map(d=>globalOwner(actor)?d:{id:d.id,country:d.country,education_sector:d.education_sector,label:d.label,region:d.region,
       portal_url:tenants.rows.some(t=>t.deployment_id===d.id && actor.memberships.some(m=>m.tenant_id===t.id) && ['active','trialing','grace'].includes(schoolStatus(t)) && grants.rows.some(g=>g.tenant_id===t.id&&g.enabled&&g.readiness==='ready'))?d.portal_url:undefined}),

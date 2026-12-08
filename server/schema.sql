@@ -648,3 +648,50 @@ INSERT INTO registration_dossiers(case_id,requires_check,verified_at,started_at,
     CASE WHEN c.state IN ('started','submitted','invited') THEN c.updated_at END
   FROM admission_cases c LEFT JOIN applications a ON a.id=c.application_id
   WHERE NOT EXISTS(SELECT 1 FROM registration_dossiers d WHERE d.case_id=c.id) ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS portal_user_profiles (
+  subject text PRIMARY KEY,display_name text NOT NULL DEFAULT '',job_title text NOT NULL DEFAULT '',
+  timezone text NOT NULL DEFAULT 'UTC',ticket_updates boolean NOT NULL DEFAULT true,
+  revision integer NOT NULL DEFAULT 1,updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS staff_records (
+  email text PRIMARY KEY,employee_code text,department text NOT NULL DEFAULT '',manager_email text,start_date date,
+  induction_at timestamptz,reviewed_at timestamptz,reviewed_by text,revision integer NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS staff_employee_code ON staff_records(lower(employee_code)) WHERE employee_code IS NOT NULL;
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS routing_revision integer NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS ticket_collaborators (
+  ticket_id text NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,email text NOT NULL,added_by text NOT NULL,added_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(ticket_id,email)
+);
+CREATE INDEX IF NOT EXISTS ticket_collaborators_email ON ticket_collaborators(email,ticket_id);
+CREATE TABLE IF NOT EXISTS ticket_activity (
+  id text PRIMARY KEY,ticket_id text NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,actor text NOT NULL,action text NOT NULL,
+  detail text NOT NULL,created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ticket_activity_history ON ticket_activity(ticket_id,created_at);
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS format text NOT NULL DEFAULT 'plain';
+ALTER TABLE support_drafts ADD COLUMN IF NOT EXISTS internal boolean NOT NULL DEFAULT false;
+ALTER TABLE support_drafts ADD COLUMN IF NOT EXISTS format text NOT NULL DEFAULT 'plain';
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS webhook_paused boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS webhook_endpoints (
+  id text PRIMARY KEY,deployment_id text NOT NULL REFERENCES deployments(id),label text NOT NULL,url text NOT NULL,
+  topics jsonb NOT NULL,paused boolean NOT NULL DEFAULT false,signing_ref text NOT NULL,previous_ref text,previous_until timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),revision integer NOT NULL DEFAULT 1
+);
+ALTER TABLE webhook_endpoints ADD COLUMN IF NOT EXISTS retired_at timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS webhook_endpoint_destination ON webhook_endpoints(deployment_id,url) WHERE retired_at IS NULL;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS webhook_endpoint text REFERENCES webhook_endpoints(id);
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS webhook_destination text;
+CREATE INDEX IF NOT EXISTS webhook_endpoint_jobs ON jobs(webhook_endpoint,state) WHERE kind='webhook';
+
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS webhook_revision integer NOT NULL DEFAULT 0;
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS webhook_previous_ref text;
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS webhook_previous_until timestamptz;
+-- Pin existing deliveries before the first destination change on an upgraded installation.
+UPDATE jobs j SET webhook_destination=coalesce(d.webhook_url,'') FROM deployments d WHERE j.kind='webhook'
+  AND j.webhook_endpoint IS NULL AND j.webhook_destination IS NULL AND j.payload->>'deploymentId'=d.id AND j.country=d.country;
+
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS client_key text;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_outcome text;
+CREATE UNIQUE INDEX IF NOT EXISTS ticket_reply_client ON messages(ticket_id,client_key) WHERE client_key IS NOT NULL;

@@ -20,7 +20,9 @@ export async function deliverReferenceHandoff(origin,school,token){
     for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('Reference consumer did not start');if(await fetch(endpoint+'/health').then(r=>r.ok).catch(()=>false))break;await delay(75);}
     const timestamp=String(Math.floor(Date.now()/1000)),body=JSON.stringify({type:'tenant.created',tenantId:school.id,country:school.country,educationSector:school.educationSector,deploymentId:school.deploymentId,revision:school.revision});
     const headers={'content-type':'application/json','x-event-timestamp':timestamp,'x-event-signature':createHmac('sha256',secret).update(timestamp+'.'+body).digest('hex')};
-    for(let i=0;i<2;i++)assert.equal((await fetch(endpoint+'/events',{method:'POST',headers,body})).status,200);
+    for(const signatures of [headers,{...headers,'x-event-signature':'0'.repeat(64),'x-event-signature-previous':headers['x-event-signature']}]){
+      assert.equal((await fetch(endpoint+'/events',{method:'POST',headers:signatures,body})).status,200);
+    }
     const files=await readdir(dir);assert.equal(files.length,1);assert.equal(JSON.parse(await readFile(join(dir,files[0]),'utf8')).id,school.id);
   }finally{if(child.exitCode===null){const ended=new Promise(r=>child.once('exit',r));child.kill();await ended;}await rm(dir,{recursive:true,force:true});}
 }

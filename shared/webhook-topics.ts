@@ -1,0 +1,1 @@
+export const webhookTopics=['tenant.created','tenant.updated','tenant.access.changed','tenant.brand.changed','tenant.campus.changed','tenant.contacts.changed','tenant.entitlements.changed','tenant.grace.extended','tenant.location.changed','tenant.placement.changed','tenant.placement.removed','tenant.provisioning.changed','tenant.provisioning.requested'] as const;

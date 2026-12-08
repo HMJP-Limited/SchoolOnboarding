@@ -283,6 +283,36 @@
       }
     },
     {
+      "name": "attest_staff_access",
+      "description": "Record an administrative review of current staff access. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          }
+        },
+        "required": [
+          "memberId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage"
+      }
+    },
+    {
       "name": "classify_school",
       "description": "Set education system and deployment. Required scope schoolops.manage. Operator roles owner, ops. Country and record permissions apply.",
       "inputSchema": {
@@ -1104,6 +1134,81 @@
         "owner": "Manage",
         "ops": "Manage",
         "support": "Manage"
+      }
+    },
+    {
+      "name": "create_webhook_endpoint",
+      "description": "Create a scoped destination and obtain its one-time signing secret. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "object",
+            "properties": {
+              "deployment": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 150
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 1800,
+                "format": "uri"
+              },
+              "topics": {
+                "minItems": 1,
+                "maxItems": 13,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "*",
+                    "tenant.created",
+                    "tenant.updated",
+                    "tenant.access.changed",
+                    "tenant.brand.changed",
+                    "tenant.campus.changed",
+                    "tenant.contacts.changed",
+                    "tenant.entitlements.changed",
+                    "tenant.grace.extended",
+                    "tenant.location.changed",
+                    "tenant.placement.changed",
+                    "tenant.placement.removed",
+                    "tenant.provisioning.changed",
+                    "tenant.provisioning.requested"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "deployment",
+              "name",
+              "url",
+              "topics"
+            ]
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage"
       }
     },
     {
@@ -1950,10 +2055,19 @@
                   "pending",
                   "running",
                   "delivered",
-                  "failed"
+                  "failed",
+                  "cancelled"
                 ]
               },
               "deployment": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "endpoint": {
+                "type": "string",
+                "maxLength": 180
+              },
+              "q": {
                 "type": "string",
                 "maxLength": 120
               },
@@ -2313,6 +2427,36 @@
       "access": {
         "owner": "Read",
         "ops": "Read"
+      }
+    },
+    {
+      "name": "get_staff_record",
+      "description": "Read employment details, access grants, workload and review status. Required scope schoolops.read. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          }
+        },
+        "required": [
+          "memberId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.read",
+      "access": {
+        "owner": "Read"
       }
     },
     {
@@ -3918,6 +4062,40 @@
       }
     },
     {
+      "name": "list_webhook_endpoints",
+      "description": "Read webhook subscriptions, pause state and delivery counts. Required scope schoolops.read. Operator roles owner, ops, finance, support. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "type": "object",
+            "properties": {
+              "country": {
+                "type": "string",
+                "pattern": "^[A-Z]{2}$"
+              }
+            }
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.read",
+      "access": {
+        "owner": "Read",
+        "ops": "Read",
+        "finance": "Read",
+        "support": "Read"
+      }
+    },
+    {
       "name": "manage_company_access_group",
       "description": "Manage company access groups. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
       "inputSchema": {
@@ -4352,6 +4530,75 @@
       }
     },
     {
+      "name": "manage_ticket_team",
+      "description": "Claim, hand off, release, add or remove collaborators using the routing revision. Required scope schoolops.manage. Operator roles owner, ops, support. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ticketId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "assign",
+                  "release",
+                  "add",
+                  "remove",
+                  "leave"
+                ]
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 254,
+                "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              "reason": {
+                "default": "",
+                "type": "string",
+                "maxLength": 700
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "action",
+              "revision"
+            ]
+          }
+        },
+        "required": [
+          "ticketId",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage",
+        "ops": "Manage",
+        "support": "Manage"
+      }
+    },
+    {
       "name": "message_registration_contact",
       "description": "Send a message to the registration case workspace. Required scope schoolops.manage. Operator roles owner, ops. Country and record permissions apply.",
       "inputSchema": {
@@ -4394,6 +4641,70 @@
       "access": {
         "owner": "Manage",
         "ops": "Manage"
+      }
+    },
+    {
+      "name": "offboard_company_staff",
+      "description": "Revoke all company grants and route open support work after confirming the staff email. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 600
+              },
+              "successor": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "confirmEmail": {
+                "type": "string",
+                "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              }
+            },
+            "required": [
+              "reason",
+              "successor",
+              "confirmEmail"
+            ]
+          }
+        },
+        "required": [
+          "memberId",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage"
       }
     },
     {
@@ -5619,6 +5930,50 @@
       }
     },
     {
+      "name": "retire_webhook_endpoint",
+      "description": "Retire a paused additional subscription and cancel its queued deliveries. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "endpointId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "revision"
+            ]
+          }
+        },
+        "required": [
+          "endpointId",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage"
+      }
+    },
+    {
       "name": "retry_delivery_job",
       "description": "Retry a failed communication or webhook job. Required scope schoolops.manage. Operator roles owner, ops. Country and record permissions apply.",
       "inputSchema": {
@@ -5891,6 +6246,50 @@
         "required": [
           "deploymentId",
           "credentialId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage"
+      }
+    },
+    {
+      "name": "rotate_webhook_signing_key",
+      "description": "Rotate a signing secret with a 24-hour overlap. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "endpointId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "revision"
+            ]
+          }
+        },
+        "required": [
+          "endpointId",
+          "body"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -7076,7 +7475,6 @@
                 ]
               },
               "webhookUrl": {
-                "default": "",
                 "anyOf": [
                   {
                     "type": "string",
@@ -7989,6 +8387,36 @@
       }
     },
     {
+      "name": "test_webhook_endpoint",
+      "description": "Queue a signed test for one active endpoint. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "endpointId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          }
+        },
+        "required": [
+          "endpointId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage"
+      }
+    },
+    {
       "name": "update_country",
       "description": "Read get_country first. Preserve the complete country configuration when changing onboarding availability. Open a verified market through open_market when a launch checklist applies. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
       "inputSchema": {
@@ -8455,6 +8883,93 @@
       }
     },
     {
+      "name": "update_staff_record",
+      "description": "Maintain staff number, reporting line, department and induction. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "employeeCode": {
+                "type": "string",
+                "maxLength": 50
+              },
+              "department": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "manager": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "startDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "inducted": {
+                "type": "boolean"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "employeeCode",
+              "department",
+              "manager",
+              "startDate",
+              "inducted",
+              "revision"
+            ]
+          }
+        },
+        "required": [
+          "memberId",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage"
+      }
+    },
+    {
       "name": "update_support_ticket",
       "description": "Assign and update a ticket. Required scope schoolops.manage. Operator roles owner, ops, support. Country and record permissions apply.",
       "inputSchema": {
@@ -8480,6 +8995,11 @@
               "owner": {
                 "type": "string",
                 "maxLength": 180
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               },
               "priority": {
                 "type": "string",
@@ -8526,6 +9046,91 @@
         "owner": "Manage",
         "ops": "Manage",
         "support": "Manage"
+      }
+    },
+    {
+      "name": "update_webhook_endpoint",
+      "description": "Edit subscriptions or pause and resume delivery. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "endpointId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 1800,
+                "format": "uri"
+              },
+              "topics": {
+                "minItems": 1,
+                "maxItems": 13,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "*",
+                    "tenant.created",
+                    "tenant.updated",
+                    "tenant.access.changed",
+                    "tenant.brand.changed",
+                    "tenant.campus.changed",
+                    "tenant.contacts.changed",
+                    "tenant.entitlements.changed",
+                    "tenant.grace.extended",
+                    "tenant.location.changed",
+                    "tenant.placement.changed",
+                    "tenant.placement.removed",
+                    "tenant.provisioning.changed",
+                    "tenant.provisioning.requested"
+                  ]
+                }
+              },
+              "paused": {
+                "type": "boolean"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "name",
+              "url",
+              "topics",
+              "paused",
+              "revision"
+            ]
+          }
+        },
+        "required": [
+          "endpointId",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage"
       }
     },
     {

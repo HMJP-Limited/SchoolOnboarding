@@ -48,6 +48,8 @@ export async function seed(store: Store, withDemo: boolean) {
     await db.query("UPDATE deployments SET hosting_region_id='demo-region' WHERE hosting_region_id IS NULL AND region='Demo region'");
     await db.query(`INSERT INTO memberships(id,subject,email,role)
       VALUES('demo-company-owner','demo-owner','operator@example.test','owner') ON CONFLICT DO NOTHING`);
+    await db.query(`INSERT INTO memberships(id,subject,email,country,role)
+      VALUES('demo-nigeria-operator','demo-nigeria','nigeria@example.test','NG','ops') ON CONFLICT DO NOTHING`);
     const marker = await db.query(`INSERT INTO controls VALUES ('demo_seeded','true') ON CONFLICT DO NOTHING RETURNING key`);
     if (!marker.rows.length) {
       await db.query(`INSERT INTO memberships(id,subject,email,country,tenant_id,role)

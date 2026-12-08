@@ -170,6 +170,16 @@ const topics: Record<GuideAudience, Topic[]> = {
     }
   ],
   operator: [
+    {title:'Collaborate on a support ticket and hand it over',roles:['owner','ops','support'],action:'Open the support inbox',href:'/support',steps:[
+      'Open a ticket and find Ticket team. Claim an unassigned ticket, add a collaborator, or assign it to an eligible operator. Include a handoff note when transferring ownership or releasing a ticket to the queue.',
+      'Switch between Public reply and Internal note before writing or attaching a file. Files become visible to the selected audience immediately. Preview formatted text, save a private draft, or resolve the ticket when you send a public reply.',
+      'Filter the inbox by My ticket team to see your shared work. Open the header account menu to manage profile details, time zone and ticket email notifications.'
+    ]},
+    {title:'Configure webhook subscriptions and investigate a delivery',roles:['owner','ops','support','finance'],action:'Open Webhooks',href:'/webhooks',steps:[
+      'Owners can open Webhooks and choose Add endpoint. Select the country and institution deployment, enter an approved HTTPS destination and select the events it needs. Copy the signing key into the receiving service.',
+      'Use the endpoint page to send a test, pause delivery or rotate a key. Install the new key within the 24-hour overlap. The primary SIS endpoint receives all tenant events.',
+      'Open Deliveries and filter by endpoint, event ID, topic or state. Open Details for the payload and attempt history. Owners and authorized country operations staff can replay a completed or failed delivery.'
+    ]},
     {
       title: 'Set a country’s admission policy',
       steps: ['In Settings, open Admission policy. Choose the company default or a country and select its admission mode.',
@@ -231,7 +241,7 @@ const topics: Record<GuideAudience, Topic[]> = {
       title: 'Connect a school to its services',
       steps: [
         'Open the school record and confirm its country, education system, state and enabled modules. Check that the matching deployment is assigned before handing over access.',
-        'In Integrations, configure the authorized consumer or webhook for its intended scope. Use delivery history to investigate failed events.',
+        'In Integrations, configure the authorized consumer. In Webhooks, configure and test the destination. Use delivery history to investigate failed events.',
         'Use Management → Implementation to record the setup evidence and collect school sign-off.'
       ],
       action: 'Open integrations', href: '/integrations', roles: ['owner','ops']
@@ -241,7 +251,7 @@ const topics: Record<GuideAudience, Topic[]> = {
       steps: [
         'Open Company staff and start an invitation. Enter each work email and choose the operations, finance, support or owner role appropriate to the work.',
         'For a country assignment, choose that country before sending. Company owners have company-wide access.',
-        'Track the invitation in the staff list. Resend an expired invitation, change an active role, or revoke membership when access ends.'
+        'Track the invitation in the staff list. Open the staff record to set its department, manager, staff number and induction status. Review effective access, record the review and use offboarding to hand over open tickets and revoke company access.'
       ],
       action: 'Manage company staff', href: '/staff', roles: ['owner']
     },

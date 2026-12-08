@@ -1,3 +1,6 @@
+import {myProfile,saveMyProfile,profileInput,staffDetail,manageStaff,staffInput,offboardStaff,offboardInput} from './staff-profile';
+import {assignTicket,assignmentInput} from './ticket-team';
+import {webhookDesk,endpointFilter,createEndpoint,newEndpoint,changeEndpoint} from './webhooks';
 import {operatorCase} from './registration';
 import {registrationMetrics} from './registration-lifecycle';
 import {admissionIdentity,admissionQueue,decideAdmission,decisionInput,issueAdmission,policyDesk,queueFilter,savePolicy,savePolicyInput} from './admission';
@@ -27,7 +30,7 @@ import {reports, reportFilters} from './reports';
 import {brandingUpload, removeBrand, requireScope, scopeSchema, settings, settingsPatch, slotSchema, updateSettings, uploadBrand} from './settings';
 import {calculateInvoice, invoiceProfileSchema, invoiceSettings, saveInvoiceProfile} from './tax';
 import {listProviders, providerSchema, saveProvider, testProvider} from './communications';
-import {contentList, contentSchema, postReply, replySchema, saveContent, searchSchema, searchTickets, supportUpdate, ticketDetails, updateTicket} from './support';
+import {saveDraft,draftInput,contentList, contentSchema, postReply, replySchema, saveContent, searchSchema, searchTickets, supportUpdate, ticketDetails, updateTicket} from './support';
 import {exportSchema, exportStatus, fetchExport, requestExport} from './exports';
 import {invoiceDocument} from './documents';
 import {thread, upload} from './applicant';
@@ -47,6 +50,23 @@ const applicationFileSchema=z.object({filename:short,type:z.enum(media),data:z.s
 
 export async function portalAction(store:Store,user:Actor,method:string,path:string[],params:URLSearchParams,body:unknown,res:Pick<Response,'send'|'setHeader'>){
   const [,area,key,action,next]=path;
+  if(area==='profile'&&!key){
+    if(method==='GET')return myProfile(store,user);
+    if(method==='POST')return saveMyProfile(store,user,profileInput.parse(body));
+  }
+  if(area==='staff-records'&&key){
+    if(method==='GET'&&!action)return staffDetail(store,user,key);
+    if(method==='POST'&&!action)return manageStaff(store,user,key,staffInput.parse(body));
+    if(method==='POST'&&action==='offboard')return offboardStaff(store,user,key,offboardInput.parse(body));
+    if(method==='POST'&&action==='review')return manageStaff(store,user,key,{review:true});
+  }
+  if(area==='webhooks'){
+    if(method==='GET'&&!key)return webhookDesk(store,user,endpointFilter.parse(Object.fromEntries(params)));
+    if(method==='POST'&&key==='endpoints'){
+      if(!action)return createEndpoint(store,user,newEndpoint.parse(body));
+      if(['edit','rotate','test','retire'].includes(next))return changeEndpoint(store,user,action,next as 'edit'|'rotate'|'test'|'retire',body);
+    }
+  }
   if(area==='registrations'&&action==='files'&&next&&method==='GET'){
     const dossier=await one(store,'SELECT country FROM admission_cases WHERE id=$1',[key]);
     if(!dossier)throw new NotFoundException();
@@ -401,6 +421,8 @@ export async function portalAction(store:Store,user:Actor,method:string,path:str
     }
   }
   if(area==='tickets' && key) {
+    if(method==='POST'&&action==='assignment')return assignTicket(store,user,key,assignmentInput.parse(body));
+    if(method==='POST'&&action==='drafts'){const v=draftInput.parse(body);return saveDraft(store,user,key,v.body,v);}
     const ticket=await one(store,'SELECT * FROM tickets WHERE id=$1',[key]);
     if(!ticket) throw new NotFoundException();
     requireRole(user,['ops','support','school_owner','school_admin','school_support'],ticket.country,ticket.tenant_id);

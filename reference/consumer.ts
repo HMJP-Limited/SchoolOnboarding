@@ -54,10 +54,12 @@ const server=createServer(async(req,res)=>{
       }
       const raw=Buffer.concat(chunks).toString();
       const timestamp=String(req.headers['x-event-timestamp']||'');
-      const supplied=Buffer.from(String(req.headers['x-event-signature']||''));
       const expected=Buffer.from(webhookSignature(signing,timestamp,raw));
       if(!/^\d+$/.test(timestamp)||Math.abs(Date.now()/1000-Number(timestamp))>300||
-          supplied.length!==expected.length||!timingSafeEqual(supplied,expected)) return send(403,{error:'Invalid signature'});
+          !['x-event-signature','x-event-signature-previous'].some(header=>{
+            const supplied=Buffer.from(String(req.headers[header]||''));
+            return supplied.length===expected.length&&timingSafeEqual(supplied,expected);
+          })) return send(403,{error:'Invalid signature'});
       const event=JSON.parse(raw);
       if(event.country!==country || event.deploymentId!==deploymentId||(event.educationSector||'k12')!==sector) return send(403,{error:'Event outside scope'});
       if(event.type==='integration.test')return send(200,{received:true,type:event.type});

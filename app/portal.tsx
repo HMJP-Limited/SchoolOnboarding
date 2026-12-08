@@ -24,6 +24,8 @@ import {AdmissionSettings,AdmissionQueue} from './admissions';
 import {SchoolRegistrySettings,GeographicReport} from './school-registry';
 import { ProviderEditor } from './provider-editor';
 import { HealthCard,Settlements,SupportRouting } from './pilot-operations';
+import {PersonalProfile,ProfileMenu,StaffRecord} from './people';
+import {WebhooksPage} from './webhooks-page';
 import { TeamPage } from './team-page';
 
 const navigation=[
@@ -37,6 +39,7 @@ const navigation=[
   {label:'Payment routing',href:'/payment-routing',icon:CreditCard},
   {label:'Hosting',href:'/hosting',icon:Server},
   {label:'Integrations',href:'/integrations',icon:Webhook},
+  {label:'Webhooks',href:'/webhooks',icon:Webhook},
   {label:'Reports',href:'/reports',icon:SquareChartGantt},
   {label:'Company staff',href:'/staff',icon:Users},
   {label:'Settings',href:'/settings',icon:Settings2},
@@ -44,7 +47,7 @@ const navigation=[
 ];
 const names:Record<string,string>={
   '/management':'Management','/settlements':'Settlements','/':'Overview','/applications':'Applications','/schools':'Schools','/billing':'Billing','/support':'Support',
-  '/countries':'Countries','/payment-routing':'Payment routing','/hosting':'Hosting','/integrations':'Integrations','/reports':'Reports','/help':'Portal guides','/staff':'Company staff','/settings':'Settings',
+  '/profile':'My profile','/webhooks':'Webhooks','/countries':'Countries','/payment-routing':'Payment routing','/hosting':'Hosting','/integrations':'Integrations','/reports':'Reports','/help':'Portal guides','/staff':'Company staff','/settings':'Settings',
 };
 function PageHead({heading,body,children}:{heading:string;body:string;children?:ReactNode}) {
   return <div className="page-head"><div><h1>{heading}</h1><p>{body}</p></div>{children&&<div className="page-actions">{children}</div>}</div>;
@@ -72,7 +75,6 @@ export default function Portal() {
   const [status,setStatus]=useState(0);
   const [modal,setModal]=useState<ModalData>();
   const [toast,setToast]=useState('');
-  const [profile,setProfile]=useState(false);
   const [notifications,setNotifications]=useState(false);
   const {setScope}=useBrand();
   useEffect(()=>{setScope(country||'global');},[country,setScope]);
@@ -86,7 +88,7 @@ export default function Portal() {
     setData(result);setError('');
   },[focusedSchool]);
   useEffect(()=>{
-    if(publicRoute){setData(undefined);setError('');setStatus(0);setProfile(false);setModal(undefined);return;}
+    if(publicRoute){setData(undefined);setError('');setStatus(0);setModal(undefined);return;}
     reload(country).catch(e=>{if(e.status===403&&e.message==='Applicant workspace only.'){router.replace('/onboarding');return;}setError(e.message);setStatus(e.status||0);});
   },[country,publicRoute,reload]);
   useEffect(()=>{
@@ -113,7 +115,7 @@ export default function Portal() {
     return result;
   }
   async function role(role:string) {
-    try {await api('/auth/demo',{role});setCountry('');await reload('');setProfile(false);router.push('/');}
+    try {await api('/auth/demo',{role});setCountry('');await reload('');router.push('/');}
     catch(e){setToast((e as Error).message);}
   }
   if(pathname==='/registration/guide')return <RegistrationGuide/>;
@@ -147,6 +149,9 @@ export default function Portal() {
   let view:ReactNode;
   if(section==='/')view=operator?<Overview {...{data,pending,countryName,controls,exports,router}} selectCountry={setCountry}/>:
     <><PageHead heading="School overview" body="Manage your school account, invoices, and support."/>{data.tenants.map((school:Item)=>school.handoff&&<LaunchStatus key={school.id} school={school.name} record={school.handoff}/>)}<div className="card"><CardHead title="Your schools"/>{!data.tenants.length?<Empty text="Accept a school invitation to see your account here."/>:data.tenants.map((school:Item)=><Link className="school-link" key={school.id} href={'/schools/'+school.id}><Avatar name={school.name} country={school.country}/><span><strong>{school.name}</strong><small>{countryName(school.country)}</small></span><Badge value={school.effectiveStatus}/><ChevronRight size={18}/></Link>)}</div></>;
+  else if(section==='/profile')view=<PersonalProfile key={data.actor.email} access={pathname==='/profile/access'} actor={data.actor} onSave={()=>reload(country)}/>;
+  else if(section==='/webhooks'&&operator)view=<WebhooksPage key={pathname+country} parts={pathname.split('/').slice(2)} country={country} actor={data.actor}/>;
+  else if(section==='/staff'&&pathname.split('/')[2]&&data.actor.owner)view=<StaffRecord key={pathname} memberId={pathname.split('/')[2]} self={data.actor.email}/>;
   else if(section==='/management')view=<ManagementPage area={pathname.split('/')[2]||''} data={data} country={country} show={setModal}/>;
   else if((section==='/schools'||section==='/applications'&&operator)&&pathname.split('/')[3]==='documents')view=<DocumentDesk key={pathname} id={pathname.split('/')[2]} school={section==='/schools'}/>;
   else if(pathname.startsWith('/applications/admissions/')&&operator)view=<RegistrationReview key={pathname} caseId={pathname.split('/')[3]} owner={data.actor.owner}/>;
@@ -179,15 +184,11 @@ export default function Portal() {
   return <><WorkspaceShell home="/" label={operator?'OPERATIONS WORKSPACE':'SCHOOL WORKSPACE'} current={section} title={names[section]||'Portal'}
     links={menu.map((item,index)=>({...item,divider:index===5,count:item.href==='/applications'?data.totals.review:0}))}
     footer={<><Link href="/support" className="help"><Headphones size={17}/><span>Support desk</span><ArrowUpRight size={14}/></Link>
-        <div className="user-wrap">
-          {profile&&<div className="profile-menu">{data.actor.demo?<><p>Demo access</p>
-            <button onClick={()=>void role('owner')}>Operations admin</button><button onClick={()=>void role('nigeria')}>Nigeria operator</button><button onClick={()=>void role('school')}>School administrator</button></>:<><a className="nav-link" href="/api/auth/account">Manage sign-in methods</a><button onClick={()=>void api('/auth/logout',{}).then(result=>window.location.assign(result.logoutUrl||'/'))}>Sign out</button></>}</div>}
-          <button className="user-button" aria-expanded={profile} onClick={()=>setProfile(!profile)}><span className="user-avatar">{brandName(data.actor.email).slice(0,2).toUpperCase()}</span><span><strong>{brandName(data.actor.email)}</strong><small>{operator?'Company portal':'School portal'}</small></span><ChevronDown size={14}/></button>
-        </div></>}
+      </>}
     actions={<><label className="market-select"><Globe2 size={15}/><select aria-label="Filter by country" value={country} onChange={event=>setCountry(event.target.value)}><option value="">All countries</option>{labels.map(c=><option key={c.code} value={c.code}>{flag(c.code)} {c.name}</option>)}</select><ChevronDown size={14}/></label>
         <div className="notification-wrap"><button className="icon-button bell" aria-label="Notifications" aria-expanded={notifications} onClick={()=>setNotifications(!notifications)}><Bell size={19}/>{Boolean(data.totals.review||data.totals.urgent||data.totals.failedDeliveries?.length)&&<span/>}</button>
           {notifications&&<div className="notifications"><h3>Notifications</h3>{Boolean(data.totals.urgent)&&<Link href="/support">{data.totals.urgent} priority support tickets</Link>}{Boolean(data.totals.failedDeliveries?.length)&&<Link href="/">Review delivery failures in overview</Link>}{data.totals.review?<Link onClick={()=>setNotifications(false)} href="/applications">{data.totals.review} applications need review <ArrowRight size={15}/></Link>:!data.totals.urgent&&!data.totals.failedDeliveries?.length&&<p>You’re all caught up.</p>}</div>}
-        </div></>}>
+        </div><ProfileMenu actor={data.actor} changeRole={role}/></>}>
     {error&&<p className="error">{error}</p>}{view}</WorkspaceShell>
     {modal&&<Modal data={modal} onClose={()=>setModal(undefined)}/>}
     {toast&&<div className="toast" role="status"><CircleCheck size={21}/>{toast}<button className="icon-button" aria-label="Dismiss notification" onClick={()=>setToast('')}><X size={17}/></button></div>}
@@ -207,7 +208,7 @@ function Overview({data,pending,countryName,controls,exports,router,selectCountr
   if(data.actor.owner||data.actor.memberships?.some((m:Item)=>['ops','finance'].includes(m.role))||data.totals.overdueInvoices)
     statistics.push({title:'Overdue invoices',count:data.totals.overdueInvoices,caption:'Past due with a balance',icon:ReceiptText,tone:'gold',href:'/billing'});
   statistics.push({title:'Modules awaiting readiness',count:data.totals.modulesPending,caption:'Enabled modules awaiting confirmation',icon:Server,tone:'blue',href:'/integrations'},
-    {title:'Failed webhooks',count:data.totals.failedDeliveries.find((r:Item)=>r.kind==='webhook')?.n||0,caption:'Integration deliveries needing attention',icon:Webhook,tone:'violet',href:'/integrations'});
+    {title:'Failed webhooks',count:data.totals.failedDeliveries.find((r:Item)=>r.kind==='webhook')?.n||0,caption:'Integration deliveries needing attention',icon:Webhook,tone:'violet',href:'/webhooks'});
   if(data.actor.owner)statistics.push({title:'Failed notifications',count:data.totals.failedDeliveries.filter((r:Item)=>r.kind!=='webhook').reduce((n:number,r:Item)=>n+r.n,0),
     caption:'Email, SMS and WhatsApp',icon:Bell,tone:'gold',href:'/settings?tab=providers'});
   const statuses=[{id:'active',name:'Active',tone:'active'},{id:'trialing',name:'Trial',tone:'trial'},{id:'grace',name:'Grace period',tone:'grace'},{id:'suspended',name:'Suspended',tone:'suspended'},{id:'pending',name:'Pending',tone:'pending'},{id:'expired',name:'Expired',tone:'suspended'},{id:'archived',name:'Archived',tone:'pending'}]

@@ -51,8 +51,12 @@ async function assertCountry(db:Database,country:string|null) {
 }
 export async function teamMembers(store:Store,actor:Actor,tenantId?:string) {
   const tenant=await authorize(store,actor,tenantId);
-  const rows=await store.query('SELECT * FROM memberships WHERE '+match+' ORDER BY created_at DESC,email',[tenant?.id||null]);
-  return {members:rows.rows.map(r=>({...member(r),me:r.subject===actor.subject||r.email===actor.email})),
+  const rows=await store.query(`SELECT m.*,p.display_name,p.job_title,r.employee_code,r.department,r.manager_email,r.induction_at,r.reviewed_at
+    FROM memberships m LEFT JOIN portal_user_profiles p ON p.subject=m.subject LEFT JOIN staff_records r ON m.tenant_id IS NULL AND r.email=m.email
+    WHERE m.tenant_id IS NOT DISTINCT FROM $1::text ORDER BY m.created_at DESC,m.email`,[tenant?.id||null]);
+  return {members:rows.rows.map(r=>({...member(r),display_name:r.display_name,job_title:r.job_title,
+    ...tenant?{}:{employee_code:r.employee_code,department:r.department,manager_email:r.manager_email,induction_at:r.induction_at,reviewed_at:r.reviewed_at},
+    me:r.subject===actor.subject||r.email===actor.email})),
     team:tenant?{id:tenant.id,name:tenant.name,country:tenant.country}:null};
 }
 export async function invitation(db:Database,row:Row,tenant?:Row) {

@@ -69,7 +69,7 @@ export async function withPortal(run){
     // A fresh database, directory and environment prevent real delivery and
     // keep all synthetic school data outside the developer's working copy.
     const env={PATH:process.env.PATH,HOME:scratch,TMPDIR:scratch,DEMO_MODE:'true',DEMO_DB:'memory://',PUBLIC_URL:origin,
-      API_PORT:apiPort,OIDC_ISSUER:idp.issuer,OIDC_CONNECTIONS:JSON.stringify({providers:[{provider:'google'},{provider:'microsoft'}]}),NEXT_TELEMETRY_DISABLED:'1',TSX_TSCONFIG_PATH:join(root,'tsconfig.api.json')};
+      APPROVED_INTEGRATION_HOSTS:'hooks.example.test',API_PORT:apiPort,OIDC_ISSUER:idp.issuer,OIDC_CONNECTIONS:JSON.stringify({providers:[{provider:'google'},{provider:'microsoft'}]}),NEXT_TELEMETRY_DISABLED:'1',TSX_TSCONFIG_PATH:join(root,'tsconfig.api.json')};
     function start(args,cwd){
       const child=spawn(process.execPath,args,{cwd,env,stdio:['ignore','ignore','inherit']});children.push(child);return child;
     }

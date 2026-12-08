@@ -1,3 +1,4 @@
+import {outboundEndpoint} from './webhooks';
 import { randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { z } from 'zod';
@@ -70,24 +71,26 @@ export async function revokeDeploymentCredential(store:Store,actor:Actor,key:str
 }
 
 export const deliveryFilters=z.object({
-  country:z.string().regex(/^[A-Z]{2}$/).optional(),state:z.enum(['pending','running','delivered','failed']).optional(),
-  deployment:z.string().max(120).optional(),offset:z.coerce.number().int().min(0).max(100000).default(0),
+  country:z.string().regex(/^[A-Z]{2}$/).optional(),state:z.enum(['pending','running','delivered','failed','cancelled']).optional(),
+  deployment:z.string().max(120).optional(),endpoint:z.string().max(180).optional(),q:z.string().trim().max(120).optional(),offset:z.coerce.number().int().min(0).max(100000).default(0),
 });
 export async function integrationOverview(store:Store,actor:Actor,filter:z.infer<typeof deliveryFilters>) {
   const scope=operatorScope(actor);
   if(filter.country&&!scope.global&&!scope.countries.includes(filter.country))throw new ForbiddenException('Country is outside your scope.');
-  const parameters=[scope.global,scope.countries,filter.country||null,filter.deployment||null];
+  const parameters=[scope.global,scope.countries,filter.country||null,filter.deployment||null,filter.endpoint||null,filter.q||''];
   const condition=`j.kind='webhook' AND ($1::boolean OR j.country=ANY($2::text[]))
-    AND ($3::text IS NULL OR j.country=$3) AND ($4::text IS NULL OR j.payload->>'deploymentId'=$4)`;
+    AND ($3::text IS NULL OR j.country=$3) AND ($4::text IS NULL OR j.payload->>'deploymentId'=$4)
+    AND ($5::text IS NULL OR coalesce(j.webhook_endpoint,'primary:'||(j.payload->>'deploymentId'))=$5)
+    AND ($6='' OR j.payload->>'id'=$6 OR j.payload->>'type' ILIKE '%'||$6||'%')`;
   const [catalog,events,totals,credentials]=await Promise.all([
     hostingCatalog(store,actor),
-    store.query(`SELECT j.id,j.country,j.state,j.attempts,j.available_at,j.payload->>'type' AS topic,
+    store.query(`SELECT j.id,j.country,j.state,j.attempts,j.available_at,coalesce(j.webhook_endpoint,'primary:'||(j.payload->>'deploymentId')) AS endpoint,j.payload->>'type' AS topic,
       j.payload->>'id' AS event_id,j.payload->>'deploymentId' AS deployment_id, latest.created_at AS last_attempt_at,
       latest.http_status,latest.duration_ms,latest.state AS outcome
       FROM jobs j LEFT JOIN LATERAL (SELECT created_at,http_status,duration_ms,state FROM integration_attempts a
         WHERE a.job_id=j.id ORDER BY a.created_at DESC LIMIT 1) latest ON true
-      WHERE ${condition} AND ($5::text IS NULL OR j.state=$5)
-      ORDER BY COALESCE(latest.created_at,j.available_at) DESC,j.id LIMIT 26 OFFSET $6`,[...parameters,filter.state||null,filter.offset]),
+      WHERE ${condition} AND ($7::text IS NULL OR j.state=$7)
+      ORDER BY COALESCE(latest.created_at,j.available_at) DESC,j.id LIMIT 26 OFFSET $8`,[...parameters,filter.state||null,filter.offset]),
     store.query(`SELECT j.state,COUNT(*)::int AS total FROM jobs j WHERE ${condition} GROUP BY j.state`,parameters),
     scope.owner&&filter.deployment?store.query(`SELECT id,label,scopes,issued_at,expires_at,last_used_at,revoked_at
       FROM deployment_credentials WHERE deployment_id=$1 ORDER BY issued_at DESC LIMIT 100`,[filter.deployment]):Promise.resolve({rows:[]}),
@@ -96,7 +99,7 @@ export async function integrationOverview(store:Store,actor:Actor,filter:z.infer
     hasMore:events.rows.length>25,totals:Object.fromEntries(totals.rows.map(row=>[row.state,row.total])),credentials:credentials.rows};
 }
 export async function deliveryHistory(store:Store,actor:Actor,key:string) {
-  const row=await one(store,`SELECT id,country,payload->>'deploymentId' AS deployment_id,payload->>'type' AS topic,state
+  const row=await one(store,`SELECT id,country,payload,available_at,webhook_destination,coalesce(webhook_endpoint,'primary:'||(payload->>'deploymentId')) AS endpoint,payload->>'deploymentId' AS deployment_id,payload->>'type' AS topic,state
     FROM jobs WHERE id=$1 AND kind='webhook'`,[key]);
   if(!row)throw new NotFoundException('Delivery not found.');
   requireRole(actor,['ops','support','finance'],row.country);
@@ -119,9 +122,11 @@ export async function queueTestWebhook(store:Store,actor:Actor,key:string) {
 }
 export async function replayDelivery(store:Store,actor:Actor,key:string) {
   return store.transaction(async db=>{
+    const delivery=await one(db,"SELECT country,webhook_endpoint FROM jobs WHERE id=$1 AND kind='webhook'",[key]);if(!delivery)throw new NotFoundException('Delivery not found.');
+    requireRole(actor,['ops'],delivery.country);
+    if(delivery.webhook_endpoint&&(await one(db,'SELECT retired_at FROM webhook_endpoints WHERE id=$1 FOR SHARE',[delivery.webhook_endpoint]))?.retired_at)throw new ConflictException('This subscription has been retired.');
     const current=await one(db,"SELECT * FROM jobs WHERE id=$1 AND kind='webhook' FOR UPDATE",[key]);
     if(!current)throw new NotFoundException('Delivery not found.');
-    requireRole(actor,['ops'],current.country);
     if(!['failed','delivered'].includes(current.state))throw new ConflictException('This delivery is already queued or in progress.');
     await db.query("UPDATE jobs SET state='pending',attempts=0,claimed_at=NULL,available_at=now(),error=NULL WHERE id=$1",[key]);
     await audit(db,actor.email,'integration.delivery.replayed',current.payload.type,current.country);
@@ -131,10 +136,12 @@ export async function replayDelivery(store:Store,actor:Actor,key:string) {
 export async function deliverIntegrationWebhook(store:Store,row:Row) {
   const start=Date.now();
   const delivery=id(), deploymentId=String(row.payload.deploymentId||'');
-  const assigned=await one(store,'SELECT * FROM deployments WHERE id=$1 AND country=$2',[deploymentId,row.country]);
+  const assigned=await outboundEndpoint(store,row);
+  if(assigned?.paused)throw new PausedDelivery();
   let status:number|null=null;
   let state='failed',detail='Delivery failed';
   try{
+    if(row.webhook_destination!=null&&row.webhook_destination!==(assigned?.webhook_url||''))throw new PermanentDelivery('Webhook endpoint has changed since this event was queued');
     if(!assigned?.webhook_url){
       if(!demo)throw new Error('Webhook endpoint is not configured');
       state='simulated';detail='Simulated in demo';
@@ -143,17 +150,30 @@ export async function deliverIntegrationWebhook(store:Store,row:Row) {
     const secret=await credentialValue(store,assigned.signing_ref);
     if(!secret||!allowedHost(assigned.webhook_url))throw new Error('Webhook host or signing credential is unavailable');
     const timestamp=String(Math.floor(Date.now()/1000)),body=JSON.stringify(row.payload);
+    const previous=assigned.previous_ref&&Date.parse(assigned.previous_until)>Date.now()?await credentialValue(store,assigned.previous_ref):null;
     const response=await fetch(assigned.webhook_url,{method:'POST',body,redirect:'error',signal:AbortSignal.timeout(10_000),
       headers:{'content-type':'application/json','x-event-id':row.payload.id,'x-event-timestamp':timestamp,
-        'x-event-signature':webhookSignature(secret,timestamp,body),'x-delivery-id':delivery,'x-event-version':'1'}});
+        'x-event-signature':webhookSignature(secret,timestamp,body),...(previous?{'x-event-signature-previous':webhookSignature(previous,timestamp,body)}:{}),'x-delivery-id':delivery,'x-event-version':'1'}});
     status=response.status;
-    if(!response.ok)throw new Error('Webhook returned HTTP '+status);
+    await response.body?.cancel();
+    if(!response.ok){
+      const message='Webhook returned HTTP '+status;
+      if(status>=400&&status<500&&![408,409,425,429].includes(status))throw new PermanentDelivery(message);
+      const retry=response.headers.get('retry-after');
+      const seconds=retry?(/^\d+$/.test(retry)?Number(retry):(Date.parse(retry)-Date.now())/1000):0;
+      throw new RetryDelivery(message,Number.isFinite(seconds)?Math.max(0,Math.min(86400,Math.ceil(seconds))):0);
+    }
     state='delivered';detail='Endpoint accepted the event';
   }catch(error){
     detail=error instanceof Error&&/^Webhook (endpoint|host|returned)/.test(error.message)?error.message:'Endpoint request failed or timed out';
+    if(error instanceof PermanentDelivery||error instanceof RetryDelivery)throw error;
     throw new Error(detail);
   }finally{
     await store.query(`INSERT INTO integration_attempts(id,job_id,country,deployment_id,attempt,state,http_status,duration_ms,detail)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[delivery,row.id,row.country,deploymentId,row.attempts,state,status,Date.now()-start,detail]);
   }
 }
+
+export class PermanentDelivery extends Error {}
+export class PausedDelivery extends Error {}
+export class RetryDelivery extends Error {constructor(message:string,readonly seconds:number){super(message);}}

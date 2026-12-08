@@ -185,6 +185,7 @@ webhooks:
       parameters:
         - $ref: '#/components/parameters/Timestamp'
         - $ref: '#/components/parameters/Signature'
+        - $ref: '#/components/parameters/PreviousSignature'
       requestBody:
         required: true
         content:
@@ -219,6 +220,12 @@ components:
       required: true
       schema: {type: string}
       description: Unix timestamp in seconds with a five-minute acceptance window.
+    PreviousSignature:
+      name: X-Event-Signature-Previous
+      in: header
+      required: false
+      schema: {type: string}
+      description: During the 24-hour signing-key overlap, an additional HMAC over the same timestamp and raw body using the previous key.
     Signature:
       name: X-Event-Signature
       in: header

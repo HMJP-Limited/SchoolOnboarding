@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import {after,before,test} from 'node:test';
+import {randomBytes} from 'node:crypto';
+import {Store,id,one} from '../server/db';
+import {seed} from '../server/seed';
+import type {Actor} from '../server/policy';
+import {myProfile,saveMyProfile,manageStaff,offboardStaff,staffDetail} from '../server/staff-profile';
+import {assignTicket} from '../server/ticket-team';
+import {postReply,saveDraft,searchSchema,searchTickets,ticketDetails} from '../server/support';
+import {job,webhookSignature} from '../server/events';
+import {changeEndpoint,createEndpoint,webhookDesk} from '../server/webhooks';
+import {deliveryHistory,deliverIntegrationWebhook,PausedDelivery,PermanentDelivery,RetryDelivery} from '../server/integration-operations';
+
+let db:Store;
+const owner:Actor={subject:'demo-owner',email:'operator@example.test',memberships:[{role:'owner'}]};
+const ng:Actor={subject:'workspace-agent',email:'team@example.test',memberships:[{role:'support',country:'NG'}]};
+const school:Actor={subject:'demo-school',email:'school1@example.test',memberships:[{role:'school_owner',country:'NG',tenant_id:'demo-school-1'}]};
+const ticket='demo-ticket-1',member='workspace-ng-staff';
+before(async()=>{
+  db=await Store.open({local:'memory://',url:process.env.WORKSPACE_TEST_DATABASE_URL||''});await seed(db,true);
+  await db.query("INSERT INTO memberships(id,subject,email,country,role) VALUES($1,$2,$3,'NG','support')",[member,ng.subject,ng.email]);
+});
+after(async()=>{await db.close();});
+
+test('staff profiles, effective grants, private drafts, handoffs and offboarding preserve access boundaries',async()=>{
+  const prior=await myProfile(db,ng);
+  const profile={...prior,displayName:'Amina Okoro',jobTitle:'Support adviser',timezone:'Africa/Lagos',ticketUpdates:false};
+  await saveMyProfile(db,ng,profile);
+  await assert.rejects(saveMyProfile(db,ng,profile),/profile changed/i);
+  await manageStaff(db,owner,member,{department:'Client services',manager:owner.email,employeeCode:'OPS-103',startDate:'2026-01-01',inducted:true,revision:0});
+  await manageStaff(db,owner,member,{review:true});
+  const staff=await staffDetail(db,owner,member);assert.equal(staff.record?.reviewed_by,owner.email);assert.equal(staff.profile?.display_name,profile.displayName);
+  await assert.rejects(staffDetail(db,school,member));
+  const rev=async()=>(await ticketDetails(db,owner,ticket)).ticket.routing_revision;
+  const initial=await rev();
+  const claims=await Promise.allSettled([owner,ng].map(person=>assignTicket(db,person,ticket,{action:'claim',reason:'',revision:initial})));
+  assert.equal(claims.filter(r=>r.status==='fulfilled').length,1);
+  const winner=(await ticketDetails(db,owner,ticket)).ticket.owner===owner.email?owner:ng;
+  const other=winner===owner?ng:owner;
+  await assignTicket(db,winner,ticket,{action:'add',email:other.email,reason:'Billing review',revision:await rev()});
+  assert.ok((await searchTickets(db,other,searchSchema.parse({participating:'me'}))).items.some(t=>t.id===ticket));
+  await assert.rejects(assignTicket(db,winner,'demo-ticket-2',{action:'add',email:ng.email,reason:'',revision:0}));
+  await assert.rejects(assignTicket(db,school,ticket,{action:'release',revision:await rev(),reason:'On leave'}));
+  await assert.rejects(assignTicket(db,winner,ticket,{action:'assign',email:other.email,reason:'',revision:await rev()}),/handoff note/i);
+  await assignTicket(db,winner,ticket,{action:'assign',email:other.email,reason:'Continue investigation',revision:await rev()});
+  await assignTicket(db,other,ticket,{action:'release',reason:'Returning to triage',revision:await rev()});
+  await assignTicket(db,ng,ticket,{action:'claim',reason:'',revision:await rev()});
+  const draft=await saveDraft(db,owner,ticket,'Internal investigation',{internal:true,format:'markdown'});
+  const reply={body:'**Update** for school',clientId:id(),format:'markdown' as const,internal:false,outcome:'resolved' as const};
+  await assert.rejects(postReply(db,owner,ticket,{...reply,draftId:draft.id}),/audience/i);
+  await postReply(db,owner,ticket,{body:'Internal investigation',internal:true,draftId:draft.id});
+  const sent=await postReply(db,owner,ticket,reply);assert.deepEqual(await postReply(db,owner,ticket,reply),sent);
+  await assert.rejects(postReply(db,owner,ticket,{...reply,body:'Changed'}),/reference/i);
+  const publicView=await ticketDetails(db,school,ticket);assert.equal(publicView.team,undefined);assert.equal(publicView.ticket.state,'resolved');
+  assert.ok(!publicView.messages.some(m=>m.internal));assert.equal(publicView.messages.filter(m=>m.id===sent.id).length,1);
+  assert.equal((await one(db,"SELECT count(*)::int AS n FROM jobs WHERE key LIKE 'ticket-team:%' AND payload->>'to'=$1",[ng.email]))!.n,0);
+  await postReply(db,school,ticket,{body:'Please follow up',internal:false});
+  await db.query("INSERT INTO memberships(id,subject,email,country,tenant_id,role) VALUES($1,$2,$3,'NG','demo-school-1','school_support')",[id(),ng.subject,ng.email]);
+  await assert.rejects(offboardStaff(db,owner,'demo-company-owner',{reason:'Testing',confirmEmail:owner.email,successor:''}));
+  await assert.rejects(offboardStaff(db,owner,member,{reason:'Transfer',confirmEmail:ng.email,successor:school.email}));
+  assert.deepEqual(await offboardStaff(db,owner,member,{reason:'Transfer',confirmEmail:ng.email,successor:owner.email}),{revoked:1,handedOff:1});
+  assert.equal((await ticketDetails(db,owner,ticket)).ticket.owner,owner.email);
+  assert.ok(await one(db,'SELECT id FROM memberships WHERE email=$1 AND tenant_id IS NOT NULL AND revoked_at IS NULL',[ng.email]));
+});
+
+test('webhooks fan out by deployment and topic, retain events while paused, rotate both signatures and classify retries',async()=>{
+  const previousKey=process.env.PROVIDER_MASTER_KEY,previousHosts=process.env.APPROVED_INTEGRATION_HOSTS,transport=globalThis.fetch;
+  process.env.PROVIDER_MASTER_KEY=randomBytes(32).toString('hex');process.env.APPROVED_INTEGRATION_HOSTS='hooks.example.test';
+  try{
+    const desk=await webhookDesk(db,owner,{country:'NG'}),primary=desk.endpoints.find(r=>r.education_sector==='k12')!;
+    const url='https://hooks.example.test/receiver';
+    const input={name:'Academic events',deployment:primary.deployment,url,topics:['tenant.updated' as const]};
+    await assert.rejects(createEndpoint(db,school,input));await assert.rejects(createEndpoint(db,owner,{...input,url:'https://unlisted.example.test/'}));
+    assert.ok(!(await webhookDesk(db,ng,{})).endpoints.some(e=>e.country==='GH'));
+    const endpoint=await createEndpoint(db,owner,input);
+    await assert.rejects(createEndpoint(db,owner,input),/already configured/);
+    const event={id:id(),type:'tenant.updated',deploymentId:primary.deployment,country:'NG'};
+    await job(db,'webhook',event.id,event,'NG');await job(db,'webhook',event.id,event,'NG');
+    const items=(await db.query("SELECT * FROM jobs WHERE payload->>'id'=$1",[event.id])).rows;
+    assert.equal(items.length,2);const single=items.find(r=>r.webhook_endpoint===endpoint.id)!;
+    const other={...event,id:id(),type:'tenant.created'};await job(db,'webhook',other.id,other,'NG');
+    assert.equal((await db.query("SELECT * FROM jobs WHERE payload->>'id'=$1",[other.id])).rows.length,1);
+    const edit={...input,revision:1,paused:true};
+    await changeEndpoint(db,owner,endpoint.id,'edit',edit);
+    await assert.rejects(changeEndpoint(db,owner,endpoint.id,'edit',edit),/changed/);
+    await assert.rejects(deliverIntegrationWebhook(db,single),PausedDelivery);
+    await changeEndpoint(db,owner,endpoint.id,'edit',{...edit,revision:2,paused:false});
+    const rotated=await changeEndpoint(db,owner,endpoint.id,'rotate',{revision:3});assert.ok(rotated.secret);
+    await assert.rejects(changeEndpoint(db,owner,endpoint.id,'rotate',{revision:4}),/rotation window/);
+    const queued=await changeEndpoint(db,owner,endpoint.id,'test',{});assert.equal((await db.query("SELECT * FROM jobs WHERE payload->>'id'=$1",[queued.id])).rows.length,1);
+    globalThis.fetch=async(dest,init)=>{
+      assert.equal(dest,url);const h=new Headers(init!.headers),t=h.get('x-event-timestamp')!,body=String(init!.body);
+      assert.equal(h.get('x-event-signature'),webhookSignature(rotated.secret!,t,body));
+      assert.equal(h.get('x-event-signature-previous'),webhookSignature(endpoint.secret,t,body));assert.equal(h.get('x-event-id'),event.id);
+      return new Response(null,{status:204});
+    };
+    await deliverIntegrationWebhook(db,single);
+    assert.equal((await deliveryHistory(db,owner,single.id)).attempts[0].http_status,204);
+    globalThis.fetch=async()=>new Response(null,{status:429,headers:{'retry-after':'120'}});
+    await assert.rejects(deliverIntegrationWebhook(db,single),(e:unknown)=>e instanceof RetryDelivery&&e.seconds===120);
+    globalThis.fetch=async()=>new Response(null,{status:410});await assert.rejects(deliverIntegrationWebhook(db,single),PermanentDelivery);
+    await assert.rejects(deliverIntegrationWebhook(db,{...single,webhook_destination:'https://hooks.example.test/previous'}),PermanentDelivery);
+    await assert.rejects(deliveryHistory(db,school,single.id));
+    await changeEndpoint(db,owner,endpoint.id,'edit',{...edit,revision:4});
+    await changeEndpoint(db,owner,endpoint.id,'retire',{revision:5});
+    assert.equal((await deliveryHistory(db,owner,single.id)).event.state,'cancelled');
+    const latest={...event,id:id()};await job(db,'webhook',latest.id,latest,'NG');
+    assert.equal((await db.query("SELECT * FROM jobs WHERE payload->>'id'=$1",[latest.id])).rows.length,1);
+    assert.ok((await createEndpoint(db,owner,input)).id!==endpoint.id);
+  }finally{
+    globalThis.fetch=transport;
+    if(previousKey===undefined)delete process.env.PROVIDER_MASTER_KEY;else process.env.PROVIDER_MASTER_KEY=previousKey;
+    if(previousHosts===undefined)delete process.env.APPROVED_INTEGRATION_HOSTS;else process.env.APPROVED_INTEGRATION_HOSTS=previousHosts;
+  }
+});

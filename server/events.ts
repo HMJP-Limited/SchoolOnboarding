@@ -6,6 +6,17 @@ export async function audit(db: Database, actor: string, kind: string, detail: s
   await db.query('INSERT INTO audit(id,country,tenant_id,actor,kind,detail) VALUES($1,$2,$3,$4,$5,$6)',[id(),country,tenant,actor,kind,detail]);
 }
 export async function job(db: Database, kind: string, key: string, payload: object, country: string|null=null) {
+  if(kind==='webhook'){
+    const event=payload as {deploymentId:string;type:string};
+    await db.query(`WITH targets AS (
+      SELECT NULL::text AS endpoint,d.webhook_url AS url FROM deployments d WHERE d.id=$4 AND d.country=$1
+      UNION ALL SELECT e.id,e.url FROM (SELECT id,url,topics,deployment_id FROM webhook_endpoints WHERE deployment_id=$4 AND retired_at IS NULL FOR SHARE) e JOIN deployments d ON d.id=e.deployment_id
+        WHERE d.id=$4 AND d.country=$1 AND $5::text<>'integration.test' AND (e.topics ? '*' OR e.topics ? $5::text))
+      INSERT INTO jobs(id,country,kind,key,payload,webhook_endpoint,webhook_destination)
+      SELECT gen_random_uuid()::text,$1,'webhook',$2||coalesce(':'||endpoint,''),$3::jsonb,endpoint,coalesce(url,'') FROM targets ON CONFLICT(key) DO NOTHING`,
+      [country,key,json(payload),event.deploymentId,event.type]);
+    return;
+  }
   await db.query('INSERT INTO jobs(id,country,kind,key,payload) VALUES($1,$2,$3,$4,$5) ON CONFLICT(key) DO NOTHING',[id(),country,kind,key,json(payload)]);
 }
 export async function changed(db: Database, tenantId: string, kind: string) {
