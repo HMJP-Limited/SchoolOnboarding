@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import Link from 'next/link';
 import {useEffect, useState} from 'react';
 import {api} from './components';
@@ -34,7 +35,7 @@ export function McpAccessPage(){
   return <div className="admin-stack"><Link href="/integrations">Integrations</Link>
     <header className="page-head"><div><h1>MCP features and access</h1><p>Administration tools, resources and access by user group.</p></div></header>
     {error&&<p role="alert" className="error">{error} <button type="button" className="entry-link" onClick={()=>retry(n=>n+1)}>Retry</button></p>}
-    {!catalog&&!error&&<p role="status">Loading MCP access…</p>}
+    {!catalog&&!error&&<Skeleton label="Loading MCP access…"/>}
     {catalog&&<>
       <section className="card padded admin-stack" aria-label="MCP connection">
         <div><strong>{catalog.features.filter(f=>f.kind==='Tool').length} tools · {catalog.features.filter(f=>f.kind==='Resource').length} resources · {catalog.features.filter(f=>f.status==='Pending').length} pending workflows</strong></div>

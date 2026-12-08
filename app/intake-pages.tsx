@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import Link from 'next/link';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,Empty,type Item} from './components';
@@ -50,7 +51,7 @@ export function RequirementsPage({country,sector,owner}:{country:string;sector:s
       {form.revision>0&&<section className="applicant-card"><h2>Saved draft preview</h2><RulesPreview rules={form.rules}/>
         {owner&&<><label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I have confirmed these requirements with the country team.</label>
           <div><button className="button primary" disabled={busy||!confirmed||!saved||!!form.published.version&&same(form.rules,form.published.rules)} onClick={()=>void submit(true)}>Publish requirements</button></div></>}
-      </section>}</>:!error&&<Empty text="Loading requirements…"/>}</div>;
+      </section>}</>:!error&&<Skeleton kind="form" label="Loading requirements…"/>}</div>;
 }
 
 function RulesPreview({rules}:{rules:Requirements}){
@@ -97,5 +98,5 @@ export function DocumentDesk({id,school}:{id:string;school:boolean}){
           <label className="field full"><span>Review note · required for a replacement</span><textarea name="reason" maxLength={2000}/></label>
           <button className="button primary" disabled={busy}>Save decision</button></form>}
         {detail.canReplace&&!f.superseded&&<form className="form-grid" onSubmit={e=>void process(e,f,'renew')}><label className="field"><span>Replacement file · PDF, PNG or JPG</span><input required type="file" name="file" accept=".pdf,.png,.jpg,.jpeg"/></label>
-          <button disabled={busy} className="button secondary">Submit replacement</button></form>}</section>)}</>:!error&&<Empty text="Loading documents…"/>}</div>;
+          <button disabled={busy} className="button secondary">Submit replacement</button></form>}</section>)}</>:!error&&<Skeleton kind="cards" label="Loading documents…"/>}</div>;
 }

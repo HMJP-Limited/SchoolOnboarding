@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import Link from 'next/link';
 import {useState} from 'react';
 import {Webhook,Plus,RefreshCw,Copy} from 'lucide-react';
@@ -14,7 +15,7 @@ export function WebhooksPage({parts,country,actor}:{parts:string[];country:strin
   const [section,key]=parts;
   const overview=useApi(resource+(!key&&country?'?country='+country:''),10000);
   if(section==='deliveries'&&key)return <DeliveryPage event={key} data={{actor}} run={api}/>;
-  if(!overview.data)return <><Header name="Webhooks" description="Manage event subscriptions and inspect delivery attempts."/><Empty text={overview.error||'Loading webhooks…'}/></>;
+  if(!overview.data)return <><Header name="Webhooks" description="Manage event subscriptions and inspect delivery attempts."/><Skeleton kind="table" label="Loading webhooks…" error={overview.error}/></>;
   const desk=overview.data,endpoints:Item[]=desk.endpoints;
   if(section==='new')return desk.manage?<EndpointEditor desk={desk} refresh={overview.refresh}/>:<Empty text="Only a company owner can create subscriptions."/>;
   if(section==='endpoints'){
@@ -39,7 +40,7 @@ function DeliveryList({country,endpoints}:{country:string;endpoints:Item[]}){
     <div className="table-tools inbox-tools"><SearchField value={q} onChange={v=>{setQ(v);setPage(0);}} placeholder="Search event ID or topic…"/>
       <select aria-label="Delivery state" value={state} onChange={e=>{setState(e.target.value);setPage(0);}}><option value="">All states</option>{['pending','running','delivered','failed','cancelled'].map(s=><option key={s} value={s}>{title(s)}</option>)}</select>
       <select aria-label="Endpoint" value={endpoint} onChange={e=>{setEndpoint(e.target.value);setPage(0);}}><option value="">All endpoints</option>{endpoints.map(e=><option key={e.id} value={e.id}>{e.country} · {e.name}</option>)}</select></div>
-    {list.error&&<p className="error" role="alert">{list.error}</p>}{list.data?.deliveries.length?<Table head={['Event','Endpoint','State','Latest result','']}><>{list.data.deliveries.map((d:Item)=><tr key={d.id}><td><strong>{d.topic}</strong><small className="block wrap">{d.event_id}</small></td><td>{endpoints.find(e=>e.id===d.endpoint)?.name||d.deployment_id}<small className="block">{d.country}</small></td><td><Badge value={d.state}/></td><td>{d.http_status?'HTTP '+d.http_status:d.outcome?title(d.outcome):'Awaiting attempt'}{d.last_attempt_at&&<small className="block">{new Date(d.last_attempt_at).toLocaleString()}</small>}</td><td><Link className="button secondary small" href={base+'/deliveries/'+d.id}>Details</Link></td></tr>)}</></Table>:<Empty text={list.data?'No deliveries match these filters.':'Loading deliveries…'}/>}
+    {list.error&&<p className="error" role="alert">{list.error}</p>}{list.data?.deliveries.length?<Table head={['Event','Endpoint','State','Latest result','']}><>{list.data.deliveries.map((d:Item)=><tr key={d.id}><td><strong>{d.topic}</strong><small className="block wrap">{d.event_id}</small></td><td>{endpoints.find(e=>e.id===d.endpoint)?.name||d.deployment_id}<small className="block">{d.country}</small></td><td><Badge value={d.state}/></td><td>{d.http_status?'HTTP '+d.http_status:d.outcome?title(d.outcome):'Awaiting attempt'}{d.last_attempt_at&&<small className="block">{new Date(d.last_attempt_at).toLocaleString()}</small>}</td><td><Link className="button secondary small" href={base+'/deliveries/'+d.id}>Details</Link></td></tr>)}</></Table>:list.data?<Empty text="No deliveries match these filters."/>:!list.error&&<Skeleton label="Loading deliveries…"/>}
     {(page>0||list.data?.hasMore)&&<div className="card-footer pagination"><button className="button secondary small" disabled={!page} onClick={()=>setPage(page-1)}>Previous</button><span>Page {page+1}</span><button className="button secondary small" disabled={!list.data?.hasMore} onClick={()=>setPage(page+1)}>Next</button></div>}
   </Panel>;
 }

@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton,RouteSkeleton,routeShape} from './skeleton';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -71,6 +72,8 @@ export default function Portal() {
   const [country,setCountry]=useState('');
   const [allCountries,setAllCountries]=useState<Item[]>([]);
   const [data,setData]=useState<Item>();
+  const [loadedScope,setLoadedScope]=useState('');
+  const requestId=useRef(0);
   const [error,setError]=useState('');
   const [status,setStatus]=useState(0);
   const [modal,setModal]=useState<ModalData>();
@@ -83,13 +86,18 @@ export default function Portal() {
   const focusedSchool=pathname.startsWith('/schools/')?pathname.split('/')[2]:'';
   const reload=useCallback(async (market?:string)=>{
     const params=new URLSearchParams();if(market)params.set('country',market);if(focusedSchool)params.set('school',focusedSchool);
-    const result=await api('/v1/dashboard?'+params);
+    const request=++requestId.current;
+    const result=await api('/v1/dashboard?'+params).catch(e=>{if(request===requestId.current)throw e;});
+    if(request!==requestId.current||!result)return;
+    setLoadedScope(JSON.stringify([market||'',focusedSchool]));
     if(!market)setAllCountries(result.countries);
     setData(result);setError('');
   },[focusedSchool]);
   useEffect(()=>{
-    if(publicRoute){setData(undefined);setError('');setStatus(0);setModal(undefined);return;}
+    if(publicRoute){requestId.current++;setData(undefined);setError('');setStatus(0);setModal(undefined);return;}
+    setError('');
     reload(country).catch(e=>{if(e.status===403&&e.message==='Applicant workspace only.'){router.replace('/onboarding');return;}setError(e.message);setStatus(e.status||0);});
+    return ()=>{requestId.current++;};
   },[country,publicRoute,reload]);
   useEffect(()=>{
     if(!toast)return;
@@ -127,7 +135,7 @@ export default function Portal() {
   if(onboarding||pathname==='/application-update')return <ApplicantWorkspace key={pathname+query.toString()} page={onboarding?pathname.slice('/onboarding/'.length):''} access={query.get('access')||''} initial={query.get('application')||''}/>;
   if(pathname==='/verify'||pathname==='/invite'||pathname==='/checkout-return')return <Confirm kind={pathname.slice(1) as 'verify'|'invite'|'checkout-return'} token={query.get('token')||''}
     resume={{route:query.get('route')||'',reference:query.get('reference')||'',transaction:query.get('transaction_id')||undefined}}/>;
-  if(!data && !error)return <main className="loading"><span className="spinner"/>Loading SchoolOps…</main>;
+  if(!data && !error)return <RouteSkeleton pathname={pathname}/>;
   if(!data && status===401)return <SignIn continuation={pathname+location.search}/>;
   if(!data)return <PublicShell><section className="apply-box compact"><Empty text={error}/><button className="button secondary" onClick={()=>window.location.reload()}>Try again</button></section></PublicShell>;
   const controls=actions(data,run,setModal);
@@ -147,7 +155,8 @@ export default function Portal() {
     }catch(e){setToast((e as Error).message);}
   };
   let view:ReactNode;
-  if(section==='/')view=operator?<Overview {...{data,pending,countryName,controls,exports,router}} selectCountry={setCountry}/>:
+  if(loadedScope!==JSON.stringify([country,focusedSchool]))view=error?null:<Skeleton kind={routeShape(pathname)} label="Loading workspace data…"/>;
+  else if(section==='/')view=operator?<Overview {...{data,pending,countryName,controls,exports,router}} selectCountry={setCountry}/>:
     <><PageHead heading="School overview" body="Manage your school account, invoices, and support."/>{data.tenants.map((school:Item)=>school.handoff&&<LaunchStatus key={school.id} school={school.name} record={school.handoff}/>)}<div className="card"><CardHead title="Your schools"/>{!data.tenants.length?<Empty text="Accept a school invitation to see your account here."/>:data.tenants.map((school:Item)=><Link className="school-link" key={school.id} href={'/schools/'+school.id}><Avatar name={school.name} country={school.country}/><span><strong>{school.name}</strong><small>{countryName(school.country)}</small></span><Badge value={school.effectiveStatus}/><ChevronRight size={18}/></Link>)}</div></>;
   else if(section==='/profile')view=<PersonalProfile key={data.actor.email} access={pathname==='/profile/access'} actor={data.actor} onSave={()=>reload(country)}/>;
   else if(section==='/webhooks'&&operator)view=<WebhooksPage key={pathname+country} parts={pathname.split('/').slice(2)} country={country} actor={data.actor}/>;
@@ -256,17 +265,19 @@ function Applications({data,country,countryName,onOpen}:{data:Item;country:strin
   const selected=useSearchParams().get('review');
   const opener=useRef(onOpen);opener.current=onOpen;
   const [detailError,setDetailError]=useState('');
+  const [opening,setOpening]=useState(false);
   useEffect(()=>{
+    setOpening(!!selected);setDetailError('');
     if(!selected)return;
     let active=true;
-    api('/v1/applications/'+encodeURIComponent(selected)).then(r=>{if(active)opener.current(r);}).catch(e=>{if(active)setDetailError(e.message);});
+    api('/v1/applications/'+encodeURIComponent(selected)).then(r=>{if(active)opener.current(r);}).catch(e=>{if(active)setDetailError(e.message);}).finally(()=>{if(active)setOpening(false);});
     return ()=>{active=false;};
   },[selected]);
   const [filter,setFilter]=useState('all');
   const [search,setSearch]=useState('');
   const {rows,pager,error,loading}=useDirectory('applications',{country,search,status:filter==='all'?'':filter},data);
   return <section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search applications…"/><select aria-label="Application status" value={filter} onChange={event=>setFilter(event.target.value)}><option value="all">All statuses</option>{['submitted','needs_info','unverified','approved','rejected','withdrawn'].map(state=><option key={state} value={state}>{title(state)}</option>)}</select></div>
-    {detailError&&<p className="error">{detailError}</p>}{rows.length?<ApplicationRows rows={rows} countryName={countryName} onOpen={onOpen}/>:<Empty text={error||(loading?'Loading applications…':'No applications match these filters.')}/>} {pager}</section>;
+    {opening&&<Skeleton kind="detail" label="Loading application review…"/>}{detailError&&<p className="error">{detailError}</p>}{rows.length?<ApplicationRows rows={rows} countryName={countryName} onOpen={onOpen}/>:loading?<Skeleton label="Loading applications…"/>:<Empty text={error||'No applications match these filters.'}/>} {pager}</section>;
 }
 function Schools({data,country,countryName,groups}:{data:Item;country:string;countryName:(code:string)=>string;groups:Item[]}) {
   const [search,setSearch]=useState('');
@@ -274,5 +285,5 @@ function Schools({data,country,countryName,groups}:{data:Item;country:string;cou
   const [sector,setSector]=useState('');
   const {rows,pager,error,loading}=useDirectory('schools',{country,search,status:filter==='all'?'':filter,sector},data);
   return <section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search schools…"/><select aria-label="Education system" value={sector} onChange={e=>setSector(e.target.value)}><option value="">All education systems</option>{educationSectors.map(s=><option key={s} value={s}>{sectorName(s)}</option>)}<option value="unclassified">Classification required</option></select><select aria-label="School status" value={filter} onChange={event=>setFilter(event.target.value)}><option value="all">All statuses</option>{['active','trialing','pending','grace','suspended','expired','archived'].map(state=><option key={state} value={state}>{title(state)}</option>)}</select></div>
-    {rows.length?<Table head={['School','Country','Status','School group','Created','']}>{rows.map(row=><tr key={row.id}><td><Link href={'/schools/'+row.id} className="record"><Avatar name={row.name} country={row.country}/><span><strong>{row.name}</strong><small>{row.school_code} · {sectorName(row.education_sector)}{row.profile?.city?' · '+row.profile.city:''}</small></span></Link></td><td><Country code={row.country} name={countryName(row.country)}/></td><td><Badge value={row.effectiveStatus}/></td><td>{groups.find(g=>g.id===row.group_id)?.name||'—'}</td><td>{date(row.created_at)}</td><td><Link href={'/schools/'+row.id} className="icon-button" aria-label={'Open '+row.name}><ChevronRight size={17}/></Link></td></tr>)}</Table>:<Empty text={error||(loading?'Loading schools…':'No schools match these filters.')}/>} {pager}</section>;
+    {rows.length?<Table head={['School','Country','Status','School group','Created','']}>{rows.map(row=><tr key={row.id}><td><Link href={'/schools/'+row.id} className="record"><Avatar name={row.name} country={row.country}/><span><strong>{row.name}</strong><small>{row.school_code} · {sectorName(row.education_sector)}{row.profile?.city?' · '+row.profile.city:''}</small></span></Link></td><td><Country code={row.country} name={countryName(row.country)}/></td><td><Badge value={row.effectiveStatus}/></td><td>{groups.find(g=>g.id===row.group_id)?.name||'—'}</td><td>{date(row.created_at)}</td><td><Link href={'/schools/'+row.id} className="icon-button" aria-label={'Open '+row.name}><ChevronRight size={17}/></Link></td></tr>)}</Table>:loading?<Skeleton label="Loading schools…"/>:<Empty text={error||'No schools match these filters.'}/>} {pager}</section>;
 }

@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import {useEffect,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {api,Empty,type Item,type ModalData,type Field} from './components';
@@ -18,12 +19,15 @@ export const suffix=(country:string)=>country?'?country='+encodeURIComponent(cou
 export const btn='button secondary small';
 export const choices=(values:string[])=>values.map(value=>({label:value,value}));
 export const staffChoices=(staff:Item[])=>staff.map(m=>({value:m.id,label:m.email+' · '+m.role}));
-export function State({error}:{error?:string}){return <Empty text={error||'Loading records…'}/>;}
+export function State({error}:{error?:string}){return <Skeleton kind="table" label="Loading records…" error={error}/>;}
 export function Panel({title,children,action}:{title:string;children:ReactNode;action?:ReactNode}){
  return <section className="card report-card"><div className="card-head"><h2>{title}</h2>{action}</div>{children}</section>;
 }
 export function edit(ctx:Context,title:string,path:string,fields:Field[],map:(values:Item)=>unknown=v=>v,description?:string){
- ctx.show({title,description,fields,submit:'Save',onSubmit:async v=>{await api(path,map(v));ctx.reload();}});
+ ctx.show(editDialog(ctx,title,path,fields,map,description));
+}
+export function editDialog(ctx:Context,title:string,path:string,fields:Field[],map:(values:Item)=>unknown,description?:string):ModalData{
+ return {title,description,fields,submit:'Save',onSubmit:async v=>{await api(path,map(v));ctx.reload();}};
 }
 export function useSchoolChoices(ctx:Context,area:string){
  const result=useLoad<Item[]>(base+'schools?area='+area+(ctx.country?'&country='+ctx.country:''),ctx.version);

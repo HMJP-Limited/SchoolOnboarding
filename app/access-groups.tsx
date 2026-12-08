@@ -1,9 +1,10 @@
 'use client';
+import {Skeleton} from './skeleton';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,Table,type Item} from './components';
 
 export function AccessGroups({root,tenant,members,countries,roles}:{root:string;tenant?:string;members:Item[];countries:Item[];roles:[string,[string,string]][]}){
-  const [groups,setGroups]=useState<Item[]>([]),[edit,setEdit]=useState<Item>(),[selected,setSelected]=useState<string[]>([]);
+  const [groups,setGroups]=useState<Item[]>(),[edit,setEdit]=useState<Item>(),[selected,setSelected]=useState<string[]>([]);
   const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[revision,refresh]=useState(0);
   useEffect(()=>{let current=true;api<Item[]>(root+'/access-groups').then(rows=>{if(current)setGroups(rows);}).catch(e=>{if(current)setMessage(e.message);});return ()=>{current=false;};},[root,revision,members]);
   function open(group:Item){setEdit(group);setSelected(group.members||[]);setMessage('');}
@@ -18,7 +19,7 @@ export function AccessGroups({root,tenant,members,countries,roles}:{root:string;
     catch(e){setMessage((e as Error).message);refresh(n=>n+1);}finally{setBusy(false);}
   }
   return <section className="card"><div className="card-head"><div><h2>Access groups</h2><p>Give several team members an additional role. Each member keeps their existing country limits.</p></div><button type="button" className="button secondary" onClick={()=>open({})}>New group</button></div>
-    {groups.length>0&&<div className="table-wrap"><Table head={['Group','Role','Scope','Members','']}>{groups.map(g=><tr key={g.id}><td>{g.name}</td><td>{roles.find(([role])=>role===g.role)?.[1][0]}</td><td>{g.country||'All assigned countries'}</td><td>{g.members.length}</td><td><button className="button secondary small" onClick={()=>open(g)}>Edit group</button></td></tr>)}</Table></div>}
+    {!groups&&!message&&<Skeleton label="Loading access groups…"/>}{!!groups?.length&&<div className="table-wrap"><Table head={['Group','Role','Scope','Members','']}>{groups.map(g=><tr key={g.id}><td>{g.name}</td><td>{roles.find(([role])=>role===g.role)?.[1][0]}</td><td>{g.country||'All assigned countries'}</td><td>{g.members.length}</td><td><button className="button secondary small" onClick={()=>open(g)}>Edit group</button></td></tr>)}</Table></div>}
     {edit&&<form className="padded admin-stack" key={edit.id||'new'} onSubmit={save}><div className="form-grid">
       <label className="field">Group name<input name="name" maxLength={100} required defaultValue={edit.name}/></label>
       <label className="field">Group role<select name="role" defaultValue={edit.role}>{roles.filter(([role])=>!['owner','school_owner'].includes(role)).map(([role,[label]])=><option key={role} value={role}>{label}</option>)}</select></label>

@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import Link from 'next/link';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,Table,type Item,currency,Empty} from './components';
@@ -43,7 +44,7 @@ export function SchoolRegistrySettings(){
           <label className="check-field full"><input type="checkbox" checked={draft.active} onChange={e=>setDraft({...draft,active:e.target.checked})}/> Available for new registrations</label>
           <div className="inline-tools full"><button className="button primary" disabled={busy}>Save institution type</button><button className="button secondary" type="button" onClick={()=>setEditing(null)}>Cancel</button></div></form>}
         <Table head={['Institution type','Code','Education systems','Status','']}>{data.types.map(t=><tr key={t.code}><td>{t.label}</td><td>{t.code}</td><td>{t.sectors.map(sectorName).join(' · ')}</td><td>{t.active?'Active':'Retired'}</td><td><button className="button secondary small" aria-label={'Edit '+t.label} onClick={()=>edit(t)}>Edit</button></td></tr>)}</Table>
-      </section></>:!error&&<Empty text="Loading registration settings…"/>}</div>;
+      </section></>:!error&&<Skeleton kind="form" label="Loading registration settings…"/>}</div>;
 }
 export function GeographicReport({countries,scope}:{countries:Item[];scope:string}){
   const [market,setMarket]=useState(scope||countries[0]?.code||''),[region,setRegion]=useState('');
@@ -67,7 +68,7 @@ export function GeographicReport({countries,scope}:{countries:Item[];scope:strin
       <label className="field"><span>Financial activity from</span><input type="date" max={to||undefined} value={from} onChange={e=>setFrom(e.target.value)}/></label>
       <label className="field"><span>Through</span><input type="date" min={from||undefined} value={to} onChange={e=>setTo(e.target.value)}/></label>
     </div></section>
-    {error&&<p role="alert" className="error">{error}</p>}{!detail&&!error&&<Empty text={country?'Loading location statistics…':'No countries available.'}/>}
+    {error&&<p role="alert" className="error">{error}</p>}{!detail&&!error&&(country?<Skeleton kind="dashboard" label="Loading location statistics…"/>:<Empty text="No countries available."/>)}
     {detail&&<><div className="stats"><div className="stat card"><p>Registered schools</p><strong>{detail.areas.reduce((n:number,a:Item)=>n+a.schools,0)}</strong></div>
       {Object.entries(totals).map(([code,amount])=><div className="stat card" key={code}><p>Net collections · {code}</p><strong>{currency(amount.toString(),code)}</strong></div>)}</div>
       <section className="card"><div className="card-head"><div><h2>Registered schools by area</h2><p>All approved school accounts, including archived accounts.</p></div></div>

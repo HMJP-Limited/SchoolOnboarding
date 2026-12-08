@@ -3,16 +3,18 @@ import { createContext,useCallback,useContext,useEffect,useState,type ReactNode 
 import { api,type Item } from './components';
 
 const initial={name:'SchoolOps',accent:'#185b4e',theme:'light'};
-const Branding=createContext({brand:initial as Item,companyName:'SchoolOps',supportEmail:'',onboardingGuideEnabled:undefined as boolean|undefined,setScope:(_scope:string)=>{},refresh:()=>{}});
+const Branding=createContext({brandError:'',brand:initial as Item,companyName:'SchoolOps',supportEmail:'',onboardingGuideEnabled:undefined as boolean|undefined,setScope:(_scope:string)=>{},refresh:()=>{}});
 export function useBrand(){return useContext(Branding);}
 export function BrandProvider({children}:{children:ReactNode}){
+  const [brandError,setBrandError]=useState('');
   const [scope,setScope]=useState('global');
   const [revision,setRevision]=useState(0);
   const [config,setConfig]=useState({brand:initial as Item,companyName:'SchoolOps',supportEmail:'',onboardingGuideEnabled:undefined as boolean|undefined});
   const refresh=useCallback(()=>setRevision(x=>x+1),[]);
   useEffect(()=>{
     let current=true;
-    api<typeof config>('/v1/brand?country='+scope).then(value=>{if(current)setConfig(value);}).catch(()=>{});
+    setBrandError('');
+    api<typeof config>('/v1/brand?country='+scope).then(value=>{if(current)setConfig(value);}).catch(e=>{if(current)setBrandError(e.message);});
     return ()=>{current=false;};
   },[scope,revision]);
   useEffect(()=>{
@@ -30,5 +32,5 @@ export function BrandProvider({children}:{children:ReactNode}){
     }
     return ()=>media.removeEventListener('change',theme);
   },[config]);
-  return <Branding.Provider value={{...config,setScope,refresh}}>{children}</Branding.Provider>;
+  return <Branding.Provider value={{...config,brandError,setScope,refresh}}>{children}</Branding.Provider>;
 }

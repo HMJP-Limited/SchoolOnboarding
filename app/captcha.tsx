@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {api,Control} from './components';
 import {captchaNames,captchaProviders,type CaptchaConfig,type CaptchaProvider} from '../shared/captcha';
@@ -37,13 +38,14 @@ function loadWidget(provider:CaptchaProvider){
 }
 function SecurityCheck({onToken}:{onToken:(value:string)=>void}){
   const node=useRef<HTMLDivElement>(null);
-  const [error,setError]=useState(''),[retry,setRetry]=useState(0);
+  const [error,setError]=useState(''),[retry,setRetry]=useState(0),[loadingWidget,setLoadingWidget]=useState(false);
   useEffect(()=>{
     let alive=true,widget:string|number|undefined,sdk:WidgetApi|undefined;
     onToken('');setError('');
     async function setup(){
       const config=await api<CaptchaConfig>('/v1/registration-security');
       if(!alive||config.provider==='off')return;
+      setLoadingWidget(true);
       sdk=await loadWidget(config.provider);
       if(!alive||!node.current)return;
       widget=sdk.render(node.current,{sitekey:config.siteKey,...(config.provider==='turnstile'?{action:'school_onboarding'}:{}),
@@ -52,10 +54,10 @@ function SecurityCheck({onToken}:{onToken:(value:string)=>void}){
         'error-callback':()=>{if(alive){onToken('');setError('Security check unavailable.');}}
       });
     }
-    setup().catch(()=>{if(alive)setError('Could not load the security check.');});
+    setup().catch(()=>{if(alive)setError('Could not load the security check.');}).finally(()=>{if(alive)setLoadingWidget(false);});
     return ()=>{alive=false;if(sdk&&widget!==undefined){if(sdk.remove)sdk.remove(widget);else sdk.reset(widget);}};
   },[onToken,retry]);
-  return <div><div ref={node} key={retry}/>{error&&<p role="alert">{error} <button type="button" className="entry-link" onClick={()=>setRetry(v=>v+1)}>Retry check</button></p>}</div>;
+  return <div>{loadingWidget&&<Skeleton kind="field" label="Loading security check…"/>}<div ref={node} key={retry}/>{error&&<p role="alert">{error} <button type="button" className="entry-link" onClick={()=>setRetry(v=>v+1)}>Retry check</button></p>}</div>;
 }
 export function useSecurityCheck(){
   const [token,setToken]=useState(''),[revision,setRevision]=useState(0);
@@ -76,7 +78,7 @@ export function CaptchaSettings(){
     }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   }
   return <section className="card"><div className="card-head"><div><h2>Registration protection</h2><p>Verify public submissions, emailed drafts and applicant access requests.</p></div></div>
-    {settings&&<form className="padded" onSubmit={save}><div className="form-grid">
+    {!settings&&!message&&<Skeleton kind="form" label="Loading registration protection…"/>}{settings&&<form className="padded" onSubmit={save}><div className="form-grid">
       <label className="field"><span>Challenge provider</span><select value={provider} onChange={e=>select(e.target.value as Configuration['active'])}><option value="off">Disabled</option>{captchaProviders.map(p=><option key={p} value={p}>{captchaNames[p]}</option>)}</select></label>
       {provider!=='off'&&<div key={provider+JSON.stringify(saved)} className="admin-stack"><label className="field">Site key<input name="siteKey" defaultValue={saved?.siteKey} required/></label>
         <label className="field">Portal hostname<input name="hostname" placeholder="schools.example.org" defaultValue={saved?.hostname} required/></label>

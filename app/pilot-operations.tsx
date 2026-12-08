@@ -1,5 +1,6 @@
 'use client';
 
+import {Skeleton} from './skeleton';
 import { useEffect,useState,type FormEvent } from 'react';
 import Link from 'next/link';
 import { api,Badge,Control,currency,date,Empty,Table,type Item,type ModalData } from './components';
@@ -95,10 +96,10 @@ export function Settlements({data,show}:{data:Item;show:(modal:ModalData)=>void}
         {listing.rows.map((row:Item)=><tr key={row.id}><td><strong>{row.payout_reference}</strong><br/>{date(row.settled_on)}</td><td className="wrap">{row.transaction_reference}</td>
           <td>{accountLabel(row.source)}</td><td>{currency(row.gross,row.currency)}</td><td>{currency(row.fees,row.currency)}</td><td>{currency(row.net,row.currency)}</td>
           <td>{row.invoice_number||'—'}</td><td><Badge value={row.state}/>{row.review_note&&<p className="subtle">{row.review_note}</p>}</td>
-          <td>{!['matched','reviewed'].includes(row.state)&&<button className="button secondary small" onClick={()=>review(row)}>Review</button>}</td></tr>)}</Table>:<Empty text={listing?'No statements match this view.':'Loading statement matches…'}/>)
+          <td>{!['matched','reviewed'].includes(row.state)&&<button className="button secondary small" onClick={()=>review(row)}>Review</button>}</td></tr>)}</Table>:listing?<Empty text="No statements match this view."/>:!error&&<Skeleton label="Loading statement matches…"/>)
         :(listing?.exceptions.length?<Table head={['Invoice','Reference','Merchant','Amount','State','Created']}>
           {listing.exceptions.map((row:Item)=><tr key={row.id}><td>{row.invoice_number}</td><td>{row.reference}</td><td>{row.account_id?accountLabel(row.account_id):row.provider}</td>
-            <td>{currency(row.amount,row.currency)}</td><td><Badge value={row.state}/></td><td>{date(row.created_at)}</td></tr>)}</Table>:<Empty text={listing?'No pending or failed payment attempts match this view.':'Loading payment exceptions…'}/>)}
+            <td>{currency(row.amount,row.currency)}</td><td><Badge value={row.state}/></td><td>{date(row.created_at)}</td></tr>)}</Table>:listing?<Empty text="No pending or failed payment attempts match this view."/>:!error&&<Skeleton label="Loading payment exceptions…"/>)}
     </section>
   </>;
 }
@@ -121,7 +122,7 @@ export function SupportRouting({data,show}:{data:Item;show:(modal:ModalData)=>vo
     <Link href="/support" className="back">Support</Link>
     <div className="page-head"><div><h1>Support routing and alerts</h1><p>Assign new tickets by country and team. Set how early staff are warned about response and resolution deadlines.</p></div></div>
     {error&&<p className="error" role="alert">{error}</p>}
-    {rules&&<section className="card admin-panel"><Table head={['Country','Team','Assignee','Advance warning','']}>
+    {!rules&&!error&&<Skeleton label="Loading support rules…"/>}{rules&&<section className="card admin-panel"><Table head={['Country','Team','Assignee','Advance warning','']}>
       {markets.flatMap(market=>groups.map(team=>{
         const rule=rules.find(r=>r.country===market.code&&r.team===team);
         return <tr key={market.code+team}><td>{market.name}</td><td>{team}</td><td>{rule?.owner||'Unassigned'}</td>
@@ -143,5 +144,5 @@ export function HealthCard() {
     {health.database&&<div className="detail-grid padded"><p>Database <strong>{health.database}</strong></p><p>Worker heartbeat <strong>{health.workerAt?new Date(health.workerAt).toLocaleString():'Waiting'}</strong></p>
       <p>Scheduler heartbeat <strong>{health.schedulerAt?new Date(health.schedulerAt).toLocaleString():'Waiting'}</strong></p>
       <p>Failed jobs <strong>{health.failedJobs}</strong></p><p>Delayed jobs <strong>{health.delayedJobs}</strong></p></div>}
-  </section>:null;
+  </section>:<Skeleton kind="metrics" label="Loading service health…"/>;
 }

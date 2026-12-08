@@ -1,4 +1,5 @@
 'use client';
+import {RouteSkeleton,Skeleton} from './skeleton';
 import {useRegistrationLanguage,LanguagePicker} from './registration-language';
 import {useSecurityCheck} from './captcha';
 import {useBrand} from './branding';
@@ -92,8 +93,9 @@ export function ApplicantWorkspace({access,initial,page}:{access:string;initial:
   }
   const feedback=<><LanguagePicker/>{error&&<p role="alert" className="error">{t(error)}</p>}{notice&&<p role="status" className="notice">{t(notice)}</p>}</>;
   if(access||login)return <ApplicantSignIn access={access} busy={busy} run={act} feedback={feedback} notify={setNotice}/>;
+  if(!data&&!error)return <RouteSkeleton pathname={'/onboarding/'+page} label={t('Loading your workspace…')}/>;
   if(!data)return <AuthLayout>
-    {error?<>{feedback}<a className="button secondary" href="/onboarding">{t("Return to overview")}</a></>:<p role="status">{t("Loading your workspace…")}</p>}
+    {feedback}<a className="button secondary" href="/onboarding">{t("Return to overview")}</a>
   </AuthLayout>;
   const account=data.account;
   const params=new URLSearchParams();
@@ -225,18 +227,18 @@ function ApplicantSignIn({access,busy,run,feedback,notify}:{access:string;busy:b
   const {lang,t}=useRegistrationLanguage();
   const security=useSecurityCheck();
   const router=useRouter();
-  const [countries,setCountries]=useState<Item[]>([]);
+  const [countries,setCountries]=useState<Item[]>();
   const [demoLink,setDemoLink]=useState('');
   const [country,setCountry]=useState('');
   const query=useSearchParams();
-  useEffect(()=>{api<Item[]>('/v1/markets').then(setCountries).catch(()=>{});},[]);
+  useEffect(()=>{api<Item[]>('/v1/markets').then(setCountries).catch(()=>setCountries([]));},[]);
   function request(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     const fields=new FormData(event.currentTarget);
     const next=(query.has('draft')?'/onboarding/drafts':location.pathname.startsWith('/onboarding')?location.pathname:'/onboarding')+(query.get('application')?'?application='+encodeURIComponent(query.get('application')!):'');
     void run(async()=>{
       setDemoLink('');
-      const result=await api('/v1/applicant/access',{locale:lang,captchaToken:security.token,country:country==='other'||!countries.length?String(fields.get('code')).trim().toUpperCase():country,email:fields.get('email'),next}).finally(security.reset);
+      const result=await api('/v1/applicant/access',{locale:lang,captchaToken:security.token,country:country==='other'||!countries?.length?String(fields.get('code')).trim().toUpperCase():country,email:fields.get('email'),next}).finally(security.reset);
       setDemoLink(result.demoLink||'');notify('If these details match an applicant account, a single-use sign-in link will arrive by email. It is valid for 15 minutes.');
     });
   }
@@ -247,7 +249,7 @@ function ApplicantSignIn({access,busy,run,feedback,notify}:{access:string;busy:b
         const next=query.get('next')||'';
         router.replace(/^\/onboarding(?:\/[a-z-]+)?(?:\?application=[\w-]+)?$/.test(next)?next:'/onboarding');
       })}>{t("Continue")} <ArrowRight size={15}/></button><p><Link href="/onboarding">{t("Request another link")}</Link></p></>:
-        <form onSubmit={request}>{security.widget}{!!countries.length&&<label className="field"><span>{t("School country")}</span><select value={country} onChange={e=>setCountry(e.target.value)} required><option value="">{t("Select a country")}</option>{countries.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}<option value="other">{t("Another country")}</option></select></label>}
+        !countries?<Skeleton kind="form" label={t('Loading available countries…')}/>:<form onSubmit={request}>{security.widget}{!!countries.length&&<label className="field"><span>{t("School country")}</span><select value={country} onChange={e=>setCountry(e.target.value)} required><option value="">{t("Select a country")}</option>{countries.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}<option value="other">{t("Another country")}</option></select></label>}
           {(!countries.length||country==='other')&&<label className="field"><span>{t("School country code")}</span><input name="code" maxLength={2} pattern="[A-Za-z]{2}" required placeholder="GH"/></label>}
           <Control field={{name:'email',label:t('Application email'),type:'email',required:true}}/><button className="button primary" disabled={busy}>{t("Email sign-in link")} <ArrowRight size={15}/></button>
         </form>}{feedback}{demoLink&&<Link className="button secondary" href={demoLink}>Open demo sign-in email</Link>}<div className="auth-links">

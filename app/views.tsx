@@ -1,4 +1,6 @@
 'use client';
+import {useLoad} from './management-ui';
+import {Skeleton} from './skeleton';
 import { useState,type ReactNode } from 'react';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
@@ -89,6 +91,15 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
   </>;
 }
 
+function InvoiceDocuments({row}:{row:Item}){
+  const {value:documents,error}=useLoad<Item>('/v1/invoices/'+row.id+'/documents');
+  if(!documents)return <Skeleton kind="field" label="Loading invoice documents…" error={error}/>;
+  return <>
+        {documents.receipts.map((doc:Item)=><a className="button secondary small" key={doc.id} href={'/api/v1/invoices/'+row.id+'/pdf?kind=receipt&reference='+doc.id}>Receipt {doc.document?.number||currency(doc.amount,row.currency)}</a>)}
+        {documents.credits.map((doc:Item)=><a className="button secondary small" key={doc.id} href={'/api/v1/invoices/'+row.id+'/pdf?kind=credit&reference='+doc.id}>Credit note {doc.document?.number||currency(doc.amount,row.currency)}</a>)}
+  </>;
+}
+
 export function Billing({data,country,countryName,actions,run,show}:{data:Item;country:string;countryName:MarketName;actions:Actions;run:Run;show:Show}) {
   const params=useSearchParams();
   const [tab,setTab]=useState(data.actor.operator&&params.get('tab')==='approvals'?'Approvals':'Invoices');
@@ -105,8 +116,7 @@ export function Billing({data,country,countryName,actions,run,show}:{data:Item;c
       setExportError('');
     }catch(e){setExportError((e as Error).message);}
   }
-  async function viewInvoice(row:Item) {
-    const documents=await api('/v1/invoices/'+row.id+'/documents').catch(()=>({receipts:[],credits:[]}));
+  function viewInvoice(row:Item) {
     show({title:row.number,description:(school(row.tenant_id)?.name||'School')+' · '+countryName(row.country),
       detail:<div className="detail-grid">
         <Name label="Invoice issuer">{row.snapshot.issuer||'—'}</Name><Name label="Due date">{date(row.due_on)}</Name>
@@ -114,8 +124,7 @@ export function Billing({data,country,countryName,actions,run,show}:{data:Item;c
         <Name label="Tax">{currency(row.snapshot.tax||0,row.currency)}</Name><Name label="Total">{currency(row.amount,row.currency)}</Name>
         <Name label="Paid">{currency(row.allocated,row.currency)}</Name><Name label="Balance">{currency(Number(row.amount)-Number(row.allocated),row.currency)}</Name>
         <div className="inline-tools full"><a className="button secondary small" href={'/api/v1/invoices/'+row.id+'/pdf'}>Invoice PDF</a>
-        {documents.receipts.map((doc:Item)=><a className="button secondary small" key={doc.id} href={'/api/v1/invoices/'+row.id+'/pdf?kind=receipt&reference='+doc.id}>Receipt {doc.document?.number||currency(doc.amount,row.currency)}</a>)}
-        {documents.credits.map((doc:Item)=><a className="button secondary small" key={doc.id} href={'/api/v1/invoices/'+row.id+'/pdf?kind=credit&reference='+doc.id}>Credit note {doc.document?.number||currency(doc.amount,row.currency)}</a>)}</div>
+        <InvoiceDocuments row={row}/></div>
       </div>,cancel:'Close'});
   }
   return <><Heading name="Billing" sub="Manage agreements, invoices, and collections in their original currencies.">
@@ -130,7 +139,7 @@ export function Billing({data,country,countryName,actions,run,show}:{data:Item;c
         <td><div className="inline-tools">{operator?<button className="button secondary small" disabled={!school(row.tenant_id)} onClick={()=>actions.approval(school(row.tenant_id),row)}>Finance action</button>:
           row.state!=='paid'&&<><button className="button secondary small" onClick={()=>actions.transfer(row)}>Report transfer</button><button className="button primary small" onClick={()=>actions.pay(row)}>Pay</button></>}
           <Go label={'Open invoice '+row.number} onClick={()=>viewInvoice(row)}/></div></td>
-      </tr>)}</Table>:<Empty text={error||(loading?'Loading invoices…':'No invoices match this view.')}/>} {pager}
+      </tr>)}</Table>:loading?<Skeleton label="Loading invoices…"/>:<Empty text={error||'No invoices match this view.'}/>} {pager}
     </section>}
     {tab==='Payments'&&<Card name="Payment activity" sub="Review transfer reports, merchant attempts, and allocation exceptions.">
       {data.payments.length?<Table head={['Invoice','Provider','Reference','Amount','State','']}>{data.payments.map((row:Item)=><tr key={row.id}><td>{row.number}</td><td>{title(row.provider)}</td><td className="wrap">{row.reference}</td><td>{currency(row.amount,row.currency)}</td><td><Badge value={row.state}/></td>

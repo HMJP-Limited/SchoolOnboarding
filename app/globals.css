@@ -238,9 +238,6 @@ input[type=checkbox] {accent-color:var(--teal);}
 .required {color:#b66354;}
 .dialog-actions {display:flex;justify-content:flex-end;gap:8px;margin-top:16px;}
 .dialog form .error {margin-top:11px;}
-.loading {min-height:50vh;display:flex;align-items:center;justify-content:center;gap:9px;color:var(--muted);font-size:13px;}
-.spinner {width:17px;height:17px;border:2px solid #d8e8df;border-top-color:var(--teal);border-radius:50%;animation:spin 650ms linear infinite;}
-@keyframes spin {to {transform:rotate(360deg);} }
 .public-shell {max-width:900px;margin:auto;padding:25px 20px 36px;}
 .public-shell header {display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;}
 .apply-box {background:white;border:1px solid var(--border);border-radius:16px;padding:25px 31px;box-shadow:0 2px 14px #19332909;}

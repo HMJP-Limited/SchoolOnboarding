@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import {useRegistrationLanguage,LanguagePicker} from './registration-language';
 import {AdmissionGate,newResumeKey} from './admission-gate';
 import {admissionModes} from '../shared/admission';
@@ -179,7 +180,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       {result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>{t("Check your email")}</h1><p>{t("Your applicant account is ready. Open the link sent to")} {summary.email}, then verify your mobile number to send your application for review.</p>
         {result.verificationUrl&&<Link className="button primary" href={result.verificationUrl}>Verify demo application <ArrowRight size={16}/></Link>}
         {result.statusUrl&&<Link href={result.statusUrl}>Track demo application</Link>}<Link href="/onboarding">{t("Sign in to my application")}</Link></div>:
-      !ready?<p className="loading" role="status">{t("Loading available countries…")}</p>:!markets.length?<><Empty text={error||'School applications are currently closed.'}/>{draftToken&&<Link href={start}>{t("Start a new application")}</Link>}</>:
+      !ready?<Skeleton kind="form" label={t("Loading available countries…")}/>:!markets.length?<><Empty text={error||'School applications are currently closed.'}/>{draftToken&&<Link href={start}>{t("Start a new application")}</Link>}</>:
       <form ref={form} onSubmit={advance} noValidate>
         <div className="step-caption"><span>{t("Step")} {step+1} of 4</span>{t(applicationSteps[step])}</div>
         <div className="step-meter" aria-hidden="true">{applicationSteps.map((s,i)=><i key={s} className={i<=step?'complete':''}/>)}</div>

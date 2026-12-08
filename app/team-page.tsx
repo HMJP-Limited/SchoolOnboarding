@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import { useEffect,useState,type FormEvent } from 'react';
 import {AccessGroups} from './access-groups';
 import Link from 'next/link';
@@ -107,6 +108,6 @@ export function TeamPage({data,tenant,run,show}:{data:Item;tenant?:string;run:Ru
         <div className="team-role-list">{roleList.map(([key,[name,description]])=><div key={key}><KeyRound size={15}/><div><strong>{name}</strong><p>{description}</p></div></div>)}</div>
       </aside>
     </div>}
-    {!result&&!error&&<Empty text="Loading team…"/>}
+    {!result&&!error&&<Skeleton label="Loading team…"/>}
   </>;
 }

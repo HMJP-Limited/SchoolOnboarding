@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import './skeleton.css';
 import './entry.css';
 import { BrandProvider } from './branding';
 

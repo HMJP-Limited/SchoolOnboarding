@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import { educationSectors, sectorName, type EducationSector } from '../shared/education';
 import Link from 'next/link';
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
@@ -93,7 +94,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   if(creating&&!owner)return <Empty text="Company owner access is required to add a country."/>;
-  if(!creating&&!details)return <><Header name="Manage country" description="Country settings" back={['/countries','Countries']}/><Empty text={loadError||'Loading country…'}/></>;
+  if(!creating&&!details)return <><Header name="Manage country" description="Country settings" back={['/countries','Countries']}/><Skeleton kind="form" label="Loading country…" error={loadError}/></>;
   const market=details?.market;
   const config=market?.config||{};
   const created=market?.code||'';
@@ -174,7 +175,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
 
 export function PaymentRoutingPage({data,path,country,initialTab,preferredAccount,run}:{data:Item;path:string[];country:string;initialTab?:string;preferredAccount?:string;run:Run}){
   const {data:routing,error,refresh}=useApi('/v1/payment-routing');
-  if(!routing)return <><Header name="Payment routing" description="Manage merchant accounts and country checkout rules."/><Empty text={error||'Loading payment routing…'}/></>;
+  if(!routing)return <><Header name="Payment routing" description="Manage merchant accounts and country checkout rules."/><Skeleton kind="table" label="Loading payment routing…" error={error}/></>;
   if(path[0]==='accounts'&&path[1]==='new'&&!path[2])return <MerchantAdapterPicker country={country}/>;
   if(path[0]==='accounts'&&path[1])return <AccountEditor key={path[1]+(path[2]||'')} data={data} routing={routing} identifier={path[1]} adapter={path[2]} country={country} run={run} refresh={refresh}/>;
   if(path[0]==='rules'&&path[1])return <RuleEditor key={path[1]} data={data} routing={routing} identifier={path[1]} country={country} preferredAccount={preferredAccount} run={run} refresh={refresh}/>;
@@ -382,7 +383,7 @@ function RuleEditor({data,routing,identifier,country,preferredAccount,run,refres
 
 export function HostingPage({data,path,run,country}:{data:Item;path:string[];run:Run;country:string}){
   const {data:catalog,error,refresh}=useApi('/v1/hosting');
-  if(!catalog)return <><Header name="Hosting" description="Manage approved regions and country deployments."/><Empty text={error||'Loading hosting…'}/></>;
+  if(!catalog)return <><Header name="Hosting" description="Manage approved regions and country deployments."/><Skeleton kind="cards" label="Loading hosting…" error={error}/></>;
   if(path[0]==='regions'&&path[1]&&data.actor.owner)return <RegionEditor key={path[1]} id={path[1]} catalog={catalog} run={run} refresh={refresh}/>;
   if(path[0]==='placements'&&path[1]){
     const sector=path[2]||'k12';
@@ -491,7 +492,7 @@ export function IntegrationsPage({data,path,country,run}:{data:Item;path:string[
   const {data:info,error,refresh}=useApi(event?'':'/v1/integration-ops?'+query,6000);
 
   if(event)return <DeliveryPage key={event} event={event} data={data} run={run}/>;
-  if(!info)return <><Header name="Integrations" description="Manage deployment connections and service credentials."/><Empty text={error||'Loading integrations…'}/></>;
+  if(!info)return <><Header name="Integrations" description="Manage deployment connections and service credentials."/><Skeleton kind="cards" label="Loading integrations…" error={error}/></>;
   const placement=info.placements.find((p:Item)=>p.id===deployment);
   const open=!deployment||Boolean(placement);
   if(!open)return <Empty text="Deployment not found in your integration scope."/>;
@@ -573,7 +574,7 @@ function DeploymentTools({placement,credentials,owner,run,refresh}:{placement:It
 export function DeliveryPage({event,data,run}:{event:string;data:Item;run:Run}){
   const view=useApi('/v1/integration-ops/deliveries/'+slug(event),4000);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
-  if(!view.data)return <Empty text={view.error||'Loading delivery…'}/>;
+  if(!view.data)return <Skeleton kind="detail" label="Loading delivery…" error={view.error}/>;
   const delivery=view.data.event;
   const replay=data.actor.owner||data.actor.memberships.some((m:Item)=>m.role==='ops'&&(!m.country||m.country===delivery.country));
   const back='/webhooks/deliveries';

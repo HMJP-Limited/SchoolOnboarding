@@ -1,26 +1,27 @@
 'use client';
 import Link from 'next/link';
 import {useState} from 'react';
-import {api,Badge,currency,date,Empty,Table,title,today,toMinor,type Item} from './components';
-import {base,btn,choices,edit,linkSchool,metric,Panel,staffChoices,State,suffix,useLoad,type Context} from './management-ui';
+import {api,loadingDialog,Badge,currency,date,Empty,Table,title,today,toMinor,type Item} from './components';
+import {base,btn,choices,edit,editDialog,linkSchool,metric,Panel,staffChoices,State,suffix,useLoad,type Context} from './management-ui';
 
 export function WorkQueue(ctx:Context){
- const [state,setState]=useState('open'),[search,setSearch]=useState(''),[filter,setFilter]=useState(''),[offset,setOffset]=useState(0),[error,setError]=useState('');
+ const [state,setState]=useState('open'),[search,setSearch]=useState(''),[filter,setFilter]=useState(''),[offset,setOffset]=useState(0);
  const params=new URLSearchParams({status:state,q:filter,offset:String(offset)});if(ctx.country)params.set('country',ctx.country);
  const result=useLoad<Item>(base+'work?'+params,ctx.version),data=result.value;
  if(!data)return <State error={result.error}/>;
  const rows=data.records;
- async function assign(r:Item){
-   try{setError('');const d=await api(base+'work/'+r.id);
+ function assign(r:Item){
+   ctx.show(loadingDialog('Manage task',async()=>{
+     const d=await api(base+'work/'+r.id);
      const people=[{value:'',label:'Unassigned'},...staffChoices(d.staff)];
-     edit(ctx,'Manage task',base+'work/'+r.id,[{name:'assignee',label:'Assigned to',value:r.assignee||'',options:people},{name:'dueOn',label:'Due date (UTC)',type:'date',required:true,value:r.due_on},
+     return editDialog(ctx,'Manage task',base+'work/'+r.id,[{name:'assignee',label:'Assigned to',value:r.assignee||'',options:people},{name:'dueOn',label:'Due date (UTC)',type:'date',required:true,value:r.due_on},
        {name:'escalatesTo',label:'Email on escalation',value:r.escalates_to||'',options:[{value:'',label:'Flag in queue only'},...staffChoices(d.staff)]}],v=>({...v,assignee:v.assignee||null,escalatesTo:v.escalatesTo||null}),r.title);
-   }catch(e){setError((e as Error).message);}
+   }));
  }
  return <><div className="stats">{metric('Unassigned',data.metrics.unassigned,'Open tasks without an owner')}{metric('Overdue',data.metrics.overdue,'Past the assigned due date')}{metric('Average resolution',data.metrics.resolution_hours==null?'—':data.metrics.resolution_hours+' h','From task creation to source resolution')}</div>
  <Panel title="Tasks"><div className="management-toolbar"><label className="field">Status<select value={state} onChange={e=>{setOffset(0);setState(e.target.value);}}>{choices(['open','closed','all']).map(o=><option key={o.value} value={o.value}>{title(o.value)}</option>)}</select></label>
  <form className="management-toolbar" onSubmit={e=>{e.preventDefault();setOffset(0);setFilter(search);}}><label className="field">Find task<input value={search} onChange={e=>setSearch(e.target.value)} maxLength={160} placeholder="School, task or assignee"/></label><button className={btn}>Search</button></form></div>
- {error&&<p role="alert">{error}</p>}{rows.length?<Table head={['Task','Market','Owner','Due','State','']}>{rows.map((r:Item)=><tr key={r.id}><td><Link href={r.href}>{r.title}</Link></td><td>{r.country||'Company'}</td><td>{r.owner_email||'Unassigned'}</td><td>{date(r.due_on)}</td><td><Badge value={r.closed_at?'resolved':r.escalated_at?'escalated':'open'}/></td><td>{!r.closed_at&&<button className={btn} onClick={()=>void assign(r)}>Manage</button>}{!r.closed_at&&r.source==='delivery'&&<button className={btn} onClick={()=>edit(ctx,'Retry failed delivery','/v1/jobs/'+r.source_key,[],()=>({}),r.title)}>Retry delivery</button>}</td></tr>)}</Table>:<Empty text="No matching tasks."/>}
+ {rows.length?<Table head={['Task','Market','Owner','Due','State','']}>{rows.map((r:Item)=><tr key={r.id}><td><Link href={r.href}>{r.title}</Link></td><td>{r.country||'Company'}</td><td>{r.owner_email||'Unassigned'}</td><td>{date(r.due_on)}</td><td><Badge value={r.closed_at?'resolved':r.escalated_at?'escalated':'open'}/></td><td>{!r.closed_at&&<button className={btn} onClick={()=>void assign(r)}>Manage</button>}{!r.closed_at&&r.source==='delivery'&&<button className={btn} onClick={()=>edit(ctx,'Retry failed delivery','/v1/jobs/'+r.source_key,[],()=>({}),r.title)}>Retry delivery</button>}</td></tr>)}</Table>:<Empty text="No matching tasks."/>}
  {(offset>0||data.hasMore)&&<div className="management-toolbar"><button className={btn} disabled={!offset} onClick={()=>setOffset(offset-50)}>Previous</button><span>Page {offset/50+1}</span><button className={btn} disabled={!data.hasMore} onClick={()=>setOffset(offset+50)}>Next</button></div>}</Panel></>;
 }
 export function Renewals(ctx:Context){

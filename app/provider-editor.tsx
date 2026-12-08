@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import { useEffect,useState,type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -41,7 +42,7 @@ export function ProviderEditor({data,identifier,channel,run}:{data:Item;identifi
     return ()=>{active=false;};
   },[creating,data.actor.owner,identifier]);
   if(!data.actor.owner)return <Empty text="Company owner access is required to manage messaging providers."/>;
-  if(!creating&&!loaded)return <Empty text={error||'Loading messaging provider…'}/>;
+  if(!creating&&!loaded)return <Skeleton kind="form" label="Loading messaging provider…" error={error}/>;
   const profile=profiles.find(p=>p.id===identifier);
   if(!creating&&!profile)return <Empty text="Messaging provider not found."/>;
   return <ProviderForm key={identifier} data={data} profile={profile} channel={profile?.channel||(channel==='whatsapp'?'whatsapp':channel==='text'?'text':'email')} run={run}/>;

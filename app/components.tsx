@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowUpRight, Building2, ChevronRight, CircleAlert, Eye, EyeOff, Search, X } from 'lucide-react';
 
+import {Skeleton} from './skeleton';
 import { useBrand } from './branding';
 
 export type Item=Record<string,any>;
@@ -78,8 +79,19 @@ export function Export({onClick}:{onClick:()=>void}) {
   return <button className="button secondary" onClick={onClick}><ArrowDownToLine size={16}/>Export CSV</button>;
 }
 export type Field={name:string;label:string;type?:string;value?:string|number|boolean; options?:{value:string;label:string}[]; required?:boolean;hint?:string; full?:boolean};
-export type ModalData={title:string;description?:string;submit?:string;detailFields?:string[];fields?:Field[];detail?:ReactNode;cancel?:string;onSubmit?:(values:Record<string,any>)=>Promise<void>};
-export function Modal({data,onClose}:{data:ModalData;onClose:()=>void}) {
+export type ModalData={title:string;ready?:Promise<ModalData>;description?:string;submit?:string;detailFields?:string[];fields?:Field[];detail?:ReactNode;cancel?:string;onSubmit?:(values:Record<string,any>)=>Promise<void>};
+export function loadingDialog(title:string,read:()=>Promise<ModalData>):ModalData {
+  return {title,cancel:'Close',detail:<Skeleton kind="detail" label={'Loading '+title+'…'}/>,
+    ready:read().catch((e:Error)=>({title,cancel:'Close',detail:<p className="error" role="alert">{e.message}</p>}))};
+}
+export function Modal({data:initial,onClose}:{data:ModalData;onClose:()=>void}) {
+  const [resolved,setResolved]=useState<{source:ModalData;data:ModalData}>();
+  useEffect(()=>{
+    let current=true;
+    initial.ready?.then(data=>{if(current)setResolved({source:initial,data});});
+    return ()=>{current=false;};
+  },[initial]);
+  const data=resolved?.source===initial?resolved.data:initial;
   const dialog=useRef<HTMLDialogElement>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');

@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import Link from 'next/link';
 import { sectorName } from '../shared/education';
 import { useEffect,useState } from 'react';
@@ -7,13 +8,13 @@ import { api,Badge,Control,Country,currency,date,Empty,Modal,Table,title,type It
 
 export function Reports({country,countryName}:{country:string;countryName:(value:string)=>string}) {
   const [report,setReport]=useState<Item>();
-  const [exports,setExports]=useState<Item[]>([]);
+  const [exports,setExports]=useState<Item[]>(),[exportError,setExportError]=useState('');
   const [filters,setFilters]=useState({from:'',to:'',currency:''});
-  const [schedules,setSchedules]=useState<Item[]>([]);
+  const [schedules,setSchedules]=useState<Item[]>(),[scheduleError,setScheduleError]=useState('');
   const [requested,setRequested]=useState('');
   useEffect(()=>{
     setRequested(new URLSearchParams(window.location.search).get('export')||'');
-    api<Item[]>('/v1/reports/schedules').then(setSchedules).catch(e=>setError(e.message));
+    api<Item[]>('/v1/reports/schedules').then(setSchedules).catch(e=>setScheduleError(e.message));
   },[]);
   const [tab,setTab]=useState('all');
   const [error,setError]=useState('');
@@ -24,12 +25,13 @@ export function Reports({country,countryName}:{country:string;countryName:(value
   const query=new URLSearchParams(cleaned).toString();
   useEffect(()=>{
     let current=true;
+    setLoading(true);setReport(undefined);setError('');
     api('/v1/reports'+(query?'?'+query:'')).then(value=>{if(current){setReport(value);setLoading(false);setError('');}}).catch(e=>{if(current){setReport(undefined);setLoading(false);setError(e.message);}});
     return ()=>{current=false;};
   },[query,version]);
   useEffect(()=>{
     let current=true;
-    const load=()=>api<Item[]>('/v1/reports/exports').then(value=>{if(current)setExports(value);}).catch(()=>{});
+    const load=()=>api<Item[]>('/v1/reports/exports').then(value=>{if(current){setExports(value);setExportError('');}}).catch(e=>{if(current)setExportError(e.message);});
     void load();
     const timer=setInterval(()=>void load(),2500);
     return ()=>{current=false;clearInterval(timer);};
@@ -42,7 +44,7 @@ export function Reports({country,countryName}:{country:string;countryName:(value
   const rows=(label:string,description:string,headers:string[],items:Item[],render:(item:Item)=>React.ReactNode)=>(
     <section className="card report-card" key={label}>
       <div className="card-head"><div><h2>{label}</h2><p>{description}</p></div></div>
-      {items.length?<Table head={headers}>{items.map((item,index)=><tr key={index}>{render(item)}</tr>)}</Table>:<Empty text={loading?'Loading report…':'No records match these filters.'}/>}
+      {items.length?<Table head={headers}>{items.map((item,index)=><tr key={index}>{render(item)}</tr>)}</Table>:<Empty text="No records match these filters."/>}
     </section>);
   const market=(row:Item)=><Country code={row.country} name={countryName(row.country)}/>;
   const showExport=()=>setModal({title:'Export report',description:'The export uses your current country, date, and currency filters.',submit:'Generate export',
@@ -84,7 +86,7 @@ export function Reports({country,countryName}:{country:string;countryName:(value
       <button className="button secondary">Apply filters</button></form>
     {error&&<p className="error settings-space" role="alert">{error}</p>}
     <div className="tabs">{['all','operations','finance','support'].map(value=><button key={value} className={'tab '+(tab===value?'selected':'')} onClick={()=>setTab(value)}>{value==='all'?'Overview':title(value)}</button>)}</div>
-    {is('finance')&&<div className="currency-grid">{Object.entries(totals).map(([code,amount])=><div className="card money-card" key={code}>
+    {loading?<Skeleton kind="dashboard" label="Loading report…"/>:report&&<>{is('finance')&&<div className="currency-grid">{Object.entries(totals).map(([code,amount])=><div className="card money-card" key={code}>
       <span className="metric-icon mint"><FileSpreadsheet size={18}/></span><span><small>{code} receivables</small><strong>{currency(amount,code)}</strong></span>
     </div>)}</div>}
     {see('operations',rows('Operations by country','School counts are current. Applications use the selected period.',
@@ -108,14 +110,15 @@ export function Reports({country,countryName}:{country:string;countryName:(value
       ['Country','Currency','Days overdue','Amount'],report?.aging||[],row=><><td>{market(row)}</td><td>{row.currency}</td><td>{title(row.bucket)}</td><td>{currency(row.amount,row.currency)}</td></>))}
     {see('support',rows('Support performance','First-response and resolution averages for tickets opened during the selected period.',
       ['Country','Opened','Resolved','First response (min)','Resolution (min)'],report?.support||[],row=><><td>{market(row)}</td><td>{row.opened}</td><td>{row.resolved}</td><td>{row.response_minutes??'—'}</td><td>{row.resolution_minutes??'—'}</td></>))}
+    </>}
     <section className="card report-card"><div className="card-head"><div><h2>Generated exports</h2><p>Downloads are available for two days to the requesting operator.</p></div><span className="metric-icon mint"><FolderDown size={18}/></span></div>
-      {exports.length?<Table head={['Report','Scope','Format','Created','Status','']}>{exports.map(item=><tr key={item.id}>
+      {!exports?<Skeleton label="Loading report exports…" error={exportError}/>:exports.length?<Table head={['Report','Scope','Format','Created','Status','']}>{exports.map(item=><tr key={item.id}>
         <td>{title(item.report)}</td><td>{item.country?countryName(item.country):'Authorized markets'}</td><td>{item.format.toUpperCase()}</td><td>{date(item.created_at)}</td><td><Badge value={item.state}/></td>
         <td>{item.state==='ready'?<a className="button secondary small" href={'/api/v1/reports/exports/'+item.id}><ArrowDownToLine size={14}/>Download</a>:item.state==='pending'?<RefreshCw size={14} aria-label="Preparing export"/>:null}</td>
       </tr>)}</Table>:<Empty text="Generated files appear here."/>}
     </section>
     <section className="card report-card"><div className="card-head"><h2>My report schedules</h2></div>
-      {schedules.length?<Table head={['Report','Country','Frequency','Delivery','Next run (UTC)','']} >{schedules.map(item=><tr key={item.id}>
+      {!schedules?<Skeleton label="Loading report schedules…" error={scheduleError}/>:schedules.length?<Table head={['Report','Country','Frequency','Delivery','Next run (UTC)','']} >{schedules.map(item=><tr key={item.id}>
         <td>{title(item.report)} · {item.format.toUpperCase()}</td><td>{item.country||'Authorized markets'}</td>
         <td>{item.cadence==='custom'?item.interval_days+' days':title(item.cadence)}</td><td>{item.channels.join(', ')}</td>
         <td>{item.enabled?item.next_run:'Stopped'}</td><td>{item.enabled&&<button className="button secondary small" onClick={()=>setModal({

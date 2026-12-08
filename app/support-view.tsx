@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import { useEffect,useState,type FormEvent } from 'react';
 import Link from 'next/link';
 import {RichMessage,TicketComposer,MarkdownEditor} from './support-editor';
@@ -23,9 +24,10 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
   const [assignee,setAssignee]=useState('all');
   const [page,setPage]=useState(0);
   const [mode,setMode]=useState('inbox');
-  const [queue,setQueue]=useState<Item>({items:[],hasMore:false});
+  const [pageResult,setPageResult]=useState<{filter:string;value:Item}>();
   const [detail,setDetail]=useState<Item>();
-  const [entries,setEntries]=useState<Item[]>([]);
+  const [content,setContent]=useState<{path:string;entries:Item[]}>();
+  const [contentError,setContentError]=useState('');
   const [error,setError]=useState('');
   const [editing,setEditing]=useState<Item|null>(null);
   const [refreshCount,refresh]=useState(0);
@@ -35,10 +37,12 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
   const filter=new URLSearchParams({q:search,state,offset:String(page*30),...(country?{country}:{}),...(team?{team}:{}),
     ...(assignee==='mine'?{owner:data.actor.email}:assignee==='unassigned'?{owner:''}:assignee==='participating'?{participating:'me'}:{})}).toString();
   const contentPath='/v1/support-content'+(country?'?country='+country:'');
+  const queue=pageResult?.filter===filter?pageResult.value:undefined;
+  const entries=content?.path===contentPath?content.entries:undefined;
   useEffect(()=>{
-    let current=true;
+    let current=true;setError('');
     const load=()=>api(ticketId?'/v1/tickets/'+ticketId:'/v1/tickets?'+filter)
-      .then(value=>{if(current){if(ticketId)setDetail(value);else setQueue(value);setError('');}})
+      .then(value=>{if(current){if(ticketId)setDetail(value);else setPageResult({filter,value});setError('');}})
       .catch(e=>{if(current)setError(e.message);});
     const timeout=setTimeout(()=>void load(),search&&!ticketId?300:0);
     const interval=setInterval(()=>void load(),12000);
@@ -46,7 +50,8 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
   },[ticketId,filter,refreshCount,search]);
   useEffect(()=>{
     let current=true;
-    api<Item[]>(contentPath).then(value=>{if(current)setEntries(value);}).catch(e=>{if(current)setError(e.message);});
+    setContentError('');
+    api<Item[]>(contentPath).then(entries=>{if(current)setContent({path:contentPath,entries});}).catch(e=>{if(current)setContentError(e.message);});
     return ()=>{current=false;};
   },[contentPath,refreshCount]);
   function createContent(existing?:Item){setEditing(existing||{country:country||(data.actor.owner?'':data.countries[0]?.code),kind:'article',title:'',body:'',published:true});}
@@ -69,7 +74,7 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
         <div className="thread">{detail?.messages.map((message:Item)=><article className={message.internal?'private-note':''} key={message.id}>
           <div><strong>{message.author}</strong><small>{timestamp(message.created_at)}{message.internal?' · Internal note':''}</small></div><RichMessage body={message.body} format={message.format}/>
         </article>)}{detail?.attachments.map((file:Item)=><a key={file.id} href={'/api/v1/attachments/'+file.id}><Paperclip size={14}/> {file.filename}</a>)}</div>
-        <TicketComposer key={item.id} ticket={item} staff={!!canAssign} drafts={detail?.drafts||[]} entries={entries} refresh={()=>refresh(x=>x+1)}/>
+        <TicketComposer key={item.id} ticket={item} staff={!!canAssign} drafts={detail?.drafts||[]} entries={entries||[]} refresh={()=>refresh(x=>x+1)}/>
       </section><section className="card ticket-meta"><div className="card-head"><h2>Ticket details</h2><Clock size={18}/></div>
         <dl>{[['Team',item.team],['Assigned to',item.owner||'Unassigned'],['Priority',title(item.priority)],
           ['First response due',item.due_at?timestamp(item.due_at):'—'],['First response',item.first_response_at?timestamp(item.first_response_at):'Awaiting reply'],
@@ -77,14 +82,14 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
         ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {canAssign&&detail?.team&&<TicketTeamPanel ticket={item} team={detail.team} email={data.actor.email} refresh={()=>refresh(x=>x+1)}/>}
         {item.escalated_at&&<p className="notice">Escalated after an SLA deadline.</p>}
-      </section></div></>:<Empty text={error?'Ticket could not be loaded.':'Loading ticket…'}/>}</>;
+      </section></div></>:!error&&<Skeleton kind="thread" label="Loading ticket…"/>}</>;
   return <>
     <div className="page-head"><div><h1>Support</h1><p>Manage school conversations, response targets, and help content.</p>{staff&&<Link href="/support/routing">Routing and alerts</Link>}</div>
       <div className="page-actions">{mode==='help'&&staff?<button className="button primary" onClick={()=>createContent()}><Plus size={16}/>Create content</button>:
         <button className="button primary" disabled={!data.tenants.length} onClick={actions.createTicket}><Plus size={16}/>New ticket</button>}</div></div>
     <div className="tabs"><button className={'tab '+(mode==='inbox'?'selected':'')} onClick={()=>setMode('inbox')}>Inbox</button><button className={'tab '+(mode==='help'?'selected':'')} onClick={()=>setMode('help')}>Help centre</button></div>
     {error&&<p className="error" role="alert">{error}</p>}
-    {mode==='help'?<div className="market-grid">{entries.length?entries.filter(e=>staff||e.kind==='article').map(e=><section className="card country-card" key={e.id}>
+    {mode==='help'?<div className="market-grid">{!entries?<Skeleton kind="cards" label="Loading help articles…" error={contentError}/>:entries.length?entries.filter(e=>staff||e.kind==='article').map(e=><section className="card country-card" key={e.id}>
       <div className="country-card-top"><span className="metric-icon mint"><BookOpen size={18}/></span><div><h2>{e.title}</h2><p>{e.kind==='article'?'Help article':'Canned response'} · {e.country?countryName(e.country):'All countries'}</p></div></div>
       <p className="preserve help-excerpt">{e.body}</p>
       <div className="inline-tools settings-space"><button className="button secondary small" onClick={()=>show({title:e.title,detail:<RichMessage body={e.body}/>,cancel:'Close'})}>Read</button>
@@ -95,12 +100,12 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
         {staff&&<><select aria-label="Team" value={team} onChange={event=>{setTeam(event.target.value);setPage(0);}}><option value="">All teams</option>{teams.map(value=><option key={value}>{value}</option>)}</select>
           <select aria-label="Ticket assignment" value={assignee} onChange={event=>{setAssignee(event.target.value);setPage(0);}}><option value="all">All assignments</option><option value="mine">Assigned to me</option><option value="participating">My ticket team</option><option value="unassigned">Unassigned</option></select></>}
       </div>
-      {queue.items.length?<Table head={['Ticket','Country','Team','Priority','Next deadline','Status','']}>{queue.items.map((row:Item)=><tr key={row.id}><td><Link className="record" href={'/support/'+row.id}>
+      {!queue?(!error&&<Skeleton label="Loading support inbox…"/>):queue.items.length?<Table head={['Ticket','Country','Team','Priority','Next deadline','Status','']}>{queue.items.map((row:Item)=><tr key={row.id}><td><Link className="record" href={'/support/'+row.id}>
         <span className="metric-icon mint"><Headphones size={16}/></span><span><strong>{row.title}</strong><small>{row.school_name}</small></span>
       </Link></td><td><Country code={row.country} name={countryName(row.country)}/></td><td>{row.team}<small className="block">{row.owner||'Unassigned'}</small></td><td><Badge value={row.priority}/></td>
         <td>{row.state==='resolved'?'—':date(row.first_response_at?row.resolution_due_at:row.due_at)}{row.escalated_at&&row.state!=='resolved'&&<small className="block">Escalated</small>}</td><td><Badge value={row.state}/></td><td><Link href={'/support/'+row.id} className="icon-button" aria-label={'Open '+row.title}><ArrowRight size={16}/></Link></td></tr>)}</Table>:<Empty text="No tickets match your filters."/>}
-      {(page>0||queue.hasMore)&&<div className="card-footer pagination"><button className="button secondary small" disabled={page===0} onClick={()=>setPage(x=>x-1)}>Previous</button>
-        <span>Page {page+1}</span><button className="button secondary small" disabled={!queue.hasMore} onClick={()=>setPage(x=>x+1)}>Next</button></div>}
+      {(page>0||queue?.hasMore)&&<div className="card-footer pagination"><button className="button secondary small" disabled={page===0} onClick={()=>setPage(x=>x-1)}>Previous</button>
+        <span>Page {page+1}</span><button className="button secondary small" disabled={!queue?.hasMore} onClick={()=>setPage(x=>x+1)}>Next</button></div>}
     </section>}
   </>;
 }

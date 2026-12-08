@@ -1,3 +1,4 @@
+import {verifySkeletons} from './skeleton-loading.mjs';
 import {deliverReferenceHandoff} from './reference-handoff.mjs';
 import assert from 'node:assert/strict';
 import {withPortal} from './harness.mjs';
@@ -95,6 +96,7 @@ async function ownerLogin(page,operator,origin,id,tenant){
   await page.getByText('Replacement submitted for review.').waitFor();
 }
 await withPortal(async(browser,origin,mcpToken,receipt)=>{
+  await verifySkeletons(browser,origin);
   const endpoint=new URL('/api/mcp',origin);
   const unauthenticated=await fetch(endpoint);
   assert.equal(unauthenticated.status,401);

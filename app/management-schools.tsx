@@ -1,6 +1,6 @@
 'use client';
 import {useState} from 'react';
-import {api,Badge,date,Empty,Table,title,type Item} from './components';
+import {api,loadingDialog,Badge,date,Empty,Table,title,type Item} from './components';
 import {base,btn,choices,edit,Panel,useSchoolChoices,staffChoices,State,useLoad,type Context} from './management-ui';
 import {sectorName} from '../shared/education';
 
@@ -42,16 +42,15 @@ export function SupportAccess(ctx:Context){
  const {selected,selector}=useSchoolChoices(ctx,'access');
  const path=selected?base+'access/'+selected.id:'';
  const result=useLoad<Item>(path,ctx.version),data=result.value;
- const [error,setError]=useState('');
- async function inspect(p:Item){
-   setError('');
-   try{const d=await api(path+'/inspect',{permission:p.id});ctx.reload();
-    ctx.show({title:d.name+' diagnostics',description:'Read at '+new Date().toLocaleString()+' · '+(p.module||'School scope'),detail:<><p>School status <Badge value={d.status}/></p>
+ function inspect(p:Item){
+   ctx.show(loadingDialog('School diagnostics',async()=>{
+    const d=await api(path+'/inspect',{permission:p.id});ctx.reload();
+    return {title:d.name+' diagnostics',description:'Read at '+new Date().toLocaleString()+' · '+(p.module||'School scope'),detail:<><p>School status <Badge value={d.status}/></p>
      <Table head={['Module','Entitlement','Provisioning']}>{d.modules.map((m:Item)=><tr key={m.module}><td>{m.module}</td><td>{m.enabled?'Enabled':'Disabled'}</td><td>{m.readiness}</td></tr>)}</Table>
-     <h3>Recent module events</h3>{d.events.length?d.events.map((e:Item,i:number)=><p key={i}>{e.module} · {e.summary}</p>):<Empty text="No recent events."/>}</>});
-   }catch(e){setError((e as Error).message);}
+     <h3>Recent module events</h3>{d.events.length?d.events.map((e:Item,i:number)=><p key={i}>{e.module} · {e.summary}</p>):<Empty text="No recent events."/>}</>};
+   }));
  }
- return <>{selector}{error&&<p className="error" role="alert">{error}</p>}{selected&&(data?<><Panel title="Support authorizations" action={data.admin&&<button className={btn} disabled={!data.staff.length} onClick={()=>edit(ctx,'Authorize support inspection',path+'/grant',[
+ return <>{selector}{selected&&(data?<><Panel title="Support authorizations" action={data.admin&&<button className={btn} disabled={!data.staff.length} onClick={()=>edit(ctx,'Authorize support inspection',path+'/grant',[
    {name:'member',label:'Support operator',options:staffChoices(data.staff),required:true},{name:'module',label:'Inspection scope',options:[{value:'',label:'Whole school'},...choices(data.modules)]},
    {name:'hours',label:'Duration in hours (1–168)',type:'number',value:4,required:true},{name:'reason',label:'Reason for access',type:'textarea',required:true}],v=>({...v,module:v.module||null}),'Authorize read-only status, provisioning and module events for '+selected.name+'.')}>Authorize access</button>}>
  {data.admin&&!data.staff.length&&<Empty text="An active support staff member in this market is required to grant access."/>}

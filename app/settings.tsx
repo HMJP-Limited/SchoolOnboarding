@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import {CaptchaSettings} from './captcha';
 import {invoiceFormats,type InvoiceFormat} from '../shared/school-registry';
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
@@ -129,7 +130,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
               f('textNotifications','Send text updates to opted-in schools',general.textNotifications,'checkbox'),
             ].map(field=><Control key={field.name} field={field}/>)}</div>
             <div className="dialog-actions">{scope!=='global'&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void commit(()=>api('/v1/settings/'+scope,{section:'general',reset:true}),'Country general settings reset.')}>Reset country overrides</button>}<button className="button primary" disabled={busy}>Save general settings</button></div>
-          </form></Panel>:<Empty text="Loading general settings…"/>)}
+          </form></Panel>:!error&&<Skeleton kind="form" label="Loading general settings…"/>)}
         {tab==='brand'&&owner&&(brand?<Panel label="Brand identity" description="Preview how your brand appears in the portal, email, and billing documents.">
           <div className="brand-studio padded">
             <div className="brand-studio-head"><div><h3>Asset previews</h3><p>Check the logo, wordmark, and portal header on both background treatments.</p></div>
@@ -167,20 +168,20 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
             }}/></label>
             {current?.overrides.brand[slot]&&<button className="button secondary small" disabled={busy} onClick={()=>void commit(()=>api('/v1/settings/'+scope+'/clear-asset',{slot}),label+' removed.')}>Remove</button>}
           </div>)}</div>
-        </Panel>:<Empty text="Loading branding settings…"/>)}
+        </Panel>:!error&&<Skeleton kind="form" label="Loading branding settings…"/>)}
         {tab==='invoices'&&owner&&scope==='global'&&<InvoiceNumberSettings/>}
         {tab==='invoices'&&owner&&(scope==='global'?<Panel label="Invoices and tax are configured per country" description="Select an operating country to set its issuer, tax rules, and document series."><div className="padded country-buttons">{data.countries.map((c:Item)=><button key={c.code} type="button" className="button secondary" onClick={()=>setScope(c.code)}><Country code={c.code} name={c.name}/></button>)}</div></Panel>:
-          current?<InvoiceSettings key={scope+revision} scope={scope} config={current} market={market} commit={commit} busy={busy}/>:<Empty text="Loading invoice settings…"/>)}
+          current?<InvoiceSettings key={scope+revision} scope={scope} config={current} market={market} commit={commit} busy={busy}/>:!error&&<Skeleton kind="form" label="Loading invoice settings…"/>)}
         {tab==='providers'&&owner&&<div className="settings-stack">
           <Panel label="Payment routing" description="Manage provider-specific merchant accounts and checkout rules in the dedicated workspace."
             actions={<Link className="button secondary small" href="/payment-routing">Open payment routing<ChevronRight size={15}/></Link>}/>
           {(['email','text','whatsapp'] as const).map(kind=><Panel key={kind} label={kind==='email'?'Email providers':kind==='text'?'Text messaging providers':'WhatsApp providers'}
             description="Configure country routing, credentials, and test recipients."
             actions={<Link className="button secondary small" href={'/settings/providers/new/'+kind}><Plus size={15}/>Add provider</Link>}>
-            {providers?.providers.some((p:Item)=>p.channel===kind)?<Table head={['Provider','Scope','Status','Actions']}>{providers.providers.filter((p:Item)=>p.channel===kind).map((p:Item)=><tr key={p.id}><td><strong>{p.name}</strong><small className="block">{(p.channel==='email'?emailProviders:p.channel==='text'?textProviders:whatsappProviders)[p.driver]||title(p.driver)} · {p.config.sender||'Provider default'}</small></td><td>{p.country||'Company default'}</td><td><Badge value={p.enabled?'active':'disabled'}/><small className="block">{title(p.mode)}</small></td><td><div className="inline-tools"><Link className="button secondary small" href={'/settings/providers/'+p.id}>Edit</Link><button className="button secondary small" onClick={()=>providerTest(p)}>Test</button></div></td></tr>)}</Table>:<Empty text={kind==='email'?'SMTP server defaults apply until you enable an email provider.':'No provider profiles for this channel yet.'}/>}
+            {!providers?(!error&&<Skeleton label="Loading providers…"/>):providers.providers.some((p:Item)=>p.channel===kind)?<Table head={['Provider','Scope','Status','Actions']}>{providers.providers.filter((p:Item)=>p.channel===kind).map((p:Item)=><tr key={p.id}><td><strong>{p.name}</strong><small className="block">{(p.channel==='email'?emailProviders:p.channel==='text'?textProviders:whatsappProviders)[p.driver]||title(p.driver)} · {p.config.sender||'Provider default'}</small></td><td>{p.country||'Company default'}</td><td><Badge value={p.enabled?'active':'disabled'}/><small className="block">{title(p.mode)}</small></td><td><div className="inline-tools"><Link className="button secondary small" href={'/settings/providers/'+p.id}>Edit</Link><button className="button secondary small" onClick={()=>providerTest(p)}>Test</button></div></td></tr>)}</Table>:<Empty text={kind==='email'?'SMTP server defaults apply until you enable an email provider.':'No provider profiles for this channel yet.'}/>}
           </Panel>)}
           <Panel label="Delivery activity" description="See accepted, delivered, bounced, failed, and simulated messages.">
-            {providers?.deliveries.length?<Table head={['Provider','Channel','Country','Status','Updated','']}>{providers.deliveries.map((row:Item)=><tr key={row.id}><td>{row.name||'Server default'}</td><td>{title(row.channel)}</td><td>{row.country||'—'}</td><td><Badge value={row.state}/></td><td>{date(row.updated_at)}</td><td>{row.state==='failed'&&<button className="button secondary small" disabled={busy} onClick={()=>void commit(()=>api('/v1/jobs/'+row.job_id,{}),'Delivery queued again.')}>Retry</button>}</td></tr>)}</Table>:<Empty text="No recorded deliveries."/>}
+            {!providers?(!error&&<Skeleton label="Loading delivery activity…"/>):providers.deliveries.length?<Table head={['Provider','Channel','Country','Status','Updated','']}>{providers.deliveries.map((row:Item)=><tr key={row.id}><td>{row.name||'Server default'}</td><td>{title(row.channel)}</td><td>{row.country||'—'}</td><td><Badge value={row.state}/></td><td>{date(row.updated_at)}</td><td>{row.state==='failed'&&<button className="button secondary small" disabled={busy} onClick={()=>void commit(()=>api('/v1/jobs/'+row.job_id,{}),'Delivery queued again.')}>Retry</button>}</td></tr>)}</Table>:<Empty text="No recorded deliveries."/>}
           </Panel>
         </div>}
         {(tab==='policies'||!owner)&&<div className="settings-stack">

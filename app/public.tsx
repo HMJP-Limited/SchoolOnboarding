@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import {useSecurityCheck} from './captcha';
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -14,7 +15,7 @@ export { Apply } from './application';
 export function ApplicationStatus({token}:{token:string}) {
   const security=useSecurityCheck();
   const [application,setApplication]=useState<Item>();
-  const [countries,setCountries]=useState<Item[]>([]);
+  const [countries,setCountries]=useState<Item[]>();
   const [country,setCountry]=useState('');
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
@@ -22,7 +23,7 @@ export function ApplicationStatus({token}:{token:string}) {
   useEffect(()=>{
     let current=true;
     setApplication(undefined);setError('');setCountry('');setSent(false);
-    api<Item[]>('/v1/markets').then(result=>{if(current)setCountries(result);}).catch(()=>{});
+    api<Item[]>('/v1/markets').then(result=>{if(current)setCountries(result);}).catch(()=>{if(current)setCountries([]);});
     if(token)api('/v1/apply/status',{token}).then(value=>{if(current){setApplication(value);setCountry(value.country);}}).catch(e=>{if(current)setError(e.message);});
     return()=>{current=false;};
   },[token]);
@@ -44,10 +45,10 @@ export function ApplicationStatus({token}:{token:string}) {
     withdrawn:'This application was withdrawn.',
   };
   return <PublicShell title="Application tracking" description="Follow your school’s progress from submission to approval."><section className="apply-box compact"><div className="apply-heading"><MailSearch className="entry-icon"/><h1>Track your application</h1><p>Enter the country and work email from your application to receive a private tracking link.</p></div>
-    {application&&<div className="notice"><strong>{application.name}</strong> <Badge value={application.status}/><p>{guidance[application.status]}</p>
+    {token&&!application&&!error&&<Skeleton kind="detail" label="Loading application status…"/>}{application&&<div className="notice"><strong>{application.name}</strong> <Badge value={application.status}/><p>{guidance[application.status]}</p>
       {application.school_code&&<p>School ID <strong>{application.school_code}</strong></p>}{application.status==='approved'&&application.owner_joined&&<Link href="/sign-in">Sign in to SchoolOps</Link>}</div>}
     {error&&<p className="error" role="alert">{error}</p>}
-    {sent?<p className="notice" role="status">If an application matches, we’ll email a fresh link.</p>:
+    {!countries?<Skeleton kind="form" label="Loading countries…"/>:sent?<p className="notice" role="status">If an application matches, we’ll email a fresh link.</p>:
       <form onSubmit={recover} className="form-grid">{security.widget}
         <label className="field"><span>School country</span><select value={country} onChange={event=>setCountry(event.target.value)} required>
           <option value="">Select a country</option>{countries.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}
@@ -63,17 +64,18 @@ export function ApplicationStatus({token}:{token:string}) {
 
 export function SignIn({continuation='/',problem=''}:{continuation?:string;problem?:string}) {
   const {brand}=useBrand();
+  const [sessionPending,setSessionPending]=useState(true);
   const [demoMode,setDemoMode]=useState(false);
   const [signedOut,setSignedOut]=useState(false);
   const [providers,setProviders]=useState<{alias:string;label:string;provider:'google'|'microsoft'}[]>([]);
   const [needsMembership,setNeedsMembership]=useState(false);
   const [demoError,setDemoError]=useState('');
-  useEffect(()=>{api('/auth/session').then(result=>{setDemoMode(result.demo&&!result.identityConfigured);setSignedOut(!result.signedIn);setProviders(result.providers||[]);setNeedsMembership(result.signedIn&&!result.hasPortalAccess&&!result.onboardingOnly);}).catch(()=>{});},[]);
+  useEffect(()=>{api('/auth/session').then(result=>{setDemoMode(result.demo&&!result.identityConfigured);setSignedOut(!result.signedIn);setProviders(result.providers||[]);setNeedsMembership(result.signedIn&&!result.hasPortalAccess&&!result.onboardingOnly);}).catch(()=>{}).finally(()=>setSessionPending(false));},[]);
   return <AuthLayout><h1>Welcome back</h1>
     {problem&&<p className="error" role="alert">Sign-in could not be completed. Use the invited email and your organization’s sign-in method.</p>}
     <p>Use your work email to access your {brand.name} school account.</p>
     {needsMembership&&<p role="status">Open your school or staff invitation, or sign in with the account and connection approved by your organization.</p>}
-    {demoMode?<><p>The preview uses demo accounts.</p><button className="button primary" onClick={async()=>{try{if(signedOut)await api('/auth/demo',{role:'owner'});window.location.assign('/');}catch(e){setDemoError((e as Error).message);}}}>Open demo portal<ArrowRight size={16}/></button>{demoError&&<p className="error" role="alert">{demoError}</p>}</>:
+    {sessionPending?<Skeleton kind="field" label="Loading sign-in options…"/>:demoMode?<><p>The preview uses demo accounts.</p><button className="button primary" onClick={async()=>{try{if(signedOut)await api('/auth/demo',{role:'owner'});window.location.assign('/');}catch(e){setDemoError((e as Error).message);}}}>Open demo portal<ArrowRight size={16}/></button>{demoError&&<p className="error" role="alert">{demoError}</p>}</>:
       <a href={'/api/auth/login?'+new URLSearchParams({return:continuation,...(needsMembership?{switch:'1'}:{})})} className="button primary">{needsMembership?'Switch sign-in account':'Continue to sign in'}<ArrowRight size={16}/></a>}
     {!!providers.length&&<div className="identity-options">{providers.map(provider=>
       <a className="button secondary" aria-label={'Continue with '+provider.label} key={provider.alias} href={'/api/auth/login?'+new URLSearchParams({provider:provider.alias,return:continuation})}>
@@ -124,7 +126,7 @@ export function InterswitchCheckout({route,reference}:{route:string;reference:st
   return <PublicShell><section className="apply-box compact"><div className="success-state">
     <h1>Continue to Interswitch</h1><p>Complete the payment on Interswitch’s secure checkout page.</p>
     {error&&<p className="error" role="alert">{error}</p>}
-    {form&&<form action={form.action} method="post">
+    {!form&&!error&&<Skeleton kind="field" label="Loading checkout…"/>}{form&&<form action={form.action} method="post">
       {Object.entries(form.fields).map(([name,value])=><input type="hidden" key={name} name={name} value={String(value)}/>)}
       <button className="button primary">Continue to checkout<ArrowRight size={16}/></button>
     </form>}

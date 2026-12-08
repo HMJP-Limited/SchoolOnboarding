@@ -1,0 +1,62 @@
+/* Each placeholder inherits the surface and theme of the content it occupies. */
+.sk-pending { min-width: 0; width: 100%; }
+.sk-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sk-bar { display: block; width: 59%; max-width: 100%; height: 11px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 17%, var(--panel)); animation: sk-pulse 1.7s ease-in-out infinite alternate; }
+.sk-short { width: 42%; }
+.sk-long { width: 84%; }
+.sk-heading { width: min(260px, 67%); height: 29px; }
+.sk-title { width: 48%; height: 18px; }
+.sk-subtitle { width: min(380px, 84%); }
+.sk-number { width: 52px; height: 27px; }
+.sk-avatar { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; }
+.sk-nav-icon { width: 17px; height: 17px; flex-shrink: 0; }
+.sk-wordmark { width: 126px; height: 25px; }
+.sk-crumb { width: min(25%, 136px); }
+.sk-pill { width: 62px; height: 19px; border-radius: 20px; }
+.sk-button { width: 100px; height: 34px; border-radius: 7px; }
+.sk-input { width: 100%; height: 40px; border-radius: 7px; }
+.sk-nav { gap: 19px; }
+.sk-nav .sk-wordmark { margin: 4px 0 14px; }
+.sk-nav-item, .sk-top-tools, .sk-record { display: flex; align-items: center; gap: 13px; min-width: 0; }
+.sk-page-title, .sk-stack, .sk-lines { display: grid; min-width: 0; align-content: start; gap: 14px; }
+.sk-lines { gap: 8px; width: 100%; }
+.sk-page-title { margin-bottom: 24px; }
+.sk-box { min-width: 0; padding: 21px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.sk-box hr { width: 100%; border: 0; border-top: 1px solid var(--border); }
+.sk-metrics, .sk-cards, .sk-fields, .sk-split { display: grid; min-width: 0; gap: 14px; }
+.sk-metrics { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.sk-fields, .sk-cards { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.sk-split { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+.sk-rows { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px 15px; }
+.card .sk-rows, .sk-box .sk-rows { border: 0; }
+.sk-row { display: grid; grid-template-columns: 2fr 1fr .65fr; align-items: center; gap: 12px; min-height: 56px; }
+.sk-row + .sk-row { border-top: 1px solid var(--border); }
+.sk-message { background: var(--background); border-radius: 10px; padding: 20px; }
+.sk-auth, .sk-entry { min-height: 100vh; }
+.sk-auth, .sk-entry-body { display: grid; grid-template-columns: minmax(0,48fr) minmax(0,52fr); }
+.sk-entry-body { max-width: 1200px; margin: 32px auto; padding: 20px; gap: 30px; grid-template-columns: minmax(0,.86fr) minmax(0,1.14fr); }
+.sk-cover { min-height: 310px; background: color-mix(in srgb,var(--teal) 13%,var(--panel)); }
+.sk-auth-form { width: min(100%,520px); padding: 32px; margin: auto; }
+.sk-invoice { max-width: 580px; margin: 8vh auto; padding: 12px; }
+@keyframes sk-pulse { from { opacity: .62; } to { opacity: 1; } }
+@media (max-width: 900px) { .sk-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 700px) {
+  .sk-split, .sk-fields { grid-template-columns: minmax(0,1fr); }
+  .sk-box { padding: 16px; }
+}
+@media (max-width: 760px) {
+  .sk-entry-body { display: block; margin: 0 auto; padding: 0 18px; }
+  .sk-entry .sk-cover { min-height: 136px; border-radius: 14px; margin-bottom: 24px; }
+}
+@media (max-width: 650px) {
+  .sk-auth { display: block; }
+  .sk-auth .sk-cover { min-height: 142px; }
+  .sk-auth-form { max-width: 460px; padding: 32px 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .sk-bar { animation: none; } }
+
+
+.field select.sk-loading-select {
+  background-color: color-mix(in srgb,var(--muted) 14%,var(--panel));
+  color: var(--muted);
+}

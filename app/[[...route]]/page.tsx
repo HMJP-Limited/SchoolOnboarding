@@ -1,5 +1,8 @@
 import { Suspense } from 'react';
 import Portal from '../portal';
-export default function Page() {
-  return <Suspense fallback={<main className="loading"><span className="spinner"/>Loading SchoolOps…</main>}><Portal/></Suspense>;
+import {RouteSkeleton} from '../skeleton';
+
+export default async function Page({params}:{params:Promise<{route?:string[]}>}){
+  const {route=[]}=await params;
+  return <Suspense fallback={<RouteSkeleton pathname={'/'+route.join('/')}/>}><Portal/></Suspense>;
 }

@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import Link from 'next/link';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,Table,type Item} from './components';
@@ -48,13 +49,13 @@ function Field({label,name,initial='',type='text',required=true}:{label:string;n
 
 export function RegistrationWorkspace({page}:{page:string}){
   const [key,setKey]=useState(''),[record,setRecord]=useState<Item>(),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
-  const [fr,setFr]=useState(false),[markets,setMarkets]=useState<Item[]>([]),[mounted,setMounted]=useState(false);
+  const [fr,setFr]=useState(false),[markets,setMarkets]=useState<Item[]>([]),[mounted,setMounted]=useState(false),[restoring,setRestoring]=useState(false);
   const t=language(fr),security=useSecurityCheck();
   useEffect(()=>{
     const fragment=new URLSearchParams(location.hash.slice(1)).get('key'),requested=new URLSearchParams(location.search).get('case'),saved=fragment||(!requested&&sessionStorage.getItem('schoolops-case'))||'';
     if(fragment){sessionStorage.setItem('schoolops-case',saved);history.replaceState(null,'',location.pathname);}
     setFr(new URLSearchParams(location.search).get('lang')==='fr'||localStorage.getItem('registration-language')==='fr');setKey(saved);setMounted(true);
-    if(saved&&!fragment)api('/v1/registration/status',{token:saved}).then(r=>{setRecord(r);setFr(r.locale==='fr');}).catch(()=>{});
+    if(saved&&!fragment){setRestoring(true);api('/v1/registration/status',{token:saved}).then(r=>{setRecord(r);setFr(r.locale==='fr');}).catch(e=>setError(e.message)).finally(()=>setRestoring(false));}
     api<Item[]>('/v1/markets').then(setMarkets).catch(()=>{});
   },[]);
   async function run(fn:()=>Promise<void>){if(busy)return;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
@@ -69,7 +70,7 @@ export function RegistrationWorkspace({page}:{page:string}){
     <label className="field">{t('Language','Langue')}<select value={fr?'fr':'en'} onChange={e=>{const v=e.target.value;setFr(v==='fr');setRegistrationLanguage(v);if(record)void act('language',{locale:v});}}><option value="en">English</option><option value="fr">Français</option></select></label>
     <h1>{record?.institution||t('Track a registration request','Suivre une demande d’inscription')}</h1>
     {error&&<p className="error" role="alert">{error}</p>}{notice&&<p className="notice" role="status">{notice}</p>}
-    {!mounted?null:!record?<>{key&&<button className="button primary" disabled={busy} onClick={()=>void run(async()=>{const r=await api('/v1/registration/open',{token:key});setRecord(r);setFr(r.locale==='fr');})}>{t('Confirm my email and open my case','Confirmer mon adresse et ouvrir mon dossier')}</button>}
+    {!mounted||restoring?<Skeleton kind="detail" label={t('Loading registration…','Chargement du dossier…')}/>:!record?<>{key&&<button className="button primary" disabled={busy} onClick={()=>void run(async()=>{const r=await api('/v1/registration/open',{token:key});setRecord(r);setFr(r.locale==='fr');})}>{t('Confirm my email and open my case','Confirmer mon adresse et ouvrir mon dossier')}</button>}
       <details open={!key}><summary>{t('Request a new private link','Demander un nouveau lien privé')}</summary><Form busy={busy} button={t('Email a link','Envoyer le lien')} submit={v=>void run(async()=>{await api('/v1/registration/recover',{...v,captchaToken:security.token});security.reset();setNotice(t('If the details match, check your inbox.','Si les informations correspondent, consultez votre messagerie.'));})}>
         <Field name="caseId" initial={mounted?new URLSearchParams(location.search).get('case')||'':''} label={t('Case reference from your email','Référence figurant dans le courriel')}/><Field name="email" type="email" label={t('Email','Adresse électronique')}/>{security.widget}</Form></details></>:
     <><nav aria-label={t('Case pages','Rubriques du dossier')} className="inline-tools">{tabs.map(([slug,en,french])=><Link key={slug} aria-current={page===slug?'page':undefined} href={'/registration'+(slug?'/'+slug:'')}>{t(en,french)}</Link>)}</nav>
@@ -107,7 +108,7 @@ export function RegistrationReview({caseId,owner}:{caseId:string;owner:boolean})
   useEffect(()=>{load().catch(e=>setError(e.message));},[caseId]);
   async function save(action:string,v:Item){setBusy(true);setError('');notify('');try{await api(path+'/'+action,v);await load();notify('Saved.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   return <div className="admin-stack"><Link href="/applications/admissions">Registration requests</Link><h1>{r?.institution||'Registration review'}</h1>{error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
-    {r&&<><section className="card padded"><h2>Review assignment</h2><p>{r.country} · {r.state} · Email {r.verified?'confirmed':'pending'}</p><Form busy={busy} button="Set reviewer and deadline" submit={v=>void save('assign',v)}><Field name="assignee" type="email" label="Reviewer email" initial={r.assignee}/><Field name="deadline" label="Review deadline" type="date" initial={r.due.slice(0,10)}/></Form></section>
+    {!r&&!error&&<Skeleton kind="detail" label="Loading registration review…"/>}{r&&<><section className="card padded"><h2>Review assignment</h2><p>{r.country} · {r.state} · Email {r.verified?'confirmed':'pending'}</p><Form busy={busy} button="Set reviewer and deadline" submit={v=>void save('assign',v)}><Field name="assignee" type="email" label="Reviewer email" initial={r.assignee}/><Field name="deadline" label="Review deadline" type="date" initial={r.due.slice(0,10)}/></Form></section>
     <section className="card padded"><h2>Institution and representative verification</h2>{r.evidence&&<p>{r.evidence.reviewer} · {new Date(r.evidence.at).toLocaleString()} · {r.evidence.finding}</p>}
       <Form busy={busy} button="Record independent check" submit={v=>void save('verify',v)}><Field name="authority" label="Issuing authority" initial={r.authority}/><Field name="number" label="Official registry number" initial={r.number}/><Field name="source" label="Official source URL or reference" initial={r.evidence?.source}/>
         <label className="field">Verification method<select name="method"><option value="official_register">Official register</option><option value="independent_callback">Independent callback</option><option value="authority_confirmation">Authority confirmation</option></select></label>
@@ -120,7 +121,7 @@ export function RegistrationReview({caseId,owner}:{caseId:string;owner:boolean})
   </div>;
 }
 export function RegistrationMetrics(){
-  const [rows,set]=useState<Item[]>([]),[error,setError]=useState('');
+  const [rows,set]=useState<Item[]>(),[error,setError]=useState('');
   useEffect(()=>{api<Item[]>('/v1/registrations/metrics').then(set).catch(e=>setError(e.message));},[]);
-  return <section className="card"><div className="card-head"><h2>Registration conversion</h2></div>{error&&<p role="alert">{error}</p>}<div className="table-wrap"><Table head={['Country','Requests','Email confirmed','Invited or started','Submitted','Approved','Overdue']}>{rows.map(r=><tr key={r.country}>{['country','requests','verified','invited','submitted','approved','overdue'].map(k=><td key={k}>{r[k]}</td>)}</tr>)}</Table></div></section>;
+  return <section className="card"><div className="card-head"><h2>Registration conversion</h2></div>{error&&<p role="alert">{error}</p>}{!rows?(!error&&<Skeleton label="Loading registration metrics…"/>):<div className="table-wrap"><Table head={['Country','Requests','Email confirmed','Invited or started','Submitted','Approved','Overdue']}>{rows.map(r=><tr key={r.country}>{['country','requests','verified','invited','submitted','approved','overdue'].map(k=><td key={k}>{r[k]}</td>)}</tr>)}</Table></div>}</section>;
 }

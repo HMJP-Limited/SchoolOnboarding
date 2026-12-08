@@ -2,7 +2,7 @@
 import { sectorName, knownSector } from '../shared/education';
 import {LocationFields} from './location-fields';
 import {InstitutionFields} from './institution-fields';
-import { api, Badge, currency, date, moduleOptions, title, toMinor, today, type Field, type Item, type ModalData } from './components';
+import { api, loadingDialog, Badge, currency, date, moduleOptions, title, toMinor, today, type Field, type Item, type ModalData } from './components';
 
 type Run=(path:string,body:unknown,message?:string)=>Promise<Item>;
 const field=(name:string,label:string,value?:string|number,required=true):Field=>({name,label,value,required});
@@ -56,25 +56,25 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
         submit:'Save review',onSubmit:async (values:Item)=>{await run('/v1/applications/'+item.id+'/review',values,'Application review saved.');}}:{cancel:'Close'}),
     });
   }
-  async function offer(tenant:Item) {
-    let catalog:Item[];
-    try{catalog=(await api<Item[]>('/v1/management/packages?country='+tenant.country)).filter(p=>p.sector===tenant.education_sector);}
-    catch(e){show({title:'Cannot load packages',description:(e as Error).message});return;}
-    const available=catalog.filter(p=>p.available);
-    if(catalog.length&&!available.length){show({title:'No available package',description:'Publish a package for this country and education system before offering an agreement.'});return;}
-    const market=getMarket(tenant.country);
-    show({title:'Offer school agreement',description:tenant.name,
-      fields:[choose('model','Pricing model',['fixed','per_student','custom']),choose('currency','Currency',market?.config.currencies||[],market?.config.defaultCurrency),
-        choose('interval','Billing cycle',['monthly','annual'],'annual'),{...field('amount','Base amount or per-student rate'),type:'number'},
-        field('taxCode','Base tax code (optional)',undefined,false),{...field('discount','Base line discount (%)',0,false),type:'number'},
-        yes('withholding','Apply configured withholding'),
-        choose('paymentTerms','Payment terms',['prepaid','credit']),{...field('dueDays','Days until due (blank uses country default)',undefined,false),type:'number'},
-        {...field('effectiveOn','Effective date',today()),type:'date'},{...field('studentLimit','Per-period student count limit',undefined,false),type:'number'},
-        ...(available.length?[{name:'packageId',label:'Subscription package',required:true,options:available.map(p=>({value:p.id,label:p.name+' v'+p.version+' · '+p.modules.join(', ')}))}]:moduleFields(tenant.profile?.modules||[])),field('addonName','Add-on description',undefined,false),field('addonTaxCode','Add-on tax code (optional)',undefined,false),{...field('addonAmount','Add-on amount',undefined,false),type:'number'}],
-      submit:'Send agreement',onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/agreements',{
-        ...values,taxCode:values.taxCode||undefined,discountBps:Math.round((values.discount||0)*100),amount:toMinor(values.amount,values.currency),modules:available.find(p=>p.id===values.packageId)?.modules||moduleOptions.filter((_,i)=>values['module'+i]),
-        addOns:values.addonName?[{label:values.addonName,amount:toMinor(values.addonAmount||0,values.currency),taxCode:values.addonTaxCode||undefined}]:[],
-      },'Agreement offered to the school.');}});
+  function offer(tenant:Item) {
+    show(loadingDialog('Offer school agreement',async()=>{
+      const catalog=(await api<Item[]>('/v1/management/packages?country='+tenant.country)).filter(p=>p.sector===tenant.education_sector);
+      const available=catalog.filter(p=>p.available);
+      if(catalog.length&&!available.length)return {title:'No available package',description:'Publish a package for this country and education system before offering an agreement.'};
+      const market=getMarket(tenant.country);
+      return {title:'Offer school agreement',description:tenant.name,
+        fields:[choose('model','Pricing model',['fixed','per_student','custom']),choose('currency','Currency',market?.config.currencies||[],market?.config.defaultCurrency),
+          choose('interval','Billing cycle',['monthly','annual'],'annual'),{...field('amount','Base amount or per-student rate'),type:'number'},
+          field('taxCode','Base tax code (optional)',undefined,false),{...field('discount','Base line discount (%)',0,false),type:'number'},
+          yes('withholding','Apply configured withholding'),
+          choose('paymentTerms','Payment terms',['prepaid','credit']),{...field('dueDays','Days until due (blank uses country default)',undefined,false),type:'number'},
+          {...field('effectiveOn','Effective date',today()),type:'date'},{...field('studentLimit','Per-period student count limit',undefined,false),type:'number'},
+          ...(available.length?[{name:'packageId',label:'Subscription package',required:true,options:available.map(p=>({value:p.id,label:p.name+' v'+p.version+' · '+p.modules.join(', ')}))}]:moduleFields(tenant.profile?.modules||[])),field('addonName','Add-on description',undefined,false),field('addonTaxCode','Add-on tax code (optional)',undefined,false),{...field('addonAmount','Add-on amount',undefined,false),type:'number'}],
+        submit:'Send agreement',onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/agreements',{
+          ...values,taxCode:values.taxCode||undefined,discountBps:Math.round((values.discount||0)*100),amount:toMinor(values.amount,values.currency),modules:available.find(p=>p.id===values.packageId)?.modules||moduleOptions.filter((_,i)=>values['module'+i]),
+          addOns:values.addonName?[{label:values.addonName,amount:toMinor(values.addonAmount||0,values.currency),taxCode:values.addonTaxCode||undefined}]:[],
+        },'Agreement offered to the school.');}};
+    }));
   }
   function accept(tenant:Item,agreement:Item) {
     show({title:'Accept agreement',description:tenant.name,submit:'Accept agreement',

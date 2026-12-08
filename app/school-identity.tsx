@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from './skeleton';
 import Link from 'next/link';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,type Item} from './components';
@@ -41,6 +42,6 @@ export function SchoolIdentityPage({tenant}:{tenant:Item}){
         <label className="field"><span>{data.logos[key]?'Replace image':'Upload image'}</span><input aria-label={'Upload '+label} type="file" disabled={locked}
           accept={'image/png,image/jpeg'+(key==='favicon'?',.ico':'')} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)upload(key,file);}}/></label>
         {data.logos[key]&&<button className="button secondary small" disabled={locked} onClick={()=>void change(()=>api(path+'/logos',{slot:key,remove:true}),'School logo removed.')}>Remove {label.toLowerCase()}</button>}
-      </div>)}</div></section></>:!error&&<p role="status">Loading school profile…</p>}
+      </div>)}</div></section></>:!error&&<Skeleton kind="form" label="Loading school profile…"/>}
     </div>;
 }

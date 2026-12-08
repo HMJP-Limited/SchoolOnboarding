@@ -1,4 +1,5 @@
 'use client';
+import {Skeleton} from '../../skeleton';
 import {useEffect,useState} from 'react';
 import {useParams} from 'next/navigation';
 import {Badge,currency,type Item} from '../../components';
@@ -18,7 +19,7 @@ export default function Verification(){
   },[token]);
   return <main className="card padded" style={{maxWidth:580,margin:'8vh auto'}}>
     <small>{invoice?.issuer}</small><h1>Invoice verification</h1>
-    {error?<p role="alert">{error}</p>:!invoice?<p role="status">Checking the invoice…</p>:<>
+    {error?<p role="alert">{error}</p>:!invoice?<Skeleton kind="detail" label="Checking the invoice…"/>:<>
       <p>Invoice <strong>{invoice.number}</strong> <Badge value={invoice.state}/></p>
       <dl>{Object.entries({'Billed to':invoice.school,'Issue date':invoice.issued,'Due date':invoice.due,
         'Currency':invoice.currency,'Invoice amount':currency(invoice.amount,invoice.currency),'Amount applied':currency(invoice.allocated,invoice.currency),
