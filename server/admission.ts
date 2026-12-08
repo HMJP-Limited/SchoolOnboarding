@@ -15,25 +15,27 @@ export const resumeKey=z.string().regex(/^[a-zA-Z0-9_-]{32,128}$/);
 export const beginInput=admissionIdentity.extend({resume:resumeKey});
 export const redeemInput=z.object({code:z.string().trim().min(8).max(100),resume:resumeKey});
 export const policySchema=z.object({mode:z.enum(['open','request','invite','allowlist','paused']),charge:z.enum(['none','deposit','fee']),
-  amount:z.number().int().nonnegative().max(1_000_000_000_000),currency:z.string().max(3),terms:z.string().trim().max(2000)})
+  amount:z.number().int().nonnegative().max(1_000_000_000_000).describe('Integer minor units. Use zero with no charge, or a positive amount with a deposit or fee.'),currency:z.string().max(3),terms:z.string().trim().max(2000)})
   .refine(p=>p.charge==='none'||p.amount>0&&/^[A-Z]{3}$/.test(p.currency)&&p.terms.length>0,'Enter the charge in minor units, its currency and the terms.');
-export const savePolicyInput=z.object({scope:z.union([country,z.literal('global')]),policy:policySchema.nullable(),revision:z.number().int().nonnegative(),
-  emails:z.array(email).max(500).optional()});
+export const savePolicyInput=z.object({scope:z.union([country,z.literal('global')]),policy:policySchema.nullable().describe('Complete replacement policy. Use null to clear the override at this scope.'),revision:z.number().int().nonnegative().describe('Current revision of this exact scope from get_admission_policies, including a reset row. Use 0 only when no row exists.'),
+  emails:z.array(email).max(500).optional().describe('Country only. Omit to preserve the approved list, or provide its complete replacement. An empty list clears it.')});
 export const decisionInput=z.object({action:z.enum(['approve','reject','revoke','reissue']),reason:z.string().trim().max(1000).default('')});
 const unavailable=()=>new ForbiddenException('Applications are not open for this address and country.');
-const modeFor=(m:Row):AdmissionPolicy=>({...freeAdmission,mode:m.state==='pilot'?'allowlist':'open'});
+const modeFor=(m:Row):AdmissionPolicy=>({...freeAdmission,mode:m.state==='pilot'?'allowlist':freeAdmission.mode});
 export async function effectivePolicy(db:Database,market:Row){
   const own=await one(db,"SELECT * FROM admission_policies WHERE scope IN ($1,'global') AND policy<>'null'::jsonb ORDER BY (scope=$1) DESC LIMIT 1",[market.code]);
   const policy:AdmissionPolicy=own?.policy||modeFor(market);
   const closed=market.config.onboardingEnabled===false||!['open','pilot'].includes(market.state);
-  return {policy:{...policy,...(closed?{mode:'paused' as const}:{})},source:own?.scope||'country launch settings',closed};
+  return {configuredPolicy:policy,policy:{...policy,...(closed?{mode:'paused' as const}:{})},source:own?.scope||(market.state==='pilot'?'country launch settings':'built-in default'),closed};
 }
 export async function policyDesk(db:Database,actor:Actor){
   requireRole(actor,[]);
   const policies=(await db.query('SELECT * FROM admission_policies ORDER BY scope')).rows;
   const countries=(await db.query('SELECT * FROM countries ORDER BY name')).rows;
   const changes=(await db.query("SELECT actor,detail,created_at FROM audit WHERE kind='admission.policy' ORDER BY created_at DESC,id DESC LIMIT 20")).rows;
-  return {policies,changes,countries:await Promise.all(countries.map(async m=>({code:m.code,name:m.name,currencies:m.config.currencies,
+  const company=policies.find(row=>row.scope==='global');
+  const companyDefault={policy:company?.policy||freeAdmission,revision:company?.revision||0,source:company?.policy?'global':'built-in default'};
+  return {defaultPolicy:freeAdmission,companyDefault,policies,changes,countries:await Promise.all(countries.map(async m=>({code:m.code,name:m.name,currencies:m.config.currencies,
     emails:m.config.pilotEmails||[],...await effectivePolicy(db,m)})))};
 }
 export async function savePolicy(store:Store,actor:Actor,input:z.infer<typeof savePolicyInput>){

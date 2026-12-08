@@ -20,7 +20,7 @@ export async function schoolTypes(db:Database,all=false){
 }
 export async function registrySettings(db:Database,actor:Actor){
   requireRole(actor,[]);
-  return {types:await schoolTypes(db,true),invoiceFormat:(await one(db,"SELECT value FROM controls WHERE key='invoice_id_format'"))!.value,format:(await one(db,"SELECT value FROM controls WHERE key='school_id_format'"))!.value};
+  return {schoolFormats:idFormats,invoiceFormats,types:await schoolTypes(db,true),invoiceFormat:(await one(db,"SELECT value FROM controls WHERE key='invoice_id_format'"))!.value,format:(await one(db,"SELECT value FROM controls WHERE key='school_id_format'"))!.value};
 }
 export async function setFormat(store:Store,actor:Actor,format:IdFormat){
   requireRole(actor,[]);

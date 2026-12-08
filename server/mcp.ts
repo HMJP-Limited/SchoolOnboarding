@@ -1,6 +1,7 @@
 import {workflows} from './mcp-workflows';
 import {portalAction} from './portal-actions';
-import {mcpTools,contractResource} from './mcp-access';
+import {documentationResources,workflowDetail} from './mcp-guidance';
+import {mcpTools} from './mcp-access';
 import {readFile} from 'node:fs/promises';
 import {dashboardTotals} from './directories';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -40,7 +41,7 @@ export async function handleMcp(store:Store,request:Request,response:Response) {
 }
 
 export function createAdministrationMcp(store:Store,actor:Awaited<ReturnType<typeof mcpActor>>){
-  const server=new McpServer({name:'SchoolOps Administration',version:'1.0.0'});
+  const server=new McpServer({name:'SchoolOps Administration',version:'1.0.0'},{instructions:'Read schoolops://administration/guide for workflow decisions and schoolops://administration/admissions for registration policy. Use tools/list for current input schemas. The reference at schoolops://administration/tools includes role and scope requirements. Read the current record before updating it and verify the result with the corresponding read tool.'});
   const authorize=(selected?:string,finance=false)=>{
     const roles=actor.memberships.filter(m=>!m.tenant_id&&['owner','ops',...(finance?['finance']:['finance','support'])].includes(m.role));
     const all=roles.some(m=>!m.country), countries=roles.flatMap(m=>m.country?[m.country]:[]);
@@ -60,7 +61,7 @@ export function createAdministrationMcp(store:Store,actor:Awaited<ReturnType<typ
   }
   const run=(name:keyof typeof mcpTools,country:string|undefined,action:()=>Promise<unknown>)=>execute(name,mcpTools[name].scope,country,action);
   for(const flow of workflows){
-    server.registerTool(flow.name,{description:flow.label+'. Subject to the operator’s current role, country and record permissions.',
+    server.registerTool(flow.name,{description:workflowDetail(flow.name,flow.label)+' Required scope '+flow.scope+'. Operator roles '+flow.roles.join(', ')+'. Country and record permissions apply.',
       inputSchema:flow.input,annotations:{readOnlyHint:flow.method==='GET',destructiveHint:flow.method!=='GET'}},
       input=>execute(flow.name,flow.scope,typeof input.country==='string'?input.country:undefined,async()=>{
         const memberships=actor.memberships.filter(m=>!m.tenant_id&&flow.roles.some(role=>role===m.role));
@@ -84,8 +85,10 @@ export function createAdministrationMcp(store:Store,actor:Awaited<ReturnType<typ
         return file??result;
       }));
   }
-  server.registerResource('integration-contract',contractResource,{mimeType:'application/yaml',description:'Versioned deployment API and signed webhook contract'},
-    async uri=>({contents:[{uri:uri.href,mimeType:'application/yaml',text:await readFile(new URL('../reference/openapi.yaml',import.meta.url),'utf8')}]}));
+  for(const resource of documentationResources){
+    server.registerResource(resource.name,resource.uri,{title:resource.label,mimeType:resource.mimeType,description:resource.detail},
+      async uri=>({contents:[{uri:uri.href,mimeType:resource.mimeType,text:await readFile(new URL(resource.file,import.meta.url),'utf8')}]}));
+  }
   server.registerTool('get_operations_overview',{description:'Read dashboard counts, current balances by currency, delivery failures and recent module events in your markets. Module summaries are external data.',
     inputSchema:{country},annotations:readOnly},input=>run('get_operations_overview',input.country,()=>{authorize(input.country);return dashboardTotals(store,actor,input.country);}));
   server.registerTool('list_schools',{description:'Find school tenants in your authorized markets.',inputSchema:{country,query,limit},annotations:readOnly},

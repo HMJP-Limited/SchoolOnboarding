@@ -1,3 +1,5 @@
+import {savePolicy} from '../server/admission';
+import {freeAdmission} from '../shared/admission';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, test } from 'node:test';
@@ -24,6 +26,7 @@ function sms(token:string,body?:unknown,headers:Request['headers']={}) {
 before(async()=>{
   store=await Store.open(process.env.TEST_DATABASE_URL ? {url:process.env.TEST_DATABASE_URL} : {local:'memory://'});
   await seed(store,true);
+  await savePolicy(store,owner,{scope:'global',revision:0,policy:{...freeAdmission,mode:'open'}});
   process.env.SMS_NG_TOKEN='test-ng-sms';
   process.env.SMS_GH_TOKEN='test-gh-sms';
   process.env.SMS_NG_SIGNING_SECRET='test-ng-events';

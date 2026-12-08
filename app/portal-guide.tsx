@@ -28,7 +28,7 @@ const topics: Record<GuideAudience, Topic[]> = {
   applicant: [
     {
       title: 'Start with an invitation or registration payment',
-      steps: ['Choose the country where your institution is registered. Enter your registered school name and work email if the country requires an access request.',
+      steps: ['Choose the country where your institution is registered. Under the default policy, enter its registered name and work email, then request access. Operations reviews the request and emails an invitation on approval.',
         'Open your emailed invitation or enter its single-use code within 14 days. Keep the private resume link to continue on another device.',
         'If a charge applies, review the currency and terms, complete checkout and check the payment status. Then continue to School details.'],
       action: 'Open registration', href: '/apply'

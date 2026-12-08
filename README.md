@@ -1,8 +1,8 @@
 # SchoolOnboarding (SchoolOps)
 
-SchoolOps manages school applications, accounts, billing and support across nine African countries. A school registers in its country, verifies its contacts and works with reviewers until approval. The portal then assigns a permanent school ID and publishes the school’s status, education system and module entitlements to its assigned K–12 or higher-education deployment.
+SchoolOps manages school applications, accounts, billing and support across nine African countries. By default, a school chooses its country and requests access. Once invited, it registers, verifies its contacts and works with reviewers until approval. The portal then assigns a permanent school ID and publishes the school’s status, education system and module entitlements to its assigned K–12 or higher-education deployment.
 
-[Run the demo](#run-the-demo) · [Supported countries](#supported-countries) · [School and invoice numbering](#school-and-invoice-number-formats) · [Institutional sign-in](docs/institutional-sign-in.md) · [Deploy on Hetzner](#deploy-on-hetzner) · [Academic system routing](#academic-system-routing)
+[Run the demo](#run-the-demo) · [Registration policies](docs/registration-policy.md) · [MCP administration guide](docs/mcp-administration.md) · [Supported countries](#supported-countries) · [School and invoice numbering](#school-and-invoice-number-formats) · [Institutional sign-in](docs/institutional-sign-in.md) · [Deploy on Hetzner](#deploy-on-hetzner) · [Academic system routing](#academic-system-routing)
 
 ## Screenshots
 
@@ -16,11 +16,15 @@ Operators can see school counts, applications awaiting review, billing and suppo
 
 ### Register and sign in
 
-Schools begin by choosing an enabled country. In the Kenya example, selecting Mombasa County makes its constituencies available in the school details form.
+Schools choose an enabled country, enter the registered institution name and work email, and request access. Approval emails a single-use invitation. After redemption the school can complete the application. In the Kenya example, selecting Mombasa County loads its constituencies.
 
 | Choose a country | Enter the registered location |
 | --- | --- |
 | [![Country-first registration wizard with Kenya selected from the nine demo markets](docs/screenshots/school-registration.webp)](docs/screenshots/school-registration.webp) | [![Kenyan school details with Mombasa County and Changamwe constituency selected](docs/screenshots/registration-location.webp)](docs/screenshots/registration-location.webp) |
+
+| Request access | Review registration requests |
+| --- | --- |
+| [![Kenyan school entering its registered name and work email to request access](docs/screenshots/request-access.webp)](docs/screenshots/request-access.webp) | [![Operations queue showing a new school request ready to approve or reject](docs/screenshots/registration-requests.webp)](docs/screenshots/registration-requests.webp) |
 
 Applicants return with a single-use email link. Approved school users and company staff can use the Google or Microsoft connections configured for their deployment. The institutional sign-in screenshot uses both connections in a local test configuration.
 
@@ -47,6 +51,14 @@ Company owners can show or hide the registration guide under **Settings → Gene
 [![Public onboarding guide with the registration instructions expanded](docs/screenshots/onboarding-guide.webp)](docs/screenshots/onboarding-guide.webp)
 
 </details>
+
+### Admission settings and MCP access
+
+Company owners can change the default policy or override it for a country. The MCP access page lists the role and OAuth scope for each tool and documentation resource.
+
+| Admission policy | MCP access for admission workflows |
+| --- | --- |
+| [![Company admission settings showing reviewed access with no registration charge](docs/screenshots/admission-policy.webp)](docs/screenshots/admission-policy.webp) | [![MCP access matrix filtered to admission tools, showing roles and required scopes](docs/screenshots/mcp-admission-access.webp)](docs/screenshots/mcp-admission-access.webp) |
 
 ### Country operations and numbering
 
@@ -120,7 +132,7 @@ The test suite uses embedded PostgreSQL by default. Set `TEST_DATABASE_URL` to r
 - Next.js serves the applicant, school administrator, and operator interfaces. NestJS handles the operations and module API. A separate worker sends notifications, issues invoices, processes lifecycle deadlines, and delivers webhooks.
 - PostgreSQL stores tenant and country records, approvals, invoice snapshots, the durable job queue, and the webhook outbox. Composite foreign keys enforce country consistency on related records. The API applies tenant and country scope on each protected action. See [the SQL schema](server/schema.sql).
 - Keycloak manages portal identities. Grants in PostgreSQL determine access to country operations and school accounts. Each SMS deployment manages sign-in for its module users. School users can use billing and support while module access is restricted.
-- Create a country in **Countries**. Set its signup state, allowed currencies, invoice issuer, tax settings, terms, and deployment. Pilot signup uses an email allowlist. Operators pause a country to stop new applications. An institution with operations in multiple countries has a tenant in each country and can link those tenants through a school group.
+- Create a country in **Countries**. Set its signup state, allowed currencies, invoice issuer, tax settings, terms, and deployment. Pilot signup inherits the approved email list unless a policy is configured. Operators pause a country to stop new applications. An institution with operations in multiple countries has a tenant in each country and can link those tenants through a school group.
 - The reference SMS consumer verifies signed events and checks access with the portal. A live access request is required for a new session. Existing sessions can use a verified decision within the selected outage window. See the [OpenAPI contract](reference/openapi.yaml) and [reference configuration](deploy/compose.reference.yml). Set separate service tokens and signing secrets for each country and education system.
 
 ## Deploy on Hetzner
@@ -179,6 +191,17 @@ Company owners can open **Integrations → Administration MCP → MCP features a
 
 The catalog covers onboarding and document review, geography, exports and scheduled reports, school identity, staff and access groups, market setup, payments, messaging, hosting, support, billing, operational tasks and integrations. Read and manage tools reuse portal authorization and record-ownership checks. A school authorizes support inspections, accepts its own agreements and signs off its own implementation steps. An operator reviews a drafted reply or financial or access approval in the portal. For a local demo, `DEMO_MCP_TOKEN` with `DEMO_MODE=true` grants read and request access.
 
+**Settings changes through MCP.** A company owner with `schoolops.read` and `schoolops.manage` can read, change and verify settings. For admission changes, call `get_admission_policies`, pass the target scope’s current revision to `set_admission_policy`, then reread the effective country policy. General and brand settings use `get_portal_settings` and `update_portal_settings`. The static demo token grants read and request scopes.
+
+| MCP resource | Contents |
+| --- | --- |
+| `schoolops://administration/guide` | Workflow decisions, permissions, settings and provider-specific prerequisites |
+| `schoolops://administration/admissions` | All admission modes, charges, invitation transitions, refunds and example writes |
+| `schoolops://administration/tools` | Every registered tool with its input schema, options, annotations, scope and role access |
+| `schoolops://integrations/openapi` | Deployment REST endpoints and signed webhook contract |
+
+The tool reference comes from live SDK discovery. Automated tests compare it to the running MCP server. [Administration guide](docs/mcp-administration.md) · [Tool reference](reference/administration-tools.json) · [Admission guide](docs/registration-policy.md)
+
 ### Team access groups
 
 Open **Company staff → Access groups** or the school's **Team → Access groups**. A company owner manages company groups. A school owner manages their school's groups, and a company owner can administer a school team. Choose a group name, role, members and optional country. A group adds one role. A person may belong to several groups. A country-restricted membership keeps that restriction even in a company-wide group. Owner roles are granted through individual invitations. Direct role changes and revocation clear that membership's group assignments. Group changes take effect on the next authorized request, including requests made with an already issued MCP token.
@@ -191,7 +214,7 @@ When enabled, the server verifies a fresh token and hostname before accepting a 
 
 ### Admission policies and registration payments
 
-Open **Settings → Admission policy** to set a company default or a country override. Choose open registration, reviewed requests, invitation-only registration, an approved email list or paused intake. Set a separate charge for each policy. A paid registration can collect a nonrefundable fee or a deposit that credits the school’s invoices in the same currency. Existing countries retain their current intake settings until an owner saves a policy.
+Open **Settings → Admission policy** to set a company default or a country override. Choose open registration, reviewed requests, invitation-only registration, an approved email list or paused intake. Set a separate charge for each policy. A paid registration can collect a nonrefundable fee or a deposit that credits the school’s invoices in the same currency. The built-in default is **Request access, then invitation** with **No charge**. Saved company and country policies take precedence. Pilots without a saved policy keep their approved email lists. Disabled countries remain closed.
 
 Use **Applications → Registration requests** to approve requests, issue single-use invitations, verify payments or record completed refunds. Access follows each operator’s role and assigned countries. [School registration policies and payments](docs/registration-policy.md)
 
@@ -236,7 +259,7 @@ Applicants use single-use email links. Invited school users and operations staff
 
 ## Pilot onboarding
 
-Schools start at `/apply`. **Save draft** keeps a local copy and sends an expiring resume link when a valid work email is supplied. The emailed draft works across devices. Applicants select required documents again after resuming. Operations can list up to five required documents in each country editor. The application accepts PDFs, PNGs, and JPEGs totaling up to 2 MB. Production uploads require the configured private object store.
+Schools start at `/apply`. The default admission step collects the registered name and work email for operations review. Once admitted, **Save draft** keeps a local copy and sends an expiring resume link when a valid work email is supplied. The emailed draft works across devices. Applicants select required documents again after resuming. Operations can list up to five required documents in each country editor. The application accepts PDFs, PNGs, and JPEGs totaling up to 2 MB. Production uploads require the configured private object store.
 
 Saving an emailed draft or submitting registration creates a country-scoped applicant account. At `/onboarding`, schools request a single-use sign-in link using their country and work email. Links expire in 15 minutes. The initial verification email also signs the school into its application. From the workspace, schools can resume drafts, correct registration details, upload documents, replace individual files and reply to reviewer queries. Reviewers can see correspondence and earlier file versions. The onboarding sidebar links to dedicated school details, verification, documents, reviewer messages, saved drafts, profile, and sign-in security pages. Applicants can update their display name and job title, sign out on one device, or end all email-link sessions for their country account. Pre-approval sessions have access only to onboarding. Approval issues the school-owner invitation for the same email address.
 
@@ -344,7 +367,7 @@ The demo opens all nine markets. Each has a local default currency, USD as an ad
 | South Africa | ZAR | Province → district or metropolitan municipality |
 | The Gambia | GMD | Local government area → district |
 
-In **Countries → Manage country**, **Enable school onboarding** controls new submissions and final approvals, including applications already under review. Open signup accepts applicants, pilot signup accepts invited addresses, and draft or paused signup stays closed. Newly seeded production markets start in draft. Before opening a market, configure the operating company’s terms, invoice issuer, live providers and hosting destinations in the country launch checklist.
+In **Countries → Manage country**, **Enable school onboarding** controls new submissions and final approvals, including applications already under review. Open markets use reviewed access by default. An explicit admission policy can override this choice, and pilots without a saved policy use the approved email list. Draft and paused markets are closed. Newly seeded production markets start in draft. Before opening a market, configure the operating company’s terms, invoice issuer, live providers and hosting destinations in the country launch checklist.
 
 ### School branding and family contacts
 

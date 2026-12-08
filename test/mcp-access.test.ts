@@ -52,8 +52,23 @@ test('published catalog matches MCP discovery and identifies the read and write 
       const feature=available.find(f=>f.identifier===tool.name);
       assert.equal(feature?.scope,tool.annotations?.readOnlyHint?'schoolops.read':Object.hasOwn(mcpTools,tool.name)?'schoolops.request':'schoolops.manage');
     }
-    const contents=await client.readResource({uri:resources[0].uri});
+    const contents=await client.readResource({uri:'schoolops://integrations/openapi'});
     assert.equal(contents.contents[0].mimeType,'application/yaml');
+    for(const uri of ['schoolops://administration/guide','schoolops://administration/admissions']){
+      const {contents}=await client.readResource({uri});
+      assert.equal(contents[0].mimeType,'text/markdown');
+      assert.ok('text' in contents[0]);
+      assert.match(contents[0].text,/get_admission_policies/);
+    }
+    const doc=await client.readResource({uri:'schoolops://administration/tools'});
+    assert.ok('text' in doc.contents[0]);
+    const reference=JSON.parse(doc.contents[0].text);
+    assert.equal(reference.tools.length,tools.length);
+    for(const tool of tools){
+      const entry=reference.tools.find((item:{name:string})=>item.name===tool.name);
+      const feature=available.find(f=>f.identifier===tool.name)!;
+      assert.deepEqual(entry,JSON.parse(JSON.stringify({...tool,scope:feature.scope,access:feature.access})),tool.name+' documentation differs from discovery');
+    }
     assert.ok(workflows.length>100);
     assert.equal(features.filter(f=>f.status==='Pending').length,0);
     for(const feature of features.filter(f=>f.status==='Pending')){

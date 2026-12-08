@@ -1,3 +1,5 @@
+import {savePolicy} from '../server/admission';
+import {freeAdmission} from '../shared/admission';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
@@ -35,6 +37,7 @@ test('broker callbacks, invitation redemption and subsequent requests preserve i
   const store=await Store.open({local:'memory://'});
   t.after(()=>store.close());
   await seed(store,true);
+  await savePolicy(store,{subject:'fixture',email:'owner@example.test',memberships:[{role:'owner'}]},{scope:'global',revision:0,policy:{...freeAdmission,mode:'open'}});
   for(const country of ['NG','GH']){
     await submitApplication(store,{country,regionCode:country==='NG'?'LA':'AA',districtCode:country==='NG'?'NGA.025.014':'GH-D104',email,name:'Broker School',legalName:'Broker School Ltd',type:'Primary school',educationSector:'k12',
       address:'1 Test Street',city:'Test City',contactName:'Applicant',phone:'+2348012345678',website:'',enrolment:20,modules:['SIS'],

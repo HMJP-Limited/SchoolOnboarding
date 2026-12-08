@@ -1,3 +1,5 @@
+import {savePolicy} from '../server/admission';
+import {freeAdmission} from '../shared/admission';
 import assert from 'node:assert/strict';
 import { after,before,test } from 'node:test';
 import { one,Store } from '../server/db';
@@ -26,6 +28,7 @@ function link(body:string,path:string) {
 before(async()=>{
   store=await Store.open({url:process.env.PILOT_TEST_DATABASE_URL,local:'memory://'});
   await seed(store,true);
+  await savePolicy(store,owner,{scope:'global',revision:0,policy:{...freeAdmission,mode:'open'}});
 });
 after(async()=>{await store?.close();});
 

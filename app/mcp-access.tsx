@@ -37,7 +37,7 @@ export function McpAccessPage(){
     {!catalog&&!error&&<p role="status">Loading MCP access…</p>}
     {catalog&&<>
       <section className="card padded admin-stack" aria-label="MCP connection">
-        <div><strong>{catalog.features.filter(f=>f.kind==='Tool').length} tools · {catalog.features.filter(f=>f.kind==='Resource').length} resource · {catalog.features.filter(f=>f.status==='Pending').length} pending workflows</strong></div>
+        <div><strong>{catalog.features.filter(f=>f.kind==='Tool').length} tools · {catalog.features.filter(f=>f.kind==='Resource').length} resources · {catalog.features.filter(f=>f.status==='Pending').length} pending workflows</strong></div>
         <p>Streamable HTTP endpoint <code>{catalog.endpoint}</code>. {catalog.issuerConfigured?'The OAuth issuer is configured.':'OAuth issuer setup is pending.'}{catalog.demoTokenConfigured?' A local demo token is configured.':''}</p>
         <p>All MCP calls require <code>schoolops.read</code>. Drafts and approval requests also require <code>schoolops.request</code>. Management tools require a separate <code>schoolops.manage</code> grant. Company staff can use their assigned countries. A company-wide grant covers every market.</p>
       </section>

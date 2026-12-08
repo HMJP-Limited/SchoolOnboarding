@@ -1,3 +1,4 @@
+import {documentationResources,workflowDetail} from './mcp-guidance';
 import {workflows} from './mcp-workflows';
 import type {McpAccessCatalog, McpFeature} from '../shared/mcp-access';
 import {demo} from './db';
@@ -47,14 +48,14 @@ export const mcpTools = {
   }
 } satisfies Record<string, ToolEntry>;
 
-export const contractResource = 'schoolops://integrations/openapi';
 export function mcpAccessCatalog(actor:Actor): McpAccessCatalog {
   requireRole(actor, []);
   const features:McpFeature[] = Object.entries(mcpTools).map(([identifier, tool])=>({
     ...tool, identifier, kind:'Tool', status:'Available'
   }));
-  features.push({label:'Integration API contract', detail:'Read the versioned OpenAPI and signed webhook contract as YAML.',
-    identifier:contractResource, kind:'Resource', status:'Available', scope:'schoolops.read', access:readAll});
+  for(const resource of documentationResources){
+    features.push({label:resource.label,detail:resource.detail,identifier:resource.uri,kind:'Resource',status:'Available',scope:'schoolops.read',access:readAll});
+  }
   for(const flow of workflows){
     const mode=flow.scope==='schoolops.read'?'Read':'Manage';
     const access: McpFeature['access']=Object.fromEntries(flow.roles.map(role=>[role,mode]));
@@ -62,7 +63,7 @@ export function mcpAccessCatalog(actor:Actor): McpAccessCatalog {
     if(flow.name==='read_attachment')access.support='Ticket files';
     if(flow.name==='list_administration_approvals'){access.ops='Access requests';access.finance='Financial requests';}
     features.push({label:flow.label,identifier:flow.name,kind:'Tool',status:'Available',scope:flow.scope,
-      detail:'',access});
+      detail:workflowDetail(flow.name,''),access});
   }
   return {endpoint:'/api/mcp', issuerConfigured:Boolean(process.env.OIDC_ISSUER),
     demoTokenConfigured:Boolean(demo && process.env.DEMO_MCP_TOKEN), features};

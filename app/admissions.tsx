@@ -10,7 +10,7 @@ export function AdmissionSettings(){
   async function load(){setDesk(await api('/v1/admissions/policy'));}
   useEffect(()=>{load().catch(e=>setError(e.message));},[]);
   const own=desk?.policies.find((p:Item)=>p.scope===scope),country=desk?.countries.find((c:Item)=>c.code===scope);
-  useEffect(()=>{setPolicy(own?.policy||desk?.policies.find((p:Item)=>p.scope==='global')?.policy||{...freeAdmission,mode:country?.policy.mode||'open'});setEmails((country?.emails||[]).join('\n'));},[desk,scope]);
+  useEffect(()=>{setPolicy(own?.policy||desk?.policies.find((p:Item)=>p.scope==='global')?.policy||country?.configuredPolicy||desk?.defaultPolicy||freeAdmission);setEmails((country?.emails||[]).join('\n'));},[desk,scope]);
   function field<K extends keyof AdmissionPolicy>(key:K,value:AdmissionPolicy[K]){setPolicy(p=>({...p,[key]:value}));}
   async function save(reset:boolean){
     setError('');setNotice('');setBusy(true);
@@ -28,11 +28,11 @@ export function AdmissionSettings(){
           <label className="field">Amount in minor units<input required type="number" min={1} step={1} value={policy.amount||''} onChange={e=>field('amount',Number(e.target.value))}/></label>
           <label className="field">Payment and refund terms<textarea value={policy.terms} required maxLength={2000} onChange={e=>field('terms',e.target.value)}/></label></>}
         {country&&<label className="field">Approved email addresses<textarea rows={4} value={emails} onChange={e=>setEmails(e.target.value)} placeholder="One work email per line"/></label>}</div>
-        <p>{own?.policy?'Saved '+new Date(own.changed_at).toLocaleString()+' by '+own.changed_by:scope==='global'?'Using each country’s launch settings until a company default is saved.':'This market currently inherits its admission policy.'}</p>
-        <div className="inline-tools"><button className="button primary" disabled={busy}>Save admission policy</button>{own?.policy&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void save(true)}>{country?'Use company default':'Use country launch settings'}</button>}</div>
+        <p>{own?.policy?'Saved '+new Date(own.changed_at).toLocaleString()+' by '+own.changed_by:scope==='global'?'The built-in default requires a reviewed access request and has no registration charge.':'This market currently inherits its admission policy.'}</p>
+        <div className="inline-tools"><button className="button primary" disabled={busy}>Save admission policy</button>{own?.policy&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void save(true)}>{country?'Use company default':'Restore built-in default'}</button>}</div>
       </form></section><section className="card"><div className="card-head"><h2>Effective policy by country</h2></div><div className="table-wrap"><Table head={['Country','Admission mode','Registration charge','Source','Last changed']}>{desk.countries.map((c:Item)=>{
         const current=desk.policies.find((p:Item)=>p.scope===c.source);
-        return <tr key={c.code}><td>{c.name}</td><td>{admissionModes[c.policy.mode as AdmissionPolicy['mode']]}</td><td>{admissionCharges[c.policy.charge as AdmissionPolicy['charge']]}{c.policy.charge!=='none'&&' · '+admissionPrice(c.policy)}</td><td>{c.closed?'Country intake closed':c.source==='global'?'Company default':c.source===c.code?'Country override':'Country launch settings'}</td><td>{current?current.changed_by+' · '+new Date(current.changed_at).toLocaleDateString():'Country setup'}</td></tr>;
+        return <tr key={c.code}><td>{c.name}</td><td>{admissionModes[c.policy.mode as AdmissionPolicy['mode']]}</td><td>{admissionCharges[c.policy.charge as AdmissionPolicy['charge']]}{c.policy.charge!=='none'&&' · '+admissionPrice(c.policy)}</td><td>{c.closed?'Country intake closed':c.source==='global'?'Company default':c.source===c.code?'Country override':c.source==='built-in default'?'Built-in default':'Pilot allowlist'}</td><td>{current?current.changed_by+' · '+new Date(current.changed_at).toLocaleDateString() : '—'}</td></tr>;
       })}</Table></div></section>{desk.changes.length>0&&<section className="card"><div className="card-head"><h2>Recent policy changes</h2></div><div className="table-wrap"><Table head={['When','Changed by','Policy change']}>{desk.changes.map((change:Item,index:number)=><tr key={index}><td>{new Date(change.created_at).toLocaleString()}</td><td>{change.actor}</td><td>{change.detail}</td></tr>)}</Table></div></section>}</>}
   </div>;
 }

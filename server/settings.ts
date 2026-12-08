@@ -26,7 +26,11 @@ const brandSchema=z.object({
 }).partial();
 export const slotSchema=z.enum(['logoLight','logoDark','wordmark','favicon','invoiceLogo']);
 export const brandingUpload=z.object({slot:slotSchema,type:z.enum(['image/png','image/jpeg','image/x-icon']),data:z.string().min(1).max(1_450_000)});
-export const settingsPatch=z.object({section:z.enum(['general','brand']),values:z.unknown(),reset:z.boolean().default(false)});
+const reset=z.boolean().default(false).describe('Clear this entire country section to inherit the company settings.');
+export const settingsPatch=z.discriminatedUnion('section',[
+  z.object({section:z.literal('general'),values:generalSchema.nullish(),reset}),
+  z.object({section:z.literal('brand'),values:brandSchema.nullish(),reset})
+]);
 const defaults={onboardingGuideEnabled:true,companyName:'SchoolOps',supportEmail:'',billingEmail:'',phone:'',companyAddress:'',
   locale:'en',timezone:'UTC',defaultGraceDays:7,sendInvoiceReminders:true,supportEmailUpdates:true,
   textNotifications:false,whatsappNotifications:false,businessDays:[1,2,3,4,5],businessOpen:'08:00',businessClose:'17:00',supportReplyHours:8,supportResolutionHours:24};

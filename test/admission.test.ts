@@ -37,7 +37,10 @@ async function emailedCode(to:string){
   assert.ok(job);return String(job.payload.body).match(/#invite=([A-F0-9-]+)/)![1];
 }
 test('effective admission policy inherits, resets with a new revision, audits changes and restricts administration',async()=>{
-  assert.equal((await publicMarkets(db)).find(m=>m.code==='GH')?.admission.mode,'open');
+  assert.equal((await publicMarkets(db)).find(m=>m.code==='GH')?.admission.mode,'request');
+  assert.deepEqual((await policyDesk(db,owner)).companyDefault,{policy:freeAdmission,source:'built-in default',revision:0});
+  await assert.rejects(submitApplication(db,application('unsolicited')),/not open/);
+  await assert.rejects(saveIntakeDraft(db,draftSchema.parse({...identity('unsolicited'),fields:{name:'Uninvited'}})),/not open/);
   await assert.rejects(policyDesk(db,school),/access/);
   await assert.rejects(savePolicy(db,ghOps,{scope:'GH',policy:freeAdmission,revision:0}),/access/);
   await setPolicy('global',{...freeAdmission,mode:'request'});
@@ -54,6 +57,7 @@ test('effective admission policy inherits, resets with a new revision, audits ch
   await setPolicy('global',null);
 });
 test('requests, review and legacy drafts enforce school identity, scope, expiry and single use across policy changes',async()=>{
+  await setPolicy('GH',{...freeAdmission,mode:'open'});
   const old=application('legacy');
   await saveIntakeDraft(db,draftSchema.parse({country:old.country,email:old.email,fields:{name:old.name,legalName:old.legalName}}));
   const draftMail=await one(db,"SELECT payload FROM jobs WHERE payload->>'to'=$1 AND key LIKE 'application-draft:%'",[old.email]);

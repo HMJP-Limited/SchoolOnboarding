@@ -29,10 +29,15 @@ async function configure(operator,origin,country,sector){
     label:'Journey reference consumer',scopes:['tenant:read','readiness:write'],expiresInDays:1});
   return {question,token,deployment:placement.id};
 }
-async function register(page,origin,country,sector,question){
+async function register(page,operator,origin,country,sector,question){
   const name='Journey '+country+' '+sector, email='journey-'+country.toLowerCase()+'-'+sector+'@example.test';
-  await page.goto(origin+'/apply');await page.getByText(country==='GH'?'Ghana':'Nigeria',{exact:true}).click();await next(page);
-  for(const [field,value] of Object.entries({name,legalName:name+' Ltd',city:'Test city',address:'1 School Road',contactName:'Registrar',email,
+  await page.goto(origin+'/apply');await page.getByText(country==='GH'?'Ghana':'Nigeria',{exact:true}).click();
+  const {code:invitation}=await api(origin,operator,'/admissions/invite',{country,institution:name+' Ltd',email});
+  await page.getByLabel('Registration code').fill(invitation);
+  await page.getByRole('button',{name:'Redeem code'}).click();
+  await page.getByText('Registration cleared for '+name+' Ltd.').waitFor();
+  await next(page);
+  for(const [field,value] of Object.entries({name,city:'Test city',address:'1 School Road',contactName:'Registrar',
     phone:(country==='GH'?'+23320123450':'+23480123450')+(sector==='higher'?'3':'4'),enrolment:'200'})){
     await page.locator('input[name="'+field+'"]').fill(value);
   }
@@ -95,18 +100,46 @@ await withPortal(async(browser,origin,mcpToken)=>{
     const denied=await fetch(endpoint,{headers:{authorization:'Bearer '+bearer}});
     assert.equal(denied.status,401);
   }
-  let toolCount;
+  let featureCount;
   const client=new Client({name:'portal-journey',version:'1'});
   const token=await mcpToken('demo-owner','schoolops.read');
   try{
     await client.connect(new StreamableHTTPClientTransport(endpoint,{requestInit:{headers:{authorization:'Bearer '+token}}}));
     const {tools}=await client.listTools();
-    toolCount=tools.length;
-    assert.ok(toolCount>100);
+    featureCount=tools.length+(await client.listResources()).resources.length;
+    assert.ok(tools.length>100);
+    const denied=await client.callTool({name:'set_admission_policy',arguments:{body:{scope:'global',policy:null,revision:0}}});
+    assert.equal(denied.isError,true);
+    assert.match(denied.content[0].text,/schoolops.manage/);
     const result=await client.callTool({name:'list_schools',arguments:{country:'NG'}});
     assert.ok(!result.isError);
     assert.ok(JSON.parse(result.content[0].text).length);
   }finally{await client.close();}
+  const manager=new Client({name:'settings-check',version:'1'});
+  try{
+    const bearer=await mcpToken('demo-owner','schoolops.read schoolops.manage');
+    await manager.connect(new StreamableHTTPClientTransport(endpoint,{requestInit:{headers:{authorization:'Bearer '+bearer}}}));
+    const call=async(name,args={})=>{
+      const result=await manager.callTool({name,arguments:args});
+      assert.ok(!result.isError,JSON.stringify(result.content));
+      return JSON.parse(result.content[0].text);
+    };
+    const initial=await call('get_admission_policies');
+    assert.equal(initial.companyDefault.policy.mode,'request');
+    const registry=await call('get_registry_settings');
+    assert.equal(Object.keys(registry.schoolFormats).length,7);
+    assert.equal(Object.keys(registry.invoiceFormats).length,7);
+    assert.equal(initial.countries.find(c=>c.code==='NG').policy.mode,'request');
+    await call('set_admission_policy',{body:{scope:'NG',revision:0,policy:{...initial.defaultPolicy,mode:'invite'}}});
+    const changed=await call('get_admission_policies');
+    assert.equal(changed.countries.find(c=>c.code==='NG').policy.mode,'invite');
+    const revision=changed.policies.find(p=>p.scope==='NG').revision;
+    await call('set_admission_policy',{body:{scope:'NG',revision,policy:null}});
+    assert.equal((await call('get_admission_policies')).countries.find(c=>c.code==='NG').policy.mode,'request');
+    await call('update_portal_settings',{scope:'GH',body:{section:'brand',values:{theme:'dark'}}});
+    assert.equal((await call('get_portal_settings',{scope:'GH'})).brand.theme,'dark');
+    await call('update_portal_settings',{scope:'GH',body:{section:'brand',reset:true}});
+  }finally{await manager.close();}
   const operator=await browser.newPage();
   await operator.goto(origin+'/settings');
   await operator.getByRole('heading',{name:'Registration protection'}).waitFor();
@@ -191,7 +224,7 @@ await withPortal(async(browser,origin,mcpToken)=>{
   await operator.getByRole('link',{name:'MCP features and access'}).click();
   const matrix=operator.getByRole('table',{name:/MCP feature status/});
   await matrix.getByText('list_schools',{exact:true}).waitFor();
-  assert.equal(await matrix.locator('tbody tr').count(),toolCount+1);
+  assert.equal(await matrix.locator('tbody tr').count(),featureCount);
   await operator.getByLabel('Find a feature').fill('set_school_contacts');
   assert.equal(await matrix.locator('tbody tr').count(),1);
   await operator.getByLabel('Find a feature').fill('');
@@ -258,7 +291,7 @@ await withPortal(async(browser,origin,mcpToken)=>{
     const config=await configure(operator,origin,country,sector);
     const context=await browser.newContext({viewport:{width:sector==='k12'?390:1280,height:850}});const page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
-    const id=await register(page,origin,country,sector,config.question);
+    const id=await register(page,operator,origin,country,sector,config.question);
     const tenant=await review(page,operator,origin,id);assert.ok(tenant);
     await ownerLogin(page,operator,origin,id,tenant);
     if(country==='GH'&&sector==='k12'){
