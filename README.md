@@ -1,42 +1,81 @@
 # SchoolOnboarding (SchoolOps)
 
-SchoolOps is a multi-country operations portal for school registration, verification, billing, support, and tenant access. Schools can save an application, respond to a reviewer, and track approval. In Ghana and Nigeria, operators can route K–12 schools and higher education institutions to separate academic platforms. Country teams manage their own schools, and headquarters can report across markets while keeping each currency’s totals separate.
+SchoolOps manages school applications, accounts, billing and support across nine African countries. A school registers in its country, verifies its contacts and works with reviewers until approval. The portal then assigns a permanent school ID and publishes the school’s status, education system and module entitlements to its assigned K–12 or higher-education deployment.
 
-[Run the demo](#run-the-demo) · [Configure institutional sign-in](docs/institutional-sign-in.md) · [Deploy on Hetzner](#deploy-on-hetzner) · [Connect an academic system](#academic-system-routing)
+[Run the demo](#run-the-demo) · [Supported countries](#supported-countries) · [School and invoice numbering](#school-and-invoice-number-formats) · [Institutional sign-in](docs/institutional-sign-in.md) · [Deploy on Hetzner](#deploy-on-hetzner) · [Academic system routing](#academic-system-routing)
 
 ## Screenshots
 
-The gallery uses fictional school records. Select any image to open it at full size.
+The gallery uses the disposable demo with sample schools, branding and financial records. Select a screenshot to see it at full size.
 
 ### Operations overview
 
-Operators can see which applications need review, check school status by country and follow up on billing or support from the dashboard.
+Operators can see school counts, applications awaiting review, billing and support across their authorized markets.
 
-[![SchoolOps operations dashboard with school counts, country summaries and work awaiting review](docs/screenshots/operations-overview.webp)](docs/screenshots/operations-overview.webp)
+[![Operations overview with school and review counts, overdue invoices and country summaries](docs/screenshots/operations-overview.webp)](docs/screenshots/operations-overview.webp)
 
-### How schools sign in
+### Register and sign in
 
-Applicants choose the country where they applied and request a single-use email link. After approval, invited school users and company staff use the portal sign-in page. The screenshot on the right uses a local configuration with Google and Microsoft enabled. The default demo opens a demo account.
+Schools begin by choosing an enabled country. In the Kenya example, selecting Mombasa County makes its constituencies available in the school details form.
+
+| Choose a country | Enter the registered location |
+| --- | --- |
+| [![Country-first registration wizard with Kenya selected from the nine demo markets](docs/screenshots/school-registration.webp)](docs/screenshots/school-registration.webp) | [![Kenyan school details with Mombasa County and Changamwe constituency selected](docs/screenshots/registration-location.webp)](docs/screenshots/registration-location.webp) |
+
+Applicants return with a single-use email link. Approved school users and company staff can use the Google or Microsoft connections configured for their deployment. The institutional sign-in screenshot uses both connections in a local test configuration.
 
 | Applicant sign-in | School and staff sign-in |
 | --- | --- |
-| [![Applicant sign-in with Ghana selected and a field for the application email](docs/screenshots/applicant-sign-in.webp)](docs/screenshots/applicant-sign-in.webp) | [![School and staff sign-in with Google and Microsoft buttons and a link for existing accounts](docs/screenshots/institutional-sign-in.webp)](docs/screenshots/institutional-sign-in.webp) |
+| [![Applicant sign-in form with Kenya selected and a field for the registered email](docs/screenshots/applicant-sign-in.webp)](docs/screenshots/applicant-sign-in.webp) | [![Portal sign-in with the Google and Microsoft buttons and their logos on one row](docs/screenshots/institutional-sign-in.webp)](docs/screenshots/institutional-sign-in.webp) |
 
-### From registration to review
+<details>
+<summary>Institutional sign-in on a phone</summary>
 
-A school starts with its country, enters its institution and campus details, chooses modules, then checks the summary before submitting. The applicant workspace shows outstanding verification steps, documents and reviewer messages. The guide is available before sign-in and from the workspace.
+<a href="docs/screenshots/mobile-sign-in.webp"><img src="docs/screenshots/mobile-sign-in.webp" width="300" alt="Mobile sign-in page with Google and Microsoft displayed side by side"></a>
 
-| Choose a country | Review the application |
+</details>
+
+<details>
+<summary>Application review, applicant workspace and onboarding guide</summary>
+
+| Review before submitting | Track verification and reviewer requests |
 | --- | --- |
-| [![First registration step with Ghana selected and Nigeria available](docs/screenshots/school-registration.webp)](docs/screenshots/school-registration.webp) | [![Final registration step showing Cedar Grove Academy’s country, education system, campuses and requested modules](docs/screenshots/application-review.webp)](docs/screenshots/application-review.webp) |
-| **Applicant workspace** | **Onboarding guide** |
-| [![Application overview after email verification, with mobile verification pending and links to the application pages](docs/screenshots/applicant-workspace.webp)](docs/screenshots/applicant-workspace.webp) | [![Searchable onboarding guide with the school registration instructions expanded](docs/screenshots/onboarding-guide.webp)](docs/screenshots/onboarding-guide.webp) |
+| [![Review step for Cedar Grove Academy showing its Kenyan location, education system and requested modules](docs/screenshots/application-review.webp)](docs/screenshots/application-review.webp) | [![Applicant workspace after email verification with mobile verification outstanding](docs/screenshots/applicant-workspace.webp)](docs/screenshots/applicant-workspace.webp) |
 
-### Country operations
+Company owners can show or hide the registration guide under **Settings → General → School onboarding**.
 
-| Hosting and institution routing | Billing and receivables |
+[![Public onboarding guide with the registration instructions expanded](docs/screenshots/onboarding-guide.webp)](docs/screenshots/onboarding-guide.webp)
+
+</details>
+
+### Country operations and numbering
+
+Country operations staff can inspect routing and school activity by location. A company owner controls onboarding availability and chooses school ID and invoice formats independently.
+
+| Country onboarding settings | Schools and collections by location |
 | --- | --- |
-| [![Hosting assignments by country and education system for Ghana and Nigeria](docs/screenshots/institution-routing.webp)](docs/screenshots/institution-routing.webp) | [![Billing dashboard with balances by currency and the school invoice list](docs/screenshots/school-billing.webp)](docs/screenshots/school-billing.webp) |
+| [![Kenya country editor showing the onboarding switch, signup status, currencies and hosting summary](docs/screenshots/country-onboarding.webp)](docs/screenshots/country-onboarding.webp) | [![Federal Capital Territory report with area council counts and collections in Nigerian naira](docs/screenshots/geographic-report.webp)](docs/screenshots/geographic-report.webp) |
+
+<details>
+<summary>Number formats, hosting assignments and billing</summary>
+
+| School IDs and institution types | Invoice numbering |
+| --- | --- |
+| [![School registry settings previewing a country code followed by ten random digits](docs/screenshots/school-numbering.webp)](docs/screenshots/school-numbering.webp) | [![Company invoice settings with the default twelve-digit random format and example](docs/screenshots/invoice-numbering.webp)](docs/screenshots/invoice-numbering.webp) |
+
+| Hosting by country and education system | Billing and receivables |
+| --- | --- |
+| [![Country placement rows for basic and secondary schools and for higher education](docs/screenshots/institution-routing.webp)](docs/screenshots/institution-routing.webp) | [![Billing workspace with balances grouped by currency and school invoices](docs/screenshots/school-billing.webp)](docs/screenshots/school-billing.webp) |
+
+</details>
+
+### Approved school profile
+
+School owners and administrators can publish contacts for students and families and upload versions of the school logo for connected systems.
+
+| School contact information | School logo variants |
+| --- | --- |
+| [![Palm Court Academy school workspace with enquiry emails, website, reception address and office hours](docs/screenshots/school-contacts.webp)](docs/screenshots/school-contacts.webp) | [![Uploaded Palm Court Academy marks previewed across the nine school logo slots](docs/screenshots/school-logos.webp)](docs/screenshots/school-logos.webp) |
 
 ## Run the demo
 
@@ -55,11 +94,16 @@ Open the URL printed by Next.js. Use these paths on that host to explore the por
 
 | Path | What to try |
 | --- | --- |
-| `/apply` | Choose Ghana or Nigeria and complete the four-step registration. Follow the demo email link and verify the mobile number in the applicant workspace. |
+| `/apply` | Choose any open demo country and complete the four-step registration. Follow the demo email link and verify the mobile number in the applicant workspace. |
 | `/onboarding` | Return to a saved application using its country and work email. Open Documents or Reviewer messages to follow up. |
-| `/guide` | Read or search the onboarding instructions before signing in. |
+| `/guide` | Read the onboarding instructions when the company-wide guide is enabled. |
 | `/sign-in` | Open the demo portal. A deployment with institutional identity configured shows its enabled sign-in providers here. |
 | `/` | Switch between operations admin, Nigeria operator and school administrator using the account menu to explore their workspaces. |
+| `/countries/KE` | Inspect Kenya’s onboarding switch, signup state, local currency and sector routing. |
+| `/settings/school-registry` | Preview the seven school ID formats and manage institution types. |
+| `/settings?tab=invoices` | Choose company-wide invoice numbering or select a country to configure its issuer and taxes. |
+| `/reports/geography` | Select a country, then a region or state, to see local school counts and collections by currency. |
+| `/schools/demo-school-1/identity` | Open the seeded school’s contact and logo editor as its school owner or an authorized operator. |
 
 Demo data is stored under `.data/`. The demo simulates verification messages and skips delivery of emails and unconfigured webhooks. The production API requires PostgreSQL, Keycloak configuration and a signing secret. It ignores demo mode when `NODE_ENV=production`.
 
@@ -160,7 +204,7 @@ Approved school users and company staff can use Google, Google Workspace or Micr
 
 ## Using the portal guides
 
-Schools can read the searchable registration guide at `/guide` before signing in. In the applicant workspace, **Onboarding guide** opens the same instructions with links scoped to the selected application. After approval, **Portal guides** at `/help` covers the school team, agreements, implementation, billing and support. Operations staff see guides for their roles.
+Company owners control guide visibility in **Settings → General → School onboarding**. When enabled, schools can read the searchable registration guide at `/guide` before signing in. In the applicant workspace, **Onboarding guide** opens the same instructions with links scoped to the selected application. After approval, **Portal guides** at `/help` covers the school team, agreements, implementation, billing and support. Operations staff see guides for their roles.
 
 Applicants use single-use email links. Invited school users and operations staff use the hosted identity service. Its registration and update-password forms show an advisory strength meter and confirmation feedback. The estimator runs in the browser using the bundled [zxcvbn 4.4.2](https://www.npmjs.com/package/zxcvbn/v/4.4.2) and its [MIT license](deploy/themes/schoolops/login/resources/js/zxcvbn-LICENSE.txt). Keycloak enforces the realm's password policy. Registration, sign-in and password changes have individual show/hide buttons.
 
@@ -174,7 +218,7 @@ Email verification and a six-digit SMS code are both required before approval. C
 
 The verification email includes a status link. Applicants can request a replacement from `/application-status` without exposing whether an email has applied. Operators can see email activity and resend verification, status, and first-owner invitations from the application review. Invitation and verification links are renewed when resent. Enable a live email profile for each market or set the SMTP fallback. Configure Keycloak's SMTP separately for identity verification and password recovery.
 
-Use `/sign-in` for returning users. First-time school owners open the invitation and sign in through Keycloak using the invited email. They can use an enabled institutional connection or register a local identity. Existing users can link a provider after signing in with their current method. The realm requires verified email and OTP enrollment. The identity service mounts the SchoolOps login theme from `deploy/themes/schoolops`. New realms select it during import. For an existing realm, select **schoolops** under **Realm settings → Themes → Login theme**, enable the **Update Password** required action and add the portal base URL to the client's valid post-logout redirect URIs. Validate Ghana and Nigeria with distinct school accounts and a test inbox. Submit, verify the email and mobile number, approve, accept the invitation, sign in, start a trial or activate an agreement, and open the assigned school system after the deployment marks a module ready. Confirm that suspension hides the launch link and denies module access, and that one country's user and integration credential cannot access the other country's school.
+Use `/sign-in` for returning users. First-time school owners open the invitation and sign in through Keycloak using the invited email. They can use an enabled institutional connection or register a local identity. Existing users can link a provider after signing in with their current method. The realm requires verified email and OTP enrollment. The identity service mounts the SchoolOps login theme from `deploy/themes/schoolops`. New realms select it during import. For an existing realm, select **schoolops** under **Realm settings → Themes → Login theme**, enable the **Update Password** required action and add the portal base URL to the client's valid post-logout redirect URIs. For each market being launched, validate its enabled education systems with distinct school accounts and a test inbox. Submit, verify the email and mobile number, approve, accept the invitation, sign in, start a trial or activate an agreement, and open the assigned school system after the deployment marks a module ready. Confirm that suspension hides the launch link and denies module access, and that one country's user and integration credential cannot access the other country's school.
 
 Use **Billing → Reconcile settlements** to load bank or merchant statements. Choose the country and an account, then upload or paste plain CSV or tab-separated rows headed `payout,reference,date,currency,gross,fees`. Use ISO dates and currency codes. Amounts are whole minor units in the transaction currency. Each row represents one transaction within a payout. Imports match recorded payments by account or bank reference, amount, and currency. Importing or reviewing rows does not allocate payments. Use the finance approval flow for existing transfer reports, adjustments, and unapplied funds.
 
@@ -222,32 +266,62 @@ Open **Management** in the portal sidebar. Company staff see the workspaces perm
 
 The management API is under `/api/v1/management`. All management mutations require an authenticated portal session and enforce the same role and country checks used by the pages.
 
-## Ghana and Nigeria launch readiness
+## Country launch readiness
 
 Operations staff can draft registration requirements for each country and education system under **Countries → Manage country → Registration requirements**. A company owner reviews the saved questions and document list, confirms country team sign-off, and publishes the version. Use **Management → Country launches** to verify the enabled sectors and open registration.
 
-Run `npm run build` followed by `CHROMIUM_PATH=/path/to/chrome npm run test:journey` for the four synthetic school journeys. The rehearsal uses temporary local services, a test identity provider and synthetic contact details. GitHub verification also exercises PostgreSQL and an isolated restore. A production release promotes the staging image digest for the verified commit.
+Run `npm run build` followed by `CHROMIUM_PATH=/path/to/chrome npm run test:journey` for the four browser journeys covering K–12 and higher education in Ghana and Nigeria. The rehearsal uses temporary local services, a test identity provider and synthetic contact details. GitHub verification also exercises PostgreSQL and an isolated restore. A production release promotes the staging image digest for the verified commit.
 
 [Country sign-off, release evidence, backup and disaster recovery](docs/launch-readiness.md)
 
 ## School IDs, institution types and geographic reporting
 
-A company owner can open **Settings → School IDs and institution types** to choose the ID assigned on approval. The default uses the existing UUID. The six alternatives are a unique eight-digit number, a country/year/serial such as `GH-2026-000123`, a country/region/type/serial such as `NG-LA-PRI-000123`, a twelve-digit random number, a country followed by ten digits such as `GH7818817617`, or ten digits followed by a country such as `2677818181NG`. The serial is company-wide. The location/type format uses `NA` when a legacy school or a country without a directory has no region, and `LEGACY` for an unmapped historical type. Issued IDs stay fixed. The school directory supports lookup by school ID. Integrations keep using the stable tenant UUID and receive the public ID in `schoolCode`.
+### School and invoice number formats
 
-On the same page, owners can create institution types, edit display names and sector mappings, and retire or reactivate a type. Each type has a permanent code. Approved schools keep their recorded classification until an operator explicitly reclassifies them.
+A company owner chooses school IDs under **Settings → School IDs and institution types** and invoice numbers under **Settings → Invoices & tax → Company defaults**. Approval assigns the school ID. Invoice issuance assigns the invoice number. A format change affects future records. Existing schools keep their IDs if they move or change institution type.
 
-New Nigerian applications require a state or the FCT and one of its LGAs or area councils. New Ghanaian applications require a region and one of its metropolitan, municipal or district assemblies. Existing schools can complete or correct their location from **School details → Edit registered location**. Cities and postal addresses remain separate fields.
+| School ID format | Example | Invoice number format | Example |
+| --- | --- | --- | --- |
+| Tenant UUID (default) | `550e8400-e29b-41d4-a716-446655440000` | Random 12 digits (default) | `583104728691` |
+| Random 8 digits | `58310472` | Country, configured series, year and serial | `NG-INV-2026-000001` |
+| Country, approval year and serial | `GH-2026-000123` | Country, year and serial | `KE-2026-000001` |
+| Country, region, type and serial | `NG-LA-PRI-000123` | School ID and invoice serial | `58310472-INV-000001` |
+| Random 12 digits | `583104728691` | Country followed by 10 digits | `GH7818817617` |
+| Country followed by 10 digits | `GH7818817617` | 10 digits followed by country | `2677818181NG` |
+| 10 digits followed by country | `2677818181NG` | Invoice UUID | `5d922a52-4536-46a2-861f-aa82a2b4a635` |
 
-**Overview → Schools by location** and **Reports → Schools and collections by location** show counts for each state or region. Select an area to drill into its constituent districts. Finance-authorized operators see invoiced amounts, received payments, refunds/reversals and net collections in each original currency. The date range applies to financial activity. The dashboard attributes activity to the school's current registered location and groups older schools with missing location under **Location unrecorded**. [Geographic directory sources](server/assets/geography/README.md)
+School serials are company-wide. The location/type format uses `NA` for a missing region and `LEGACY` for an unmapped historical type. The school directory supports lookup by school ID. Integrations use the stable tenant UUID and receive the issued school ID in `schoolCode`.
+
+On the registry page, owners can create institution types, edit their display names, map them to one or both education systems, and retire or reactivate them. Each type has a permanent code. Approved schools retain their recorded classification until an operator reclassifies them.
+
+### Geographic reporting
+
+Open **Overview → Schools by location** or **Reports → Schools and collections by location**. Select a state or region to see its local areas. Authorized operators see invoiced amounts, payments received, refunds and reversals, and net collections in each original currency. The date range filters financial activity. School counts include all approved accounts, including archived ones.
+
+The dashboard uses each school’s current registered location. Older schools appear under **Location unrecorded** until a school administrator or operator updates **School details → Edit registered location**. The city and postal address have separate fields.
 
 ## Country onboarding and school identity
 
-The country catalog also includes Kenya (KES), South Africa (ZAR), Cameroon (XAF), Sierra Leone (SLE), Liberia (LRD), The Gambia (GMD), and Malawi (MWK). Each has its local timezone, a secondary USD currency, K–12 and higher-education placement records, and a two-level geographic directory. Kenya uses counties and constituencies. South Africa uses provinces and district or metropolitan municipalities. The geographic reports use the same directory as registration. [Directory sources and coverage](server/assets/geography/README.md)
+### Supported countries
 
-In **Countries → Manage country**, **Enable school onboarding** controls new submissions and final approvals, including applications already under review. Open signup accepts applicants, pilot signup accepts invited addresses, and draft or paused signup stays closed. The switch preserves existing school accounts and country configuration. Newly seeded production markets start in draft. Use the country launch checklist to configure the operating company's terms, issuer, live providers and actual hosting destinations. Demo markets start open.
+The demo opens all nine markets. Each has a local default currency, USD as an additional currency, a timezone and a two-level location directory. Registration and geographic reports use the same directory. Selecting the first area limits the choices in the second field. [Directory sources and coverage](server/assets/geography/README.md)
 
-In **Settings → General → School onboarding**, a company owner can enable or disable the public and applicant onboarding guide. The sign-in page displays configured Google and Microsoft connections with provider logos. Organization-specific connections keep their configured names.
+| Country | Default currency | Registered location |
+| --- | --- | --- |
+| Cameroon | XAF | Region → department |
+| Ghana | GHS | Region → metropolitan, municipal or district assembly |
+| Kenya | KES | County → constituency |
+| Liberia | LRD | County → district |
+| Malawi | MWK | Region → district or city |
+| Nigeria | NGN | State or Federal Capital Territory → LGA or area council |
+| Sierra Leone | SLE | Province or Western Area → district |
+| South Africa | ZAR | Province → district or metropolitan municipality |
+| The Gambia | GMD | Local government area → district |
 
-In **Settings → Invoices & tax → Company defaults**, choose one of seven invoice formats. New invoices default to twelve random digits. Alternatives are the country/series/year/serial from the effective invoice profile, country/year/serial, school ID plus invoice serial, country plus ten random digits, ten random digits plus country, and the invoice UUID. A format change applies to future invoices. Existing PDFs and verification links keep their original references.
+In **Countries → Manage country**, **Enable school onboarding** controls new submissions and final approvals, including applications already under review. Open signup accepts applicants, pilot signup accepts invited addresses, and draft or paused signup stays closed. Newly seeded production markets start in draft. Before opening a market, configure the operating company’s terms, invoice issuer, live providers and hosting destinations in the country launch checklist.
 
-After approval, open **Schools → School branding and contact information**. Authorized school owners, school administrators and operations editors can upload or replace light, dark, horizontal and vertical marks, a wordmark, a favicon and a school document logo. They can also publish enquiry emails, phone, WhatsApp, website, visitor address and office hours for parents and students. The authenticated tenant snapshot supplies these contacts and current logo URLs under `identity`. Logo URLs are relative to the onboarding portal origin and are accessible for display in connected systems. Company invoice branding is managed separately in Settings.
+### School branding and family contacts
+
+After approval, open **Schools**, choose the school, then select **School branding and contact information**. School owners, school administrators and authorized operations staff can publish enquiry and admissions emails, phone, WhatsApp, website, visitor address and office hours.
+
+The nine image slots cover light and dark logos, light and dark horizontal and vertical layouts, a wordmark, a favicon and a school document logo. The authenticated tenant snapshot returns current asset URLs and contacts under `identity`. Resolve the URLs against the onboarding portal origin. Company invoice branding is managed in **Settings**. [Tenant snapshot API](reference/openapi.yaml)
