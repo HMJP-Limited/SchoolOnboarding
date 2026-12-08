@@ -2,9 +2,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useBrand } from './branding';
-import { ArrowRight, LogIn, MailCheck, MailSearch, ReceiptText, UserRoundPlus } from 'lucide-react';
+import { ArrowRight, MailSearch } from 'lucide-react';
 import { api, Badge, Control, type Item } from './components';
 
+import { AuthLayout } from './auth-layout';
 import { PublicShell } from './public-shell';
 export { PublicShell } from './public-shell';
 export { Apply } from './application';
@@ -64,13 +65,13 @@ export function SignIn({continuation='/',problem=''}:{continuation?:string;probl
   const [signedOut,setSignedOut]=useState(false);
   const [demoError,setDemoError]=useState('');
   useEffect(()=>{api('/auth/session').then(result=>{setDemoMode(result.demo&&!result.identityConfigured);setSignedOut(!result.signedIn);}).catch(()=>{});},[]);
-  return <PublicShell title="School workspace" description="Access your school’s account, billing, and support."><section className="apply-box compact"><div className="success-state"><LogIn className="entry-icon"/><h1>Sign in to {brand.name}</h1>
+  return <AuthLayout><h1>Welcome back</h1>
     {problem&&<p className="error" role="alert">Sign-in could not be completed. Try again using your verified email address.</p>}
-    <p>Use your work email. New school users can follow their invitation to create an account.</p>
+    <p>Use your work email to access your {brand.name} school account.</p>
     {demoMode?<><p>The preview uses demo accounts.</p><button className="button primary" onClick={async()=>{try{if(signedOut)await api('/auth/demo',{role:'owner'});window.location.assign('/');}catch(e){setDemoError((e as Error).message);}}}>Open demo portal<ArrowRight size={16}/></button>{demoError&&<p className="error" role="alert">{demoError}</p>}</>:
       <a href={'/api/auth/login?return='+encodeURIComponent(continuation)} className="button primary">Continue to sign in<ArrowRight size={16}/></a>}
-    <p className="entry-foot">Still onboarding? <Link href="/onboarding">Open your application</Link></p><p className="entry-foot">New to {brand.name}? <Link href="/apply">Register your school</Link></p>
-  </div></section></PublicShell>;
+    <div className="auth-links"><p>Still applying? <Link href="/onboarding">Applicant sign-in</Link></p><p>New school? <Link href="/apply">Register your school</Link></p></div>
+  </AuthLayout>;
 }
 
 export function Confirm({kind,token,resume}:{kind:'verify'|'invite'|'checkout-return';token:string;resume?:{route:string;reference:string;transaction?:string}}) {
@@ -94,13 +95,14 @@ export function Confirm({kind,token,resume}:{kind:'verify'|'invite'|'checkout-re
     } finally {setBusy(false);}
   }
   const text=kind==='verify'?'Verify school email':kind==='invite'?'Accept school invitation':'Check payment status';
-  const Icon=kind==='verify'?MailCheck:kind==='invite'?UserRoundPlus:ReceiptText;
   const guidance=kind==='verify'?'Confirm the email address on your school application so our team can begin its review.':kind==='invite'?'Use the email address on your invitation to join your school’s workspace.':'Confirm your transaction with the payment provider.';
-  return <PublicShell title={kind==='invite'?'School workspace':kind==='verify'?'School registration':'School billing'}><section className="apply-box compact"><div className="success-state"><Icon className="entry-icon"/><h1>{text}</h1><p>{guidance}</p>
+  const content=<><h1>{text}</h1><p>{guidance}</p>
     {message&&<p className={success?'subtle':'error'} role="status">{message}</p>}
     {success?<Link href={updateUrl||'/'} className="button primary">{updateUrl?'Open my application':'Go to portal'}<ArrowRight size={16}/></Link>:<button className="button primary" onClick={complete} disabled={busy}>{busy?'Checking…':text}</button>}
     {switchAccount&&<a className="button secondary" href={'/api/auth/login?switch=1&return='+encodeURIComponent('/invite?token='+token)}>Sign in with another email</a>}
-  </div></section></PublicShell>;
+  </>;
+  if(kind==='checkout-return')return <PublicShell title="School billing"><section className="apply-box compact"><div className="success-state">{content}</div></section></PublicShell>;
+  return <AuthLayout>{content}</AuthLayout>;
 }
 
 

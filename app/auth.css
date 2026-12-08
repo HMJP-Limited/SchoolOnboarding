@@ -1,0 +1,35 @@
+.campus-auth{
+  --ink:#2e3129;--muted:#645e54;--border:#c9bdaf;--panel:#fff;--accent:#69452b;
+  color-scheme:light;color:var(--ink);background:#fffaf2;display:grid;
+  grid-template-columns:minmax(0,48fr) minmax(0,52fr);min-height:100vh;min-height:100svh;
+}
+.campus-photo{
+  position:sticky;top:0;align-self:start;height:100vh;height:100svh;padding:clamp(24px,3.5vw,46px);
+  background:linear-gradient(160deg,#07160db5,transparent 48%),url('/school-courtyard.webp') center 55%/cover;
+}
+.campus-photo .brand,.campus-photo .brand>span>span{color:#fff}
+.campus-photo .brand-icon{background:#fff8eb;color:#364937;box-shadow:none;border-radius:8px}
+.campus-photo .brand-wordmark,.campus-photo .brand-images{background:#fffaf2;border-radius:4px;padding:3px}
+.campus-photo .brand-images .brand-light{display:block}
+.campus-photo .brand-images .brand-dark{display:none}
+.campus-form{align-self:center;justify-self:center;width:min(calc(100% - 72px),400px);padding:40px 0;overflow-wrap:anywhere}
+.campus-form h1{font:normal clamp(40px,4.5vw,52px)/1.04 Georgia,'Times New Roman',serif;letter-spacing:-.045em;margin:0 0 12px}
+.campus-form p{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 18px}
+.campus-form form{display:grid;gap:16px;margin:24px 0 18px}
+.campus-form .field>span{color:var(--ink);font-size:13px;font-weight:650}
+.campus-form .field input:not([type=checkbox]),.campus-form .field select{color:var(--ink);background:white;width:100%;height:44px;padding:0 12px;border:1px solid var(--border);border-radius:4px;font-size:15px}
+.campus-form .button{min-height:46px;width:100%;padding:0 15px;justify-content:space-between;gap:8px;border-radius:4px;font-size:14px}
+.campus-form .button.primary{background:var(--accent);border-color:var(--accent);color:white}
+.campus-form .button.primary:hover{background:#573821}
+.campus-form a:not(.button){color:var(--accent);text-decoration:underline;text-underline-offset:3px;font-weight:620}
+.campus-form .auth-links{display:grid;gap:9px;border-top:1px solid #dfd3c7;padding-top:18px;margin-top:20px}
+.campus-form .auth-links p{margin:0}
+.campus-form .notice,.campus-form .error{margin:14px 0}
+.campus-form .error{color:#902f23}
+.campus-form :focus-visible{outline:2px solid #835b38;outline-offset:3px}
+@media(max-width:650px){
+  .campus-auth{display:block}
+  .campus-photo{position:static;height:142px;padding:22px 24px;background-position:center 52%}
+  .campus-form{width:min(100%,460px);padding:32px 24px;margin:auto}
+  .campus-form .field input:not([type=checkbox]),.campus-form .field select{font-size:16px}
+}

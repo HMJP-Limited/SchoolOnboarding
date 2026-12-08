@@ -2,8 +2,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowRight, ArrowUpRight, Building2, ChevronDown, CircleUserRound, ClipboardList, FilePenLine, FileText, FolderOpen, Globe2, LayoutDashboard, LogIn, LogOut, Mail, MessageSquare, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Building2, ChevronDown, CircleUserRound, FilePenLine, FileText, FolderOpen, Globe2, LayoutDashboard, LogOut, MessageSquare, ShieldCheck, Smartphone } from 'lucide-react';
 import { api, Badge, Control, flag, moduleOptions, type Item } from './components';
+import { AuthLayout } from './auth-layout';
 import { WorkspaceShell } from './workspace-shell';
 import { Apply, schoolFields } from './application';
 import { encodeDocument } from './document-upload';
@@ -17,11 +18,6 @@ const pages=[
   {key:'drafts',label:'Saved drafts',icon:FilePenLine,divider:true},
   {key:'account',label:'My profile',icon:CircleUserRound,divider:true},
   {key:'security',label:'Sign-in & security',icon:ShieldCheck},
-];
-const publicLinks=[
-  {label:'Applicant sign-in',href:'/onboarding',icon:LogIn},
-  {label:'Register a school',href:'/apply',icon:Building2},
-  {label:'Track application',href:'/application-status',icon:ClipboardList},
 ];
 const hints:Record<string,string>={
   unverified:'Verify your contact details to send this application for review.',
@@ -74,9 +70,9 @@ export function ApplicantWorkspace({access,initial,page}:{access:string;initial:
   }
   const feedback=<>{error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}</>;
   if(access||login)return <ApplicantSignIn access={access} busy={busy} run={act} feedback={feedback} notify={setNotice}/>;
-  if(!data)return <WorkspaceShell home="/onboarding" label="SCHOOL ONBOARDING" links={[]} current="" title="Applicant workspace">
-    {error?<>{feedback}<a className="button secondary" href="/onboarding">Return to overview</a></>:<p className="loading" role="status">Loading your workspace…</p>}
-  </WorkspaceShell>;
+  if(!data)return <AuthLayout>
+    {error?<>{feedback}<a className="button secondary" href="/onboarding">Return to overview</a></>:<p role="status">Loading your workspace…</p>}
+  </AuthLayout>;
   const account=data.account;
   const params=new URLSearchParams();
   if(detail)params.set('application',detail.id);
@@ -210,9 +206,7 @@ function ApplicantSignIn({access,busy,run,feedback,notify}:{access:string;busy:b
       setDemoLink(result.demoLink||'');notify('If these details match an applicant account, a single-use sign-in link will arrive by email. It is valid for 15 minutes.');
     });
   }
-  return <WorkspaceShell home="/onboarding" label="SCHOOL ONBOARDING" current="/onboarding" links={publicLinks} title="Applicant sign-in"
-    actions={<Link className="button secondary small" href="/sign-in">School portal <ArrowUpRight size={14}/></Link>}>
-    <section className="app-login card"><div className="app-login-photo" aria-hidden="true"/><div className="app-login-form"><span className="metric-icon mint"><Mail size={20}/></span>
+  return <AuthLayout>
       <h1>{access?'Open your workspace':'Applicant sign-in'}</h1><p>{access?'Continue to use this one-time email link.':'Use your registered country and email address to manage your school’s application.'}</p>
       {access?<><button className="button primary" disabled={busy} onClick={()=>run(async()=>{
         await api('/v1/applicant/access/redeem',{token:access});
@@ -222,7 +216,10 @@ function ApplicantSignIn({access,busy,run,feedback,notify}:{access:string;busy:b
         <form onSubmit={request}>{!!countries.length&&<label className="field"><span>School country</span><select value={country} onChange={e=>setCountry(e.target.value)} required><option value="">Select a country</option>{countries.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}<option value="other">Another country</option></select></label>}
           {(!countries.length||country==='other')&&<label className="field"><span>School country code</span><input name="code" maxLength={2} pattern="[A-Za-z]{2}" required placeholder="GH"/></label>}
           <Control field={{name:'email',label:'Application email',type:'email',required:true}}/><button className="button primary" disabled={busy}>Email sign-in link <ArrowRight size={15}/></button>
-        </form>}{feedback}{demoLink&&<Link className="button secondary" href={demoLink}>Open demo sign-in email</Link>}<p className="app-login-register">New school? <Link href="/apply">Start registration</Link></p>
-    </div></section>
-  </WorkspaceShell>;
+        </form>}{feedback}{demoLink&&<Link className="button secondary" href={demoLink}>Open demo sign-in email</Link>}<div className="auth-links">
+      <p>New school? <Link href="/apply">Start registration</Link></p>
+      <p><Link href="/application-status">Track an application</Link></p>
+      <p>Already approved? <Link href="/sign-in">School portal sign-in</Link></p>
+    </div>
+  </AuthLayout>;
 }
