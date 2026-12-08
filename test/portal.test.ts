@@ -54,7 +54,7 @@ test('different SMS deployments cannot access or report on another country',asyn
 });
 
 test('applicant access, mobile lockout and query replies gate idempotent approval',async()=>{
-  const result=await submitApplication(store,{country:'NG',name:'Pilot Test School',legalName:'Pilot Test School Limited',type:'Primary school',
+  const result=await submitApplication(store,{country:'NG',regionCode:'LA',districtCode:'NGA.025.014',name:'Pilot Test School',legalName:'Pilot Test School Limited',type:'Primary school',
     address:'1 School Lane',city:'Lagos',contactName:'School Lead',email:'test-school@example.test',phone:'+2348012345678',website:'',
     enrolment:120,modules:['SIS'],campuses:[{name:'Main campus',address:'1 School Lane'}],accepted:true,termsVersion:'1'});
   await assert.rejects(()=>reviewApplication(store,nigeria,result.id,{action:'approve',note:'',owner:''}),/not awaiting review/);

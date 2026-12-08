@@ -55,7 +55,7 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
     {tab==='Profile'&&<div className="overview-grid">
       <Card name="School details" tools={canEdit?<button className="button secondary small" onClick={()=>actions.schoolProfile(tenant)}>Edit profile</button>:undefined}>
         <div className="detail-grid padded"><Name label="Contact">{tenant.profile?.contactName||'—'}</Name><Name label="Email">{tenant.email||'—'}</Name>
-          <Name label="Address">{tenant.profile?.address||'—'}</Name><Name label="Country">{countryName(tenant.country)}</Name>
+          <Name label="School ID">{tenant.school_code}</Name><Name label="Registered location">{[tenant.profile?.regionName,tenant.profile?.districtName].filter(Boolean).join(', ')||'Unrecorded'}</Name>{canEdit&&['GH','NG'].includes(tenant.country)&&tenant.status!=='archived'&&<button className="button secondary small" onClick={()=>actions.location(tenant)}>Edit registered location</button>}<Name label="Address">{tenant.profile?.address||'—'}</Name><Name label="Country">{countryName(tenant.country)}</Name>
           <Name label="Education system">{sectorName(tenant.education_sector)}</Name><Name label="Assigned integration">{placement?.label||'Awaiting assignment'}</Name>
           {canEdit&&data.actor.operator&&<button className="button secondary small" onClick={()=>actions.classification(tenant)}>Manage education system</button>}<Name label="Group">{group?.name||'—'}</Name><Name label="Access through">{date(tenant.access_until)}</Name></div>
         <div className="card-footer">{(schoolOwner||data.actor.operator&&canEdit)&&<button className="button secondary" onClick={()=>void api('/v1/tenants/'+tenant.id+'/export',{}).then(report=>{

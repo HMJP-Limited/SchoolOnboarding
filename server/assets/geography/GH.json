@@ -1,0 +1,343 @@
+{
+  "AH": {
+    "name": "Ashanti",
+    "districts": {
+      "GH-D227": "Adansi Asokwa District",
+      "GH-D1": "Adansi North District",
+      "GH-D2": "Adansi South District",
+      "GH-D229": "Afigya Kwabre North Municipal",
+      "GH-D3": "Afigya Kwabre South Municipal",
+      "GH-D4": "Ahafo Ano North Municipal",
+      "GH-D223": "Ahafo Ano South East District",
+      "GH-D5": "Ahafo Ano South West District",
+      "GH-D226": "Akrofuom District",
+      "GH-D6": "Amansie Central District",
+      "GH-D224": "Amansie South District",
+      "GH-D7": "Amansie West District",
+      "GH-D8": "Asante Akim Central Municipal",
+      "GH-D9": "Asante Akim North Municipal",
+      "GH-D10": "Asante Akim South Municipal",
+      "GH-D11": "Asokore Mampong Municipal",
+      "GH-D220": "Asokwa Municipal",
+      "GH-D12": "Atwima Kwanwoma Municipal",
+      "GH-D13": "Atwima Mponua District",
+      "GH-D225": "Atwima Nwabiagya North Municipal",
+      "GH-D14": "Atwima Nwabiagya South Municipal",
+      "GH-D15": "Bekwai Municipal",
+      "GH-D16": "Bosome Freho District",
+      "GH-D17": "Bosomtwe District",
+      "GH-D18": "Ejisu Municipal",
+      "GH-D19": "Ejura Sekyedumase Municipal",
+      "GH-D222": "Juaben Municipal",
+      "GH-D20": "Kumasi Metropolitan",
+      "GH-D21": "Kwabre East Municipal",
+      "GH-D218": "Kwadaso Municipal",
+      "GH-D22": "Mampong Municipal",
+      "GH-D228": "Obuasi East Municipal",
+      "GH-D23": "Obuasi Municipal",
+      "GH-D24": "Offinso Municipal",
+      "GH-D25": "Offinso North Municipal",
+      "GH-D217": "Oforikrom Municipal",
+      "GH-D219": "Old Tafo Municipal",
+      "GH-D26": "Sekyere Afram Plains District",
+      "GH-D27": "Sekyere Central District",
+      "GH-D28": "Sekyere East District",
+      "GH-D29": "Sekyere Kumawu District",
+      "GH-D30": "Sekyere South Municipal",
+      "GH-D221": "Suame Municipal"
+    }
+  },
+  "BO": {
+    "name": "Bono",
+    "districts": {
+      "GH-D36": "Banda District",
+      "GH-D37": "Berekum East Municipal",
+      "GH-D231": "Berekum West District",
+      "GH-D38": "Dormaa Central Municipal",
+      "GH-D39": "Dormaa East District",
+      "GH-D40": "Dormaa West District",
+      "GH-D41": "Jaman North District",
+      "GH-D42": "Jaman South Municipal",
+      "GH-D50": "Sunyani Metropolitan",
+      "GH-D51": "Sunyani West Municipal",
+      "GH-D52": "Tain District",
+      "GH-D57": "Wenchi Municipal"
+    }
+  },
+  "BE": {
+    "name": "Bono East",
+    "districts": {
+      "GH-D35": "Atebubu Amantin Municipal",
+      "GH-D43": "Kintampo North Municipal",
+      "GH-D44": "Kintampo South District",
+      "GH-D45": "Nkoranza South Municipal",
+      "GH-D46": "Nkoranza  North District",
+      "GH-D47": "Pru East Municipal",
+      "GH-D230": "Pru West District",
+      "GH-D48": "Sene East District",
+      "GH-D49": "Sene West District",
+      "GH-D55": "Techiman Metropolitan",
+      "GH-D56": "Techiman North Municipal"
+    }
+  },
+  "AF": {
+    "name": "Ahafo",
+    "districts": {
+      "GH-D31": "Asunafo North Municipal",
+      "GH-D32": "Asunafo South District",
+      "GH-D33": "Asutifi North District",
+      "GH-D34": "Asutifi South District",
+      "GH-D53": "Tano North Municipal",
+      "GH-D54": "Tano South Municipal"
+    }
+  },
+  "CP": {
+    "name": "Central",
+    "districts": {
+      "GH-D58": "Abura Asebu Kwamankese District",
+      "GH-D59": "Agona East District",
+      "GH-D60": "Agona West Municipal",
+      "GH-D61": "Ajumako Enyan Essiam District",
+      "GH-D62": "Asikuma Odoben Brankwa District",
+      "GH-D63": "Assin Foso Municipal",
+      "GH-D232": "Assin North District",
+      "GH-D64": "Assin South District",
+      "GH-D65": "Awutu Senya East Municipal",
+      "GH-D66": "Awutu Senya West District",
+      "GH-D67": "Cape Coast Metropolitan",
+      "GH-D68": "Effutu Municipal",
+      "GH-D69": "Ekumfi District",
+      "GH-D70": "Gomoa Central District",
+      "GH-D233": "Gomoa East Metropolitan",
+      "GH-D71": "Gomoa West District",
+      "GH-D72": "Komenda Edina Eguafo Abirem Municipal",
+      "GH-D73": "Mfantseman Municipal",
+      "GH-D74": "Twifo Atti Morkwa District",
+      "GH-D75": "Twifo Heman Lower Denkyira District",
+      "GH-D76": "Upper Denkyira East Municipal",
+      "GH-D77": "Upper Denkyira West District"
+    }
+  },
+  "EP": {
+    "name": "Eastern",
+    "districts": {
+      "GH-D238": "Abuakwa North Municipal",
+      "GH-D88": "Abuakwa South Municipal",
+      "GH-D255": "Achiase District",
+      "GH-D78": "Akuapem North Municipal",
+      "GH-D79": "Akuapim South Municipal",
+      "GH-D80": "Akyemansa District",
+      "GH-D237": "Asene Manso Akroso District",
+      "GH-D81": "Asuogyaman District",
+      "GH-D235": "Atiwa East District",
+      "GH-D82": "Atiwa West District",
+      "GH-D83": "Ayensuano District",
+      "GH-D84": "Birim Central Municipal",
+      "GH-D85": "Birim North Municipal",
+      "GH-D86": "Birim South District",
+      "GH-D87": "Denkyembour District",
+      "GH-D89": "Fanteakwa North District",
+      "GH-D236": "Fanteakwa South District",
+      "GH-D90": "Kwaebibirem Municipal",
+      "GH-D91": "Kwahu Afram Plains North District",
+      "GH-D92": "Kwahu Afram Plains South District",
+      "GH-D93": "Kwahu East District",
+      "GH-D94": "Kwahu South Municipal",
+      "GH-D95": "Kwahu West Municipal",
+      "GH-D96": "Lower Manya Krobo Municipal",
+      "GH-D239": "New Juaben North Municipal",
+      "GH-D97": "New Juaben South Metropolitan",
+      "GH-D98": "Nsawam Adoagyiri Municipal",
+      "GH-D234": "Okere District",
+      "GH-D99": "Suhum Municipal",
+      "GH-D100": "Upper Manya Krobo District",
+      "GH-D101": "Upper West Akim District",
+      "GH-D102": "West Akim Municipal",
+      "GH-D103": "Yilo Krobo Municipal"
+    }
+  },
+  "AA": {
+    "name": "Greater Accra",
+    "districts": {
+      "GH-D257": "Ablekuma Central Municipal",
+      "GH-D241": "Ablekuma North Municipal",
+      "GH-D242": "Ablekuma West Municipal",
+      "GH-D104": "Accra Metropolitan",
+      "GH-D106": "Ada East District",
+      "GH-D105": "Ada West District",
+      "GH-D107": "Adentan Municipal",
+      "GH-D108": "Ashaiman Municipal",
+      "GH-D258": "Ayawaso Central Municipal",
+      "GH-D243": "Ayawaso East Municipal",
+      "GH-D244": "Ayawaso North Municipal",
+      "GH-D245": "Ayawaso West Municipal",
+      "GH-D109": "Ga Central Municipal",
+      "GH-D111": "Ga East Municipal",
+      "GH-D246": "Ga North Municipal",
+      "GH-D110": "Ga South Municipal",
+      "GH-D112": "Ga West Municipal",
+      "GH-D256": "Korle Klottey Municipal",
+      "GH-D119": "Kpone Katamanso Metropolitan",
+      "GH-D249": "Krowor Municipal",
+      "GH-D113": "La Dade Kotopon Municipal",
+      "GH-D115": "La Nkwantanang Madina Municipal",
+      "GH-D114": "Ledzokuku Municipal",
+      "GH-D116": "Ningo Prampram Municipal",
+      "GH-D240": "Okaikwei North Municipal",
+      "GH-D117": "Shai Osudoku District",
+      "GH-D118": "Tema Metropolitan",
+      "GH-D248": "Tema West Municipal",
+      "GH-D247": "Weija Gbawe Municipal"
+    }
+  },
+  "NP": {
+    "name": "Northern",
+    "districts": {
+      "GH-D126": "Gushegu Municipal",
+      "GH-D127": "Karaga Municipal",
+      "GH-D128": "Kpandai District",
+      "GH-D129": "Kumbungu District",
+      "GH-D131": "Mion District",
+      "GH-D250": "Nanton District",
+      "GH-D132": "Nanumba North Municipal",
+      "GH-D133": "Nanumba South District",
+      "GH-D135": "Saboba District",
+      "GH-D136": "Sagnarigu Municipal",
+      "GH-D137": "Savelugu Municipal",
+      "GH-D139": "Tamale Metropolitan",
+      "GH-D140": "Tatale/Sanguli District",
+      "GH-D141": "Tolon District",
+      "GH-D144": "Yendi Municipal",
+      "GH-D145": "Zabzugu District"
+    }
+  },
+  "NE": {
+    "name": "North East",
+    "districts": {
+      "GH-D121": "Bunkpurugu Nakpanduri District",
+      "GH-D123": "Chereponi District",
+      "GH-D125": "East Mamprusi Municipal",
+      "GH-D130": "Mamprugu Moagduri District",
+      "GH-D143": "West Mamprusi Municipal",
+      "GH-D251": "Yunyoo-Nasuan District"
+    }
+  },
+  "SV": {
+    "name": "Savannah",
+    "districts": {
+      "GH-D120": "Bole Municipal",
+      "GH-D122": "Central Gonja District",
+      "GH-D124": "East Gonja Municipal",
+      "GH-D260": "North East Gonja District",
+      "GH-D134": "North Gonja District",
+      "GH-D138": "Sawla-Tuna-Kalba District",
+      "GH-D142": "West Gonja Municipal"
+    }
+  },
+  "UE": {
+    "name": "Upper East",
+    "districts": {
+      "GH-D146": "Bawku Municipal",
+      "GH-D147": "Bawku West District",
+      "GH-D148": "Binduri District",
+      "GH-D252": "Bolgatanga East District",
+      "GH-D149": "Bolgatanga Municipal",
+      "GH-D150": "Bongo District",
+      "GH-D151": "Builsa North Municipal",
+      "GH-D152": "Builsa South District",
+      "GH-D153": "Garu District",
+      "GH-D154": "Kassena Nankana Municipal",
+      "GH-D155": "Kassena Nankana West District",
+      "GH-D156": "Nabdam District",
+      "GH-D157": "Pusiga District",
+      "GH-D158": "Talensi District",
+      "GH-D253": "Tempane District"
+    }
+  },
+  "UW": {
+    "name": "Upper West",
+    "districts": {
+      "GH-D159": "Daffiama Bussie Issa District",
+      "GH-D160": "Jirapa Municipal",
+      "GH-D161": "Lambussie Karni District",
+      "GH-D162": "Lawra Municipal",
+      "GH-D163": "Nadowli Kaleo District",
+      "GH-D164": "Nandom Municipal",
+      "GH-D165": "Sissala East Municipal",
+      "GH-D166": "Sissala West District",
+      "GH-D167": "Wa East District",
+      "GH-D168": "Wa Metropolitan",
+      "GH-D169": "Wa West District"
+    }
+  },
+  "TV": {
+    "name": "Volta",
+    "districts": {
+      "GH-D170": "Adaklu District",
+      "GH-D171": "Afadzato South District",
+      "GH-D172": "Agotime Ziope District",
+      "GH-D173": "Akatsi North District",
+      "GH-D174": "Akatsi South Municipal",
+      "GH-D259": "Anloga Municipal",
+      "GH-D176": "Central Tongu District",
+      "GH-D177": "Ho Metropolitan",
+      "GH-D178": "Ho West District",
+      "GH-D179": "Hohoe Municipal",
+      "GH-D182": "Keta Municipal",
+      "GH-D183": "Ketu North Municipal",
+      "GH-D184": "Ketu South Municipal",
+      "GH-D185": "Kpando Municipal",
+      "GH-D191": "North Dayi District",
+      "GH-D192": "North Tongu District",
+      "GH-D193": "South Dayi District",
+      "GH-D194": "South Tongu Municipal"
+    }
+  },
+  "OT": {
+    "name": "Oti",
+    "districts": {
+      "GH-D175": "Biakoye District",
+      "GH-D261": "Guan District",
+      "GH-D180": "Jasikan Municipal",
+      "GH-D181": "Kadjebi District",
+      "GH-D186": "Krachi East Municipal",
+      "GH-D187": "Krachi Nchumuru District",
+      "GH-D188": "Krachi West Municipal",
+      "GH-D189": "Nkwanta North District",
+      "GH-D190": "Nkwanta South Municipal"
+    }
+  },
+  "WP": {
+    "name": "Western",
+    "districts": {
+      "GH-D195": "Ahanta West Municipal",
+      "GH-D196": "Amenfi Central District",
+      "GH-D254": "Effia Kwesimintsim Municipal",
+      "GH-D204": "Ellembelle District",
+      "GH-D205": "Jomoro Municipal",
+      "GH-D207": "Mpohor District",
+      "GH-D208": "Nzema East Municipal",
+      "GH-D209": "Prestea-Huni Valley Municipal",
+      "GH-D212": "Sekondi Takoradi Metropolitan",
+      "GH-D213": "Shama Municipal",
+      "GH-D215": "Tarkwa-Nsuaem Municipal",
+      "GH-D197": "Wassa Amenfi East Municipal",
+      "GH-D198": "Wassa Amenfi West Municipal",
+      "GH-D216": "Wassa East District"
+    }
+  },
+  "WN": {
+    "name": "Western North",
+    "districts": {
+      "GH-D199": "Aowin Municipal",
+      "GH-D200": "Bia East District",
+      "GH-D201": "Bia West District",
+      "GH-D202": "Bibiani-Anhwiaso Bekwai Municipal",
+      "GH-D203": "Bodi District",
+      "GH-D206": "Juaboso District",
+      "GH-D210": "Sefwi Akontombra District",
+      "GH-D211": "Sefwi Wiawso Municipal",
+      "GH-D214": "Suaman District"
+    }
+  }
+}

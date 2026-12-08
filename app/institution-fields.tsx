@@ -1,12 +1,20 @@
 'use client';
 import { useState } from 'react';
-import { educationSectors, institutionTypes, knownSector, otherInstitutionTypes, sectorNames, type EducationSector } from '../shared/education';
+import { educationSectors, knownSector, sectorNames, type EducationSector } from '../shared/education';
 
-export function InstitutionFields({initialSector,initialType='',onSector,allowed}:{allowed?:string[];onSector?:(v:string)=>void;initialSector?:EducationSector;initialType?:string}){
+import type {SchoolType} from '../shared/school-registry';
+
+export function InstitutionFields({types,initialSector,initialType='',initialCode,preserveHistorical=false,onSector,allowed}:{types:SchoolType[];initialCode?:string;preserveHistorical?:boolean;allowed?:string[];onSector?:(v:string)=>void;initialSector?:EducationSector;initialType?:string}){
   const [sector,setSector]=useState<EducationSector|''>(initialSector||knownSector(initialType)||'');
-  const [type,setType]=useState(initialType);
-  const choices=sector?[...institutionTypes[sector],...otherInstitutionTypes]:[];
+  const [type,setType]=useState(()=>{
+    if(preserveHistorical)return initialType;
+    const available=types?.find(row=>(initialCode?row.code===initialCode:row.label===initialType)&&sector&&row.sectors.includes(sector));
+    return available?.label||'';
+  });
+  const options=sector?(types||[]).filter(row=>row.sectors.includes(sector)):[];
+  const choices=options.map(row=>row.label);
   return <>
+    <input type="hidden" name="typeCode" value={options.find(r=>r.label===type)?.code||(type===initialType?initialCode:undefined)||''}/>
     <label className="field"><span>Education system *</span><select name="educationSector" required value={sector}
       onChange={e=>{setSector(e.target.value as EducationSector|'');setType('');onSector?.(e.target.value);}}>
       <option value="">Select an education system</option>

@@ -22,7 +22,7 @@ async function handleIntegration(req:Request,db:Database,tenantId:string,action:
   if(req.method==='GET' && action==='snapshot') {
     const campuses=(await db.query('SELECT id,name FROM campuses WHERE tenant_id=$1 ORDER BY id',[tenant.id])).rows;
     const grants=(await db.query('SELECT module,readiness,enabled FROM grants WHERE tenant_id=$1 ORDER BY module',[tenant.id])).rows;
-    return {id:tenant.id,name:tenant.name,country:tenant.country,educationSector:tenant.education_sector,institutionType:tenant.profile.type,status:schoolStatus(tenant),revision:tenant.revision,deploymentId:assigned!.id,campuses,grants};
+    return {id:tenant.id,schoolCode:tenant.school_code,name:tenant.name,country:tenant.country,regionCode:tenant.profile.regionCode||null,districtCode:tenant.profile.districtCode||null,institutionTypeCode:tenant.profile.typeCode||null,educationSector:tenant.education_sector,institutionType:tenant.profile.type,status:schoolStatus(tenant),revision:tenant.revision,deploymentId:assigned!.id,campuses,grants};
   }
   if(req.method!=='POST') throw new NotFoundException();
   if(action==='access-check') {

@@ -12,7 +12,7 @@ export async function changed(db: Database, tenantId: string, kind: string) {
   const tenant=(await db.query('UPDATE tenants SET revision=revision+1 WHERE id=$1 RETURNING *',[tenantId])).rows[0];
   if (!tenant) return;
   const payload = {
-    id:id(), type:kind, at:new Date().toISOString(), tenantId:tenant.id, country:tenant.country,
+    id:id(), type:kind, at:new Date().toISOString(), tenantId:tenant.id, schoolCode:tenant.school_code, country:tenant.country,
     deploymentId:tenant.deployment_id, educationSector:tenant.education_sector, revision:tenant.revision, status:schoolStatus(tenant),
   };
   if (tenant.deployment_id) await job(db,'webhook',tenant.id+':'+tenant.revision,payload,tenant.country);

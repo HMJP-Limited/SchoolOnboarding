@@ -229,3 +229,13 @@ Operations staff can draft registration requirements for each country and educat
 Run `npm run build` followed by `CHROMIUM_PATH=/path/to/chrome npm run test:journey` for the four synthetic school journeys. The rehearsal uses temporary local services, a test identity provider and synthetic contact details. GitHub verification also exercises PostgreSQL and an isolated restore. A production release promotes the staging image digest for the verified commit.
 
 [Country sign-off, release evidence, backup and disaster recovery](docs/launch-readiness.md)
+
+## School IDs, institution types and geographic reporting
+
+A company owner can open **Settings → School IDs and institution types** to choose the ID assigned on approval. The default uses the existing UUID. Alternatives are a unique eight-digit random number, a country/year/serial such as `GH-2026-000123`, or a country/region/type/serial such as `NG-LA-PRI-000123`. The serial is company-wide. The location/type format uses `NA` when a legacy school or a country without a directory has no region, and `LEGACY` for an unmapped historical type. Issued IDs stay fixed. The school directory supports lookup by school ID. Integrations keep using the stable tenant UUID and receive the public ID in `schoolCode`.
+
+On the same page, owners can create institution types, edit display names and sector mappings, and retire or reactivate a type. Each type has a permanent code. Approved schools keep their recorded classification until an operator explicitly reclassifies them.
+
+New Nigerian applications require a state or the FCT and one of its LGAs or area councils. New Ghanaian applications require a region and one of its metropolitan, municipal or district assemblies. Existing schools can complete or correct their location from **School details → Edit registered location**. Cities and postal addresses remain separate fields.
+
+**Overview → Schools by location** and **Reports → Schools and collections by location** show counts for each state or region. Select an area to drill into its constituent districts. Finance-authorized operators see invoiced amounts, received payments, refunds/reversals and net collections in each original currency. The date range applies to financial activity. The dashboard attributes activity to the school's current registered location and groups older schools with missing location under **Location unrecorded**. [Geographic directory sources](server/assets/geography/README.md)

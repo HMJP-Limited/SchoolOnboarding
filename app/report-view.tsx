@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { sectorName } from '../shared/education';
 import { useEffect,useState } from 'react';
 import { ArrowDownToLine, FileSpreadsheet, FolderDown, RefreshCw } from 'lucide-react';
@@ -70,7 +71,7 @@ export function Reports({country,countryName}:{country:string;countryName:(value
   const totals:Record<string,number>={};
   finance.forEach(item=>{totals[item.currency]=(totals[item.currency]||0)+Number(item.receivables);});
   return <>
-    <div className="page-head"><div><h1>Reports</h1><p>Compare operations, billing, and service performance across your authorized markets.</p></div>
+    <div className="page-head"><div><h1>Reports</h1><p>Compare operations, billing, and service performance across your authorized markets.</p><Link href="/reports/geography">Schools and collections by location</Link></div>
       <div className="page-actions"><button className="button secondary" onClick={scheduleReport}>Schedule report</button><button className="button primary" onClick={showExport}><ArrowDownToLine size={16}/>Export report</button></div></div>
     {requested&&<section className="card padded"><h2>Your scheduled report</h2><a className="button primary" href={'/api/v1/reports/exports/'+encodeURIComponent(requested)}>Download report</a><p>Available to the requesting operator for two days.</p></section>}
     <form className="card report-filters"  onSubmit={event=>{

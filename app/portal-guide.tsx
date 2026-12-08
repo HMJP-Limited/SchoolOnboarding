@@ -30,6 +30,7 @@ const topics: Record<GuideAudience, Topic[]> = {
       title: 'Register a school',
       steps: [
         'Choose the country where the school is registered. The country determines which institution types, packages, terms and documents are available.',
+        'In Nigeria, select a state or the FCT and then its LGA or area council. In Ghana, select a region and then its metropolitan, municipal or district assembly. Changing the first selection clears the second.',
         'Enter the school and contact details. Choose the education system that fits the institution. Use a work email you can open and a mobile number beginning with + and the country code.',
         'Confirm the campuses and select at least one module. On Review & submit, check the details, attach the requested documents and accept the displayed terms. Use PDF, PNG or JPG files totalling up to 2 MB.',
         'Submit once and check the work inbox for the verification message. You can return to the application while the team reviews it.'
@@ -85,6 +86,12 @@ const topics: Record<GuideAudience, Topic[]> = {
     }
   ],
   school: [
+    {
+      title: 'Find your school ID and update the registered location',
+      steps: ['Open My schools and choose your school. Use the school ID shown on its profile when contacting operations.',
+        'On the profile, choose Edit registered location, select the state or region and its local area, then save. Changes appear in geographic reports. The school keeps its original ID.'],
+      action: 'Open my schools', href: '/schools', roles: ['school_owner','school_admin']
+    },
     {
       title: 'Renew a registration document',
       steps: ['Open your school under My schools and choose Registration documents. School owners and administrators can see the review decision, notes and expiry date.',
@@ -150,6 +157,19 @@ const topics: Record<GuideAudience, Topic[]> = {
   ],
   operator: [
     corporateSignIn,
+    {
+      title: 'Choose school IDs and manage institution types',
+      steps: ['In Settings, open School IDs and institution types. Choose a format, check the example and save. The next approval uses the selected format.',
+        'Choose Add institution type, enter a permanent code and display name, and select its education systems. Save to make the type available during intake.',
+        'To retire a type, edit it and clear Available for new registrations. Existing school records retain their assigned ID and classification.'],
+      action: 'Open registration settings', href: '/settings/school-registry', roles: ['owner']
+    },
+    {
+      title: 'Report school counts and collections by location',
+      steps: ['Open Schools by location, choose a country and select a state or region to see its local areas. Location unrecorded includes schools whose location still needs to be supplied.',
+        'With finance access, choose a date range to see invoices, payments, refunds and reversals by currency. The dates filter financial transactions. School counts include all approved accounts in the selected area.'],
+      action: 'Open schools by location', href: '/reports/geography', roles: ['owner','ops','finance','support']
+    },
     {
       title: 'Prepare a country for applications',
       steps: [

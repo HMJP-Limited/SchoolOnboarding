@@ -6,6 +6,7 @@ import { api, Control, Empty, flag, moduleOptions, type Field, type Item } from 
 import { useBrand } from './branding';
 import { encodeDocument } from './document-upload';
 import { IntakeQuestions,intakeAnswers } from './intake-fields';
+import {LocationFields} from './location-fields';
 import { InstitutionFields } from './institution-fields';
 import {PackageModules} from './package-modules';
 import { knownSector,sectorName } from '../shared/education';
@@ -116,7 +117,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       setError('Select at least one module.');group.querySelector<HTMLInputElement>('[name=modules]')?.focus();return;
     }
     if(step<3){
-      if(step===2)setSummary({...Object.fromEntries(entries),modules:entries.getAll('modules')});
+      if(step===2)setSummary({...Object.fromEntries(entries),location:['regionCode','districtCode'].map(key=>(node.elements.namedItem(key) as HTMLSelectElement|null)?.selectedOptions[0]?.text).filter(Boolean).join(', '),modules:entries.getAll('modules')});
       move(step+1);return;
     }
     setBusy(true);setError('');
@@ -142,7 +143,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
         <div className="apply-heading"><h1 tabIndex={-1} ref={heading}>{headings[step]}</h1><p>{instructions[step]}</p></div>
         <fieldset data-step hidden={step!==0}><legend className="entry-sr">School country</legend>
           <div className="country-choices">{markets.map(m=><label className="country-choice" key={m.code}>
-            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account)&&country!==m.code} onChange={()=>{setCountry(m.code);setSector('');setDraft(d=>({...d,educationSector:'',type:''}));setError('');setSaved('');setEmailDraft('');}}/>
+            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account)&&country!==m.code} onChange={()=>{setCountry(m.code);setSector('');setDraft(d=>({...d,educationSector:'',type:'',typeCode:'',regionCode:'',districtCode:''}));setError('');setSaved('');setEmailDraft('');}}/>
             <span className="country-flag" aria-hidden="true">{flag(m.code)}</span>
             <span className="choice-text"><strong>{m.name}</strong><small>{m.state==='pilot'?'By invitation':'Open for registration'}</small></span>
             <span className="choice-radio" aria-hidden="true">{country===m.code&&<Check size={12}/>}</span>
@@ -150,7 +151,8 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
           {draftToken&&<p className="entry-foot">Resuming your emailed draft. <Link href={start}>Start a new application</Link></p>}
         </fieldset>
         <fieldset data-step hidden={step!==1}><legend className="entry-sr">School details</legend><div className="form-grid">
-          {schoolFields.map(field=>field.name==='type'?<InstitutionFields key={field.name+country} allowed={market?.sectors} onSector={setSector} initialSector={draft.educationSector} initialType={draft.type}/>:field.name==='email'&&(draftToken||account)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
+          {schoolFields.map(field=>field.name==='type'?<InstitutionFields types={market?.types||[]} initialCode={draft.typeCode} key={field.name+country} allowed={market?.sectors} onSector={setSector} initialSector={draft.educationSector} initialType={draft.type}/>:field.name==='email'&&(draftToken||account)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
+          <LocationFields key={country} country={country} initialRegion={draft.regionCode} initialDistrict={draft.districtCode}/>
           <label className="field"><span>Estimated enrolment *</span><input name="enrolment" type="number" min="0" max="1000000" step="1" defaultValue={draft.enrolment} required/></label>
           {changedSector&&<label className="field full"><span>Required documents for {sectorName(sector)}: {labels.join(', ')||'None'}</span><span><input key={sector} type="checkbox" name="confirmSector" required/> I have reviewed the requirements for this education system.</span></label>}
           <IntakeQuestions key={country+sector} intake={intake} answers={pinned?draft.answers:[]}/>
@@ -168,7 +170,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
           <dl className="review-list">{[['Country',market?.name,0],['School',summary.name,1],['Education system',sectorName(summary.educationSector),1],['Contact',summary.email,1],['Campuses',campusCount,2],['Modules',summary.modules?.join(', '),2]].map(([label,value,i])=><div key={label}><dt>{label}</dt><dd>{value}</dd><button type="button" aria-label={'Edit '+label} className="entry-link" onClick={()=>move(Number(i))}>Edit</button></div>)}</dl>
           <details className="review-details"><summary>View full school and campus details</summary>
             <dl>{schoolFields.filter(field=>summary[field.name]).map(field=><div key={field.name}><dt>{field.label}</dt><dd>{summary[field.name]}</dd></div>)}
-              <div><dt>Estimated enrolment</dt><dd>{summary.enrolment}</dd></div>
+              {summary.location&&<div><dt>Registered location</dt><dd>{summary.location}</dd></div>}<div><dt>Estimated enrolment</dt><dd>{summary.enrolment}</dd></div>
               {Array.from({length:campusCount},(_,i)=><div key={i}><dt>Campus {i+1}</dt><dd>{summary['campusName'+i]||'Main campus'} · {summary['campusAddress'+i]||summary.address}</dd></div>)}
             </dl>
           </details>

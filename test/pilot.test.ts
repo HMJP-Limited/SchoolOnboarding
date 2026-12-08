@@ -15,7 +15,7 @@ import { readiness } from '../server/health';
 let store:Store;
 const owner={subject:'demo-owner',email:'operator@example.test',memberships:[{role:'owner',country:null,tenant_id:null}]};
 const ngFinance={subject:'ng-finance',email:'finance@example.test',memberships:[{role:'finance',country:'NG',tenant_id:null}]};
-const input=applicationSchema.parse({country:'GH',email:'pilot@example.test',name:'Pilot Academy',legalName:'Pilot Academy',type:'Primary school',
+const input=applicationSchema.parse({country:'GH',regionCode:'AA',districtCode:'GH-D104',email:'pilot@example.test',name:'Pilot Academy',legalName:'Pilot Academy',type:'Primary school',
   phone:'+233201234567',city:'Accra',address:'School Avenue',contactName:'School Owner',enrolment:28,modules:['SIS'],
   campuses:[{name:'Main campus',address:'School Avenue'}],termsVersion:'1',accepted:true});
 function link(body:string,path:string) {
@@ -295,4 +295,73 @@ test('expired documents create one reminder and work item, preserving access thr
   assert.equal(await active('expiry-first'),false);assert.equal(await active('review:expiry-third'),false);
   assert.equal((await one(store,'SELECT status FROM tenants WHERE id=$1',[school.id]))!.status,school.status);
   await assert.rejects(()=>schoolDocuments(store,{subject:'outside',email:'outside@example.test',memberships:[]},school.id));
+});
+
+test('country directories validate parent-child selections, including the FCT and Guan',async()=>{
+  const {regions,districts,schoolLocation}=await import('../server/geography');
+  for(const [country,parents,children] of [['NG',37,774],['GH',16,261]] as const){
+    const list=regions(country);
+    assert.equal(list.length,parents);
+    assert.equal(new Set(list.flatMap(r=>districts(country,r.code).map(d=>d.code))).size,children);
+  }
+  assert.equal(districts('NG','FC').length,6);
+  assert.equal(schoolLocation('GH','OT','GH-D261').districtName,'Guan District');
+  assert.throws(()=>schoolLocation('NG','FC','NGA.025.014'),/belonging/);
+  assert.throws(()=>schoolLocation('GH','AA','NGA.025.014'),/belonging/);
+  assert.throws(()=>schoolLocation('GH'),/Choose/);
+  assert.deepEqual(schoolLocation('KE'),{});
+});
+
+test('approval issues one permanent school code using the selected format and catalog sector',async()=>{
+  const {setFormat,saveSchoolType,resolveSchoolType,schoolTypes}=await import('../server/school-registry');
+  const type={code:'TECH',label:'Technical institute',sectors:['higher' as const],active:true};
+  await assert.rejects(()=>saveSchoolType(store,ngFinance,type));
+  await saveSchoolType(store,owner,type);
+  await assert.rejects(()=>setFormat(store,ngFinance,'random8'));
+  for(const format of ['uuid','random8','countryYear','locationType'] as const){
+    await setFormat(store,owner,format);
+    const school={...input,name:'School code '+format,country:'NG',email:format.toLowerCase()+'@registry.example.test',regionCode:'LA',districtCode:'NGA.025.014',type:type.label,typeCode:type.code,educationSector:'higher' as const};
+    await assert.rejects(()=>submitApplication(store,{...school,districtCode:'GH-D104'}),/belonging/);
+    await assert.rejects(()=>submitApplication(store,{...school,educationSector:'k12'}),/must match/);
+    const app=await submitApplication(store,school);
+    const stored=await one(store,'SELECT profile FROM applications WHERE id=$1',[app.id]);
+    assert.equal(stored!.profile.typeCode,'TECH');assert.equal(stored!.profile.districtName,'Lagos Island');
+    await store.query("UPDATE applications SET status='submitted',verified_at=now(),mobile_verified_at=now() WHERE id=$1",[app.id]);
+    const approve=()=>reviewApplication(store,owner,app.id,{action:'approve',note:'',owner:''});
+    const first=await approve(),again=await approve();assert.equal(again.schoolCode,first.schoolCode);assert.equal(again.tenantId,first.tenantId);
+    if(format==='uuid')assert.equal(first.schoolCode,first.tenantId);
+    if(format==='random8')assert.match(first.schoolCode!,/^[1-9][0-9]{7}$/);
+    if(format==='countryYear')assert.match(first.schoolCode!,/^NG-\d{4}-\d{6,}$/);
+    if(format==='locationType')assert.match(first.schoolCode!,/^NG-LA-TECH-\d{6,}$/);
+  }
+  await saveSchoolType(store,owner,{...type,label:'Technical college',active:false},type.code);
+  assert.ok(!(await schoolTypes(store)).some(t=>t.code===type.code));
+  await assert.rejects(()=>resolveSchoolType(store,type.label,'higher',type.code),/active/);
+  const prior={type:type.label,typeCode:type.code,educationSector:'higher' as const};
+  assert.deepEqual(await resolveSchoolType(store,type.label,'higher',type.code,prior),prior);
+  await saveSchoolType(store,owner,{...type,label:'Technical college'},type.code);
+  assert.equal((await resolveSchoolType(store,'Technical college','higher')).typeCode,'TECH');
+  await setFormat(store,owner,'uuid');
+});
+
+test('geographic dashboard counts schools independently of currency and reconciles net cash after refunds',async()=>{
+  const {geographicReport}=await import('../server/geographic-report');
+  const invoice=await one(store,"SELECT id,tenant_id,currency FROM invoices WHERE country='NG' ORDER BY id LIMIT 1");
+  assert.ok(invoice);
+  await store.query(`UPDATE tenants SET profile=profile||'{"regionCode":"FC","districtCode":"NGA.015.002"}'::jsonb WHERE id=$1`,[invoice.tenant_id]);
+  // Use an isolated reporting day so previous receipts cannot affect this reconciliation.
+  await store.query(`INSERT INTO payments(id,invoice_id,country,provider,reference,currency,amount,state,created_at) VALUES
+    ('geo-cash',$1,'NG','offline','geo-receipt',$2,15000,'allocated','2020-02-01'),('geo-credit',$1,'NG','credit','geo-credit',$2,800,'allocated','2020-02-01')`,[invoice.id,invoice.currency]);
+  await store.query(`INSERT INTO adjustments(id,payment_id,invoice_id,country,kind,amount,reference,created_at)
+    VALUES('geo-refund','geo-cash',$1,'NG','refund',1300,'geo-adjustment','2020-02-01')`,[invoice.id]);
+  const filters={country:'NG',region:'FC',from:'2020-02-01',to:'2020-02-01'};
+  const report=await geographicReport(store,ngFinance,filters),abuja=report.areas.find(a=>a.code==='NGA.015.002')!;
+  assert.equal(abuja.schools,1);assert.equal(abuja.money.length,1);assert.equal(abuja.money[0].currency,invoice.currency);
+  assert.equal(abuja.money[0].net,'13700');
+  const summary=await geographicReport(store,ngFinance,{...filters,region:undefined});
+  assert.equal(summary.areas.find(a=>a.code==='FC')!.money[0].net,'13700');
+  assert.ok(summary.areas.some(a=>!a.code&&a.schools>0));
+  await assert.rejects(()=>geographicReport(store,ngFinance,{country:'GH'}),/outside/);
+  const support={...ngFinance,memberships:[{role:'support',country:'NG',tenant_id:null}]};
+  const counts=await geographicReport(store,support,filters);assert.equal(counts.canFinance,false);assert.ok(counts.areas.every(a=>!a.money.length));
 });

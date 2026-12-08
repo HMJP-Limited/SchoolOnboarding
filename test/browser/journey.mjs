@@ -34,8 +34,13 @@ async function register(page,origin,country,sector,question){
     phone:(country==='GH'?'+23320123450':'+23480123450')+(sector==='higher'?'3':'4'),enrolment:'200'})){
     await page.locator('input[name="'+field+'"]').fill(value);
   }
+  const parents=page.locator('[name=regionCode]'),children=page.locator('[name=districtCode]');
+  await parents.selectOption(country==='GH'?'OT':'FC');await children.selectOption(country==='GH'?'GH-D261':'NGA.015.002');
+  await parents.selectOption(country==='GH'?'AA':'LA');
+  assert.equal(await children.inputValue(),'');
+  await page.locator('[name=districtCode]').selectOption(country==='GH'?'GH-D104':'NGA.025.014');
   await page.getByLabel('Education system *').selectOption(sector);
-  await page.getByLabel('Institution type *').selectOption(sector==='higher'?'University':'Primary school');
+  await page.getByLabel('Institution type *').selectOption(sector==='higher'?'University':country==='NG'?'Science academy':'Primary school');
   await page.getByLabel(question).fill('National registrar');
   await next(page);await page.getByRole('checkbox',{name:'SIS',exact:true}).check();await next(page);
   await page.getByLabel('Registration certificate').setInputFiles(pdf('certificate.pdf'));
@@ -82,6 +87,19 @@ await withPortal(async(browser,origin)=>{
   await api(origin,operator,'/controls',{key:'approvals',value:'owner'});
   const tenants=[];
   for(const country of ['GH','NG'])for(const sector of ['k12','higher']){
+    await operator.goto(origin+'/settings/school-registry');
+    const format=country==='GH'?(sector==='k12'?'uuid':'random8'):(sector==='k12'?'locationType':'countryYear');
+    const picker=operator.getByLabel('Format for new approvals');await picker.waitFor();
+    if(await picker.inputValue()!==format){
+      await picker.selectOption(format);await operator.getByRole('button',{name:'Save ID format'}).click();
+      await operator.getByText('School ID format saved.').waitFor();
+    }
+    if(country==='NG'&&sector==='k12'){
+      await operator.getByRole('button',{name:'Add institution type'}).click();
+      await operator.getByLabel('Permanent code').fill('SCI');await operator.getByLabel('Display name').fill('Science academy');
+      await operator.getByLabel('Basic and secondary (K–12)',{exact:true}).check();
+      await operator.getByRole('button',{name:'Save institution type'}).click();await operator.getByText('Institution type saved.').waitFor();
+    }
     const config=await configure(operator,origin,country,sector);
     const context=await browser.newContext({viewport:{width:sector==='k12'?390:1280,height:850}});const page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
@@ -90,6 +108,11 @@ await withPortal(async(browser,origin)=>{
     await ownerLogin(page,operator,origin,id,tenant);
     const path='/sms/'+tenant;
     const state=await api(origin,operator,path+'/snapshot',undefined,200,config.token);
+    if(format==='uuid')assert.equal(state.schoolCode,tenant);
+    if(format==='random8')assert.match(state.schoolCode,/^[1-9][0-9]{7}$/);
+    if(format==='locationType')assert.match(state.schoolCode,/^NG-LA-SCI-\d{6}$/);
+    if(format==='countryYear')assert.match(state.schoolCode,/^NG-\d{4}-\d{6}$/);
+    assert.equal(state.regionCode,country==='GH'?'AA':'LA');
     assert.equal(state.country,country);assert.equal(state.educationSector,sector);assert.equal(state.deploymentId,config.deployment);
     for(const prior of tenants){
       await api(origin,page,'/tenants/'+prior.tenant+'/documents',undefined,403);
@@ -104,4 +127,9 @@ await withPortal(async(browser,origin)=>{
     tenants.push({tenant,token:config.token});await context.close();
     console.log(country+' '+sector+' passed registration, verification, document review, owner login, renewal, routing and suspension');
   }
+  await operator.goto(origin+'/reports/geography');
+  await operator.getByLabel('Report country',{exact:true}).selectOption('GH');
+  await operator.getByRole('button',{name:'Greater Accra',exact:true}).click();
+  await operator.getByRole('row',{name:/Accra Metropolitan.*2/}).waitFor();
+
 });

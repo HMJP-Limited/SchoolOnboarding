@@ -1,5 +1,7 @@
 'use client';
-import { educationSectors, sectorName, knownSector, institutionTypes, otherInstitutionTypes } from '../shared/education';
+import { sectorName, knownSector } from '../shared/education';
+import {LocationFields} from './location-fields';
+import {InstitutionFields} from './institution-fields';
 import { api, Badge, currency, date, moduleOptions, title, toMinor, today, type Field, type Item, type ModalData } from './components';
 
 type Run=(path:string,body:unknown,message?:string)=>Promise<Item>;
@@ -27,7 +29,7 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
     show({
       title:item.name,description:item.country+' · '+sectorName(sector)+' · '+item.profile.type,
       detail:<div className="detail-grid"><div><small>Contact</small><strong>{item.profile.contactName}</strong><span>{item.email}</span></div>
-        <div><small>School address</small><strong>{item.profile.city}</strong><span>{item.profile.address}</span></div>
+        {item.profile.regionName&&<div><small>Registered location</small><strong>{item.profile.regionName} · {item.profile.districtName}</strong></div>}<div><small>School address</small><strong>{item.profile.city}</strong><span>{item.profile.address}</span></div>
         <div><small>Estimated enrolment</small><strong>{item.profile.enrolment}</strong></div>
         <div><small>Academic platform</small><strong>{placement?.label||'Awaiting assignment'}</strong></div>
         <div><small>Requested modules</small><strong>{item.profile.modules.join(', ')}</strong></div>
@@ -90,11 +92,14 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
       field('phone','Messaging phone (E.164)',tenant.profile?.phone,false),yes('textOptIn','Receive transactional text updates',tenant.profile?.textOptIn),yes('whatsappOptIn','Receive transactional WhatsApp updates',tenant.profile?.whatsappOptIn)],
       onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/profile',values,'School profile updated.');}});
   }
+  function location(tenant:Item){
+    show({title:'Registered location',detail:<div className="form-grid"><LocationFields country={tenant.country} initialRegion={tenant.profile?.regionCode} initialDistrict={tenant.profile?.districtCode}/></div>,
+      detailFields:['regionCode','districtCode'],onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/location',values,'Registered location updated.');}});
+  }
   function classification(tenant:Item) {
     show({title:'Manage education system',description:'Changing systems clears module readiness. The assigned integration must provision the school again.',
-      fields:[{name:'educationSector',label:'Education system',required:true,value:tenant.education_sector||'',options:[{value:'',label:'Select a system'},...educationSectors.map(value=>({value,label:sectorName(value)}))]},
-        choose('type','Institution type',[...institutionTypes.k12,...institutionTypes.higher,...otherInstitutionTypes],tenant.profile?.type),
-        note('reason','Reason for change',undefined,true)],submit:'Save classification',
+      detail:<div className="form-grid"><InstitutionFields preserveHistorical types={data.institutionTypes} initialSector={tenant.education_sector} initialType={tenant.profile?.type} initialCode={tenant.profile?.typeCode}/></div>,
+      detailFields:['educationSector','type'],fields:[note('reason','Reason for change',undefined,true)],submit:'Save classification',
       onSubmit:async values=>{await run('/v1/tenants/'+tenant.id+'/classification',{...values,expectedRevision:tenant.revision},'School classification updated.');}});
   }
   function campus(tenant:Item) {
@@ -143,5 +148,5 @@ export function actions(data:Item,run:Run,show:(modal:ModalData)=>void) {
       fields:[{...field('name','Group name'),full:true},...data.tenants.filter((t:Item)=>!t.group_id).map((t:Item)=>yes('tenant'+t.id,t.name+' · '+t.country))],
       onSubmit:async values=>{await run('/v1/groups',{name:values.name,tenants:data.tenants.filter((t:Item)=>values['tenant'+t.id]).map((t:Item)=>t.id)},'School group created.');}});
   }
-  return {application,offer,accept,schoolProfile,classification,campus,count,approval,decide,createTicket,transfer,pay,group};
+  return {application,offer,accept,schoolProfile,location,classification,campus,count,approval,decide,createTicket,transfer,pay,group};
 }

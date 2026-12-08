@@ -43,7 +43,7 @@ export function ApplicationStatus({token}:{token:string}) {
   };
   return <PublicShell title="Application tracking" description="Follow your school’s progress from submission to approval."><section className="apply-box compact"><div className="apply-heading"><MailSearch className="entry-icon"/><h1>Track your application</h1><p>Enter the country and work email from your application to receive a private tracking link.</p></div>
     {application&&<div className="notice"><strong>{application.name}</strong> <Badge value={application.status}/><p>{guidance[application.status]}</p>
-      {application.status==='approved'&&application.owner_joined&&<Link href="/sign-in">Sign in to SchoolOps</Link>}</div>}
+      {application.school_code&&<p>School ID <strong>{application.school_code}</strong></p>}{application.status==='approved'&&application.owner_joined&&<Link href="/sign-in">Sign in to SchoolOps</Link>}</div>}
     {error&&<p className="error" role="alert">{error}</p>}
     {sent?<p className="notice" role="status">If an application matches, we’ll email a fresh link.</p>:
       <form onSubmit={recover} className="form-grid">

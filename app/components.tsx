@@ -78,7 +78,7 @@ export function Export({onClick}:{onClick:()=>void}) {
   return <button className="button secondary" onClick={onClick}><ArrowDownToLine size={16}/>Export CSV</button>;
 }
 export type Field={name:string;label:string;type?:string;value?:string|number|boolean; options?:{value:string;label:string}[]; required?:boolean;hint?:string; full?:boolean};
-export type ModalData={title:string;description?:string;submit?:string;fields?:Field[];detail?:ReactNode;cancel?:string;onSubmit?:(values:Record<string,any>)=>Promise<void>};
+export type ModalData={title:string;description?:string;submit?:string;detailFields?:string[];fields?:Field[];detail?:ReactNode;cancel?:string;onSubmit?:(values:Record<string,any>)=>Promise<void>};
 export function Modal({data,onClose}:{data:ModalData;onClose:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [busy,setBusy]=useState(false);
@@ -91,6 +91,7 @@ export function Modal({data,onClose}:{data:ModalData;onClose:()=>void}) {
     const parsed=Object.fromEntries((data.fields||[]).map(f=>[
       f.name,f.type==='checkbox'?values.has(f.name):f.type==='number'?values.get(f.name)===''?undefined:Number(values.get(f.name)):String(values.get(f.name)??''),
     ]));
+    for(const key of data.detailFields||[])parsed[key]=String(values.get(key)||'');
     setBusy(true);setError('');
     try {await data.onSubmit(parsed);onClose();}
     catch(e){setError(e instanceof Error?e.message:'Could not save your changes.');}

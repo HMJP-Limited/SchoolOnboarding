@@ -5,7 +5,7 @@ import { credentialValue,storeCredential } from './credentials';
 import { allowedHost } from './operations';
 import { educationSectors } from '../shared/education';
 import {ensurePlan} from './school-management';
-import { classifyInstitution } from './education';
+import {resolveSchoolType} from './school-registry';
 import { audit,changed,job } from './events';
 import { anyOperator,globalOwner,requireRole,secretRef,type Actor } from './policy';
 
@@ -107,7 +107,6 @@ export const classificationSchema=z.object({
   expectedRevision:z.number().int().positive(),
 });
 export async function classifyTenant(store:Store,actor:Actor,tenantId:string,input:z.infer<typeof classificationSchema>){
-  const sector=classifyInstitution(input.type,input.educationSector);
   return store.transaction(async db=>{
     const initial=await one(db,'SELECT country FROM tenants WHERE id=$1',[tenantId]);
     if(!initial)throw new NotFoundException('School not found.');
@@ -116,6 +115,8 @@ export async function classifyTenant(store:Store,actor:Actor,tenantId:string,inp
     const tenant=(await one(db,'SELECT * FROM tenants WHERE id=$1 FOR UPDATE',[tenantId]))!;
     if(tenant.revision!==input.expectedRevision)throw new ConflictException('The school changed. Refresh before updating its routing.');
     if(tenant.status==='archived')throw new ConflictException('This school is archived.');
+    const classification=await resolveSchoolType(db,input.type,input.educationSector,undefined,{...tenant.profile,educationSector:tenant.education_sector});
+    const sector=classification.educationSector;
     const placement=await one(db,'SELECT id FROM deployments WHERE country=$1 AND education_sector=$2',[tenant.country,sector]);
     const destination=placement?.id||null;
     if(tenant.education_sector===sector&&tenant.profile.type===input.type&&tenant.deployment_id===destination)return {ok:true};
@@ -127,7 +128,7 @@ export async function classifyTenant(store:Store,actor:Actor,tenantId:string,inp
       },tenant.country);
     }
     await db.query('UPDATE tenants SET deployment_id=$2,education_sector=$3,profile=profile||$4::jsonb WHERE id=$1',
-      [tenantId,destination,sector,JSON.stringify({type:input.type,educationSector:sector})]);
+      [tenantId,destination,sector,JSON.stringify(classification)]);
     if(tenant.education_sector!==sector){
       await db.query('UPDATE implementation_steps SET archived_at=now() WHERE tenant_id=$1 AND archived_at IS NULL',[tenantId]);
       await ensurePlan(db,{...tenant,education_sector:sector});

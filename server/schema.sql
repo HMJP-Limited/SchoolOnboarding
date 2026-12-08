@@ -474,3 +474,26 @@ CREATE OR REPLACE VIEW management_signals AS
  UNION ALL SELECT 'adoption',t.id,t.country,t.id,'First staff sign-in overdue · '||t.name,'/management/success?school='||t.id
  FROM tenants t WHERE t.status<>'archived' AND t.created_at<=now()-interval '14 days'
  AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND (m.first_seen_at IS NOT NULL OR m.subject IS NOT NULL));
+
+CREATE TABLE IF NOT EXISTS institution_types (
+ code text PRIMARY KEY, label text NOT NULL, sectors text[] NOT NULL CHECK(cardinality(sectors)>0 AND sectors <@ ARRAY['k12','higher']::text[]),
+ active boolean NOT NULL DEFAULT true
+);
+CREATE UNIQUE INDEX IF NOT EXISTS institution_type_label ON institution_types(lower(label));
+INSERT INTO institution_types(code,label,sectors) VALUES
+ ('K12','K–12 school','{k12}'),('ECE','Early childhood centre','{k12}'),('PRI','Primary school','{k12}'),
+ ('SEC','Secondary school','{k12}'),('INT','International school','{k12}'),('UNI','University','{higher}'),
+ ('POL','Polytechnic','{higher}'),('COE','College of education','{higher}'),('TER','Tertiary college','{higher}'),
+ ('VOC','Vocational institution','{k12,higher}'),('OTH','Other','{k12,higher}') ON CONFLICT(code) DO NOTHING;
+INSERT INTO controls(key,value) VALUES('school_id_format','"uuid"') ON CONFLICT DO NOTHING;
+CREATE SEQUENCE IF NOT EXISTS school_code_serial;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS school_code text;
+UPDATE tenants SET school_code=id WHERE school_code IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS tenant_school_code ON tenants(school_code);
+CREATE OR REPLACE FUNCTION fill_school_code() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ NEW.school_code=COALESCE(NEW.school_code,NEW.id);
+ RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER tenant_school_code_default BEFORE INSERT ON tenants FOR EACH ROW EXECUTE FUNCTION fill_school_code();
+ALTER TABLE tenants ALTER COLUMN school_code SET NOT NULL;

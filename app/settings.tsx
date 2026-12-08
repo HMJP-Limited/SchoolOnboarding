@@ -90,7 +90,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
     <div className="settings-layout">
       <nav className="card settings-nav" aria-label="Settings sections">{labels.filter(item=>owner||item.id==='policies').map(item=><button key={item.id} type="button" className={'nav-link '+(tab===item.id||!owner&&item.id==='policies'?'selected':'')} onClick={()=>change(item.id)}>
         <item.icon size={17}/>{item.name}<ChevronRight className="settings-chevron" size={15}/>
-      </button>)}</nav>
+      </button>)}{owner&&<Link className="nav-link" href="/settings/school-registry"><Building2 size={17}/>School IDs and institution types</Link>}</nav>
       <div className="settings-body">
         {error&&<p className="error" role="alert">{error}</p>}{success&&<p className="settings-success" role="status"><CheckCircle2 size={16}/>{success}</p>}
         {tab==='general'&&owner&&(general?<Panel label="Company and operations" description={scope==='global'?'Defaults for every market.':'Editing '+(market?.name||scope)+'. '+Object.keys(current?.overrides.general||{}).length+' settings currently override defaults.'}>

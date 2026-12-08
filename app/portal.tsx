@@ -16,6 +16,7 @@ import { Apply, ApplicationStatus, Confirm, InterswitchCheckout, PublicShell, Si
 import { Billing, Reports, SchoolDetails, Settings, Support } from './views';
 import {DocumentDesk,RequirementsPage} from './intake-pages';
 import { CountriesPage,HostingPage,IntegrationsPage,PaymentRoutingPage } from './admin-pages';
+import {SchoolRegistrySettings,GeographicReport} from './school-registry';
 import { ProviderEditor } from './provider-editor';
 import { HealthCard,Settlements,SupportRouting } from './pilot-operations';
 import { TeamPage } from './team-page';
@@ -132,7 +133,7 @@ export default function Portal() {
     try{
       const rows=await exportRows('schools',{country});
       download('schools'+(country?'-'+country.toLowerCase():'')+'.csv',[
-        ['School','Country','Education system','Status','City','Created'],...rows.map(t=>[t.name,t.country,sectorName(t.education_sector),t.effectiveStatus,t.profile?.city||'',date(t.created_at)])]);
+        ['School','School ID','Country','Education system','Status','City','Created'],...rows.map(t=>[t.name,t.school_code,t.country,sectorName(t.education_sector),t.effectiveStatus,t.profile?.city||'',date(t.created_at)])]);
     }catch(e){setToast((e as Error).message);}
   };
   let view:ReactNode;
@@ -154,9 +155,11 @@ export default function Portal() {
   else if(section==='/integrations'&&operator)view=<>{data.actor.owner&&<HealthCard/>}<IntegrationsPage {...{data,country,run}} path={pathname.split('/').slice(2)}/></>;
   else if(section==='/hosting'&&operator)view=<HostingPage {...{data,country,run}} path={pathname.split('/').slice(2)}/>;
   else if(section==='/payment-routing'&&data.actor.owner)view=<PaymentRoutingPage data={{...data,countries:labels}} country={query.get('country')||country} run={run} initialTab={query.get('tab')||undefined} preferredAccount={query.get('account')||undefined} path={pathname.split('/').slice(2)}/>;
+  else if(pathname==='/reports/geography'&&operator)view=<GeographicReport key={country} countries={labels} scope={country}/>;
   else if(section==='/reports'&&operator)view=<Reports {...{country,countryName}}/>;
   else if(pathname==='/help')view=<><PageHead heading="Portal guides" body={operator?'Manage school applications and country operations.':'Manage your school workspace after approval.'}/><PortalGuide audience={operator?'operator':'school'} roles={data.actor.memberships.map((m:Item)=>m.role)}/></>;
   else if(section==='/staff'&&data.actor.owner)view=<TeamPage data={{...data,countries:labels}} run={run} show={setModal}/>;
+  else if(pathname==='/settings/school-registry'&&data.actor.owner)view=<SchoolRegistrySettings/>;
   else if(section==='/settings'&&operator&&pathname.split('/')[2]==='providers'&&pathname.split('/')[3])view=<ProviderEditor data={{...data,countries:labels}} identifier={pathname.split('/')[3]} channel={pathname.split('/')[4]} run={run}/>;
   else if(section==='/settings'&&operator)view=<Settings {...{data,run}} show={setModal} initialTab={query.get('tab')||undefined}/>;
   else view=<Empty text="This page is outside your account scope."/>;
@@ -197,7 +200,7 @@ function Overview({data,pending,countryName,controls,exports,router,selectCountr
   const statuses=[{id:'active',name:'Active',tone:'active'},{id:'trialing',name:'Trial',tone:'trial'},{id:'grace',name:'Grace period',tone:'grace'},{id:'suspended',name:'Suspended',tone:'suspended'},{id:'pending',name:'Pending',tone:'pending'},{id:'expired',name:'Expired',tone:'suspended'},{id:'archived',name:'Archived',tone:'pending'}]
     .map(x=>({...x,count:data.totals.byState[x.id]||0}));
   return <>
-    <PageHead heading="Operations overview" body="Manage school onboarding, billing, and support across your markets."><Export onClick={exports}/><Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead>
+    <PageHead heading="Operations overview" body="Manage school onboarding, billing, and support across your markets."><Link className="button secondary" href="/reports/geography">Schools by location</Link><Export onClick={exports}/><Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead>
     <div className="stats">{statistics.map(item=><Link className="stat card" href={item.href} key={item.title}><div className="stat-top"><span className={'metric-icon '+item.tone}><item.icon size={19}/></span><ArrowUpRight className="stat-arrow" size={16}/></div><p>{item.title}</p><strong>{item.count.toLocaleString()}</strong><small>{item.caption}</small></Link>)}</div>
     <div className="overview-grid">
       <section className="card market-card"><CardHead title="Markets" description="Country onboarding and SMS deployments"><LinkButton onClick={()=>router.push('/countries')}>Manage countries</LinkButton></CardHead>
@@ -257,5 +260,5 @@ function Schools({data,country,countryName,groups}:{data:Item;country:string;cou
   const [sector,setSector]=useState('');
   const {rows,pager,error,loading}=useDirectory('schools',{country,search,status:filter==='all'?'':filter,sector},data);
   return <section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search schools…"/><select aria-label="Education system" value={sector} onChange={e=>setSector(e.target.value)}><option value="">All education systems</option>{educationSectors.map(s=><option key={s} value={s}>{sectorName(s)}</option>)}<option value="unclassified">Classification required</option></select><select aria-label="School status" value={filter} onChange={event=>setFilter(event.target.value)}><option value="all">All statuses</option>{['active','trialing','pending','grace','suspended','expired','archived'].map(state=><option key={state} value={state}>{title(state)}</option>)}</select></div>
-    {rows.length?<Table head={['School','Country','Status','School group','Created','']}>{rows.map(row=><tr key={row.id}><td><Link href={'/schools/'+row.id} className="record"><Avatar name={row.name} country={row.country}/><span><strong>{row.name}</strong><small>{sectorName(row.education_sector)}{row.profile?.city?' · '+row.profile.city:''}</small></span></Link></td><td><Country code={row.country} name={countryName(row.country)}/></td><td><Badge value={row.effectiveStatus}/></td><td>{groups.find(g=>g.id===row.group_id)?.name||'—'}</td><td>{date(row.created_at)}</td><td><Link href={'/schools/'+row.id} className="icon-button" aria-label={'Open '+row.name}><ChevronRight size={17}/></Link></td></tr>)}</Table>:<Empty text={error||(loading?'Loading schools…':'No schools match these filters.')}/>} {pager}</section>;
+    {rows.length?<Table head={['School','Country','Status','School group','Created','']}>{rows.map(row=><tr key={row.id}><td><Link href={'/schools/'+row.id} className="record"><Avatar name={row.name} country={row.country}/><span><strong>{row.name}</strong><small>{row.school_code} · {sectorName(row.education_sector)}{row.profile?.city?' · '+row.profile.city:''}</small></span></Link></td><td><Country code={row.country} name={countryName(row.country)}/></td><td><Badge value={row.effectiveStatus}/></td><td>{groups.find(g=>g.id===row.group_id)?.name||'—'}</td><td>{date(row.created_at)}</td><td><Link href={'/schools/'+row.id} className="icon-button" aria-label={'Open '+row.name}><ChevronRight size={17}/></Link></td></tr>)}</Table>:<Empty text={error||(loading?'Loading schools…':'No schools match these filters.')}/>} {pager}</section>;
 }

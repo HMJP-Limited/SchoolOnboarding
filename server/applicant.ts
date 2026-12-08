@@ -1,11 +1,12 @@
 import {knownSector} from '../shared/education';
+import {schoolLocation} from './geography';
+import {resolveSchoolType,schoolTypes} from './school-registry';
 import {applicationFiles} from './intake-documents';
 import {answersSchema,pickRules,sectorOptions,validateAnswers} from './intake-rules';
 import {applicationPackages,validateSelection} from './packages';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { z } from 'zod';
 import { demo, id, json, one, type Database, type Row, type Store } from './db';
-import { classifyInstitution } from './education';
 import { mobileCode, token } from './auth';
 import { audit, job, notify } from './events';
 import { digest, same, type Actor } from './policy';
@@ -13,7 +14,7 @@ import { intakeAllowance, intakeRecoverySchema, publicLink } from './intake';
 import { applicationSchema } from './operations';
 import { deleteObject, media, writeAttachment } from './files';
 
-export const corrections=applicationSchema.pick({name:true,legalName:true,type:true,educationSector:true,city:true,address:true,contactName:true,website:true,enrolment:true,modules:true,campuses:true}).extend({answers:answersSchema.optional(),intakeTicket:z.string().max(24000).optional(),confirmSector:z.boolean().optional(),revision:z.number().int().nonnegative()});
+export const corrections=applicationSchema.pick({name:true,legalName:true,type:true,typeCode:true,regionCode:true,districtCode:true,educationSector:true,city:true,address:true,contactName:true,website:true,enrolment:true,modules:true,campuses:true}).extend({answers:answersSchema.optional(),intakeTicket:z.string().max(24000).optional(),confirmSector:z.boolean().optional(),revision:z.number().int().nonnegative()});
 export const mobileNumber=applicationSchema.shape.phone;
 export const upload=z.object({label:z.string().trim().min(1).max(100),replace:z.string().max(180).optional(),filename:z.string().trim().min(1).max(180),type:z.enum(media),data:z.string().min(1).max(2_800_000)});
 const owned=`FROM applications a JOIN applicant_accounts c ON c.country=a.country AND c.email=lower(a.email)
@@ -96,22 +97,25 @@ export async function thread(db:Database,key:string){
 export async function applicantDetail(db:Database,user:Actor,key:string){
   const a=await application(db,user,key);
   const files=(await applicationFiles(db,key)).filter(f=>!f.superseded).map(({reviewer,...file})=>file);
-  return {intakes:await sectorOptions(db,a.country),packages:await applicationPackages(db,a.country),id:a.id,name:a.name,country:a.country,email:a.email,profile:a.profile,status:a.status,revision:a.edit_revision,
+  const school=a.status==='approved'?await one(db,'SELECT school_code FROM tenants WHERE application_id=$1',[key]):undefined;
+  return {schoolCode:school?.school_code,types:await schoolTypes(db),intakes:await sectorOptions(db,a.country),packages:await applicationPackages(db,a.country),id:a.id,name:a.name,country:a.country,email:a.email,profile:a.profile,status:a.status,revision:a.edit_revision,
     emailVerified:!!a.verified_at,mobileVerified:!!a.mobile_verified_at,files,messages:await thread(db,key)};
 }
 export async function correctApplication(store:Store,user:Actor,key:string,input:z.infer<typeof corrections>){
   return store.transaction(async db=>{
     const a=await application(db,user,key,true);
     const {revision,name,answers,intakeTicket,confirmSector,...fields}=input;
-    await validateSelection(db,a.country,classifyInstitution(fields.type,fields.educationSector),fields.modules);
+    const classification=await resolveSchoolType(db,fields.type,fields.educationSector,fields.typeCode,a.profile);
+    const sector=classification.educationSector;
+    const location=schoolLocation(a.country,fields.regionCode??a.profile.regionCode,fields.districtCode??a.profile.districtCode);
+    await validateSelection(db,a.country,sector,fields.modules);
     if(a.edit_revision!==revision)throw new ConflictException('The details have changed. Refresh and review the latest version.');
-    const sector=classifyInstitution(fields.type,fields.educationSector);
     const changed=sector!==(a.profile.educationSector||knownSector(a.profile.type||''));
     if(changed&&(!confirmSector||!intakeTicket))throw new ConflictException('Review the new education system requirements and confirm the change.');
     const intake=changed?await pickRules(db,a.country,sector,intakeTicket):a.profile.intake;
     const responses=answers??(changed?[]:a.profile.answers||[]);
     if(intake)validateAnswers(intake,responses);
-    await db.query('UPDATE applications SET name=$2,profile=profile||$3::jsonb,updated_at=now(),edit_revision=edit_revision+1 WHERE id=$1',[key,name,json({...fields,educationSector:sector,...(intake?{intake,answers:responses}:{})})]);
+    await db.query('UPDATE applications SET name=$2,profile=profile||$3::jsonb,updated_at=now(),edit_revision=edit_revision+1 WHERE id=$1',[key,name,json({...fields,...classification,...location,...(intake?{intake,answers:responses}:{})})]);
     await audit(db,user.email,'application.corrected',name+' updated its registration details',a.country);
     return {ok:true};
   });

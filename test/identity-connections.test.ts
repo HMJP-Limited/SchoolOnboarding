@@ -36,7 +36,7 @@ test('broker callbacks, invitation redemption and subsequent requests preserve i
   t.after(()=>store.close());
   await seed(store,true);
   for(const country of ['NG','GH']){
-    await submitApplication(store,{country,email,name:'Broker School',legalName:'Broker School Ltd',type:'Primary school',educationSector:'k12',
+    await submitApplication(store,{country,regionCode:country==='NG'?'LA':'AA',districtCode:country==='NG'?'NGA.025.014':'GH-D104',email,name:'Broker School',legalName:'Broker School Ltd',type:'Primary school',educationSector:'k12',
       address:'1 Test Street',city:'Test City',contactName:'Applicant',phone:'+2348012345678',website:'',enrolment:20,modules:['SIS'],
       campuses:[{name:'Main',address:'1 Test Street'}],accepted:true,termsVersion:'1'});
   }

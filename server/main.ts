@@ -1,3 +1,6 @@
+import {regions,districts,schoolLocation} from './geography';
+import {geographicFilter,geographicReport} from './geographic-report';
+import {registrySettings,setFormat,formatInput,saveSchoolType,typeInput} from './school-registry';
 import {rulesForm,rulesEdit,editRules} from './intake-rules';
 import {applicationFiles,decideFile,decisionSchema,renewFile,schoolDocuments} from './intake-documents';
 import {management} from './management';
@@ -83,6 +86,10 @@ async function handle(req:Request,res:Response) {
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex');
     return verifyInvoice(store,key);
   }
+  if(area==='geography'&&key&&method==='GET'){
+    const country=countrySchema.parse(key);
+    return action?districts(country,action):regions(country);
+  }
   if(area==='markets' && method==='GET') return publicMarkets(store);
   if(area==='apply' && method==='POST' && !key){
     const {mailbox,...result}=await submitApplication(store,applicationSchema.parse(req.body),demoMailbox(req));
@@ -164,6 +171,12 @@ async function handle(req:Request,res:Response) {
   if(user.applicantId&&area==='invite')throw new UnauthorizedException('Sign in to the school portal to accept this invitation.');
   if(user.applicantId)throw new ForbiddenException('Applicant workspace only.');
   if(!user.memberships.length&&area!=='invite')throw new UnauthorizedException('Use your invitation or an approved organizational sign-in method.');
+  if(area==='school-registry'){
+    if(method==='GET'&&!key)return registrySettings(store,user);
+    if(method==='POST'&&key==='format')return setFormat(store,user,formatInput.parse(req.body).format);
+    if(method==='POST'&&key==='types')return saveSchoolType(store,user,typeInput.parse(req.body),action);
+  }
+  if(area==='geographic-report'&&method==='GET')return geographicReport(store,user,geographicFilter.parse(Object.fromEntries(url.searchParams)));
   if(area==='intake-rules'&&key&&action){
     const country=countrySchema.parse(key),sector=z.enum(['k12','higher']).parse(action);
     if(method==='GET'&&!next)return rulesForm(store,user,country,sector);
@@ -403,6 +416,18 @@ async function handle(req:Request,res:Response) {
       });
     }
     if(tenant.status==='archived') throw new BadRequestException('This school account is archived.');
+    if(action==='location'&&method==='POST'){
+      requireRole(user,['ops','school_owner','school_admin'],tenant.country,tenant.id);
+      const input=z.object({regionCode:short,districtCode:short}).parse(req.body);
+      const location=schoolLocation(tenant.country,input.regionCode,input.districtCode);
+      return store.transaction(async db=>{
+        const updated=await db.query("UPDATE tenants SET profile=profile||$2::jsonb WHERE id=$1 AND status<>'archived' RETURNING id",[key,json(location)]);
+        if(!updated.rows.length)throw new BadRequestException('This school is archived.');
+        await changed(db,key,'tenant.location.changed');
+        await audit(db,user.email,'school.location_updated',location.regionName+' · '+location.districtName,tenant.country,key);
+        return {ok:true};
+      });
+    }
     if(action==='profile' && method==='POST') {
       requireRole(user,['ops','school_owner','school_admin'],tenant.country,tenant.id);
       const input=tenantEditSchema.parse(req.body);

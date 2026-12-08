@@ -45,9 +45,9 @@ export async function directory(db:Database,actor:Actor,kind:typeof directoryKin
   const roles=kind==='invoices'?billingRoles:kind==='applications'?['owner','ops']:undefined;
   const operator=anyOperator(actor);
   const queries={
-    schools:`SELECT t.id,t.name,t.country,t.group_id,t.created_at,t.education_sector,${effectiveStatus} AS "effectiveStatus",
+    schools:`SELECT t.id,t.school_code,t.name,t.country,t.group_id,t.created_at,t.education_sector,${effectiveStatus} AS "effectiveStatus",
       jsonb_build_object('city',t.profile->>'city') AS profile FROM tenants t WHERE ${scope('t.country','t.id')}
-      AND strpos(lower(t.name||' '||COALESCE(t.profile->>'city','')),lower($5))>0 AND ($6='' OR ${effectiveStatus}=$6)
+      AND strpos(lower(t.school_code||' '||t.name||' '||COALESCE(t.profile->>'city','')),lower($5))>0 AND ($6='' OR ${effectiveStatus}=$6)
       AND ($7='' OR coalesce(t.education_sector,'unclassified')=$7)`,
     applications:`SELECT a.id,a.name,a.country,a.email,a.profile,a.owner,a.status,a.note,a.verified_at,a.mobile_verified_at,a.created_at,
       EXISTS(SELECT 1 FROM tenants t WHERE t.country=a.country AND lower(t.name)=lower(a.name)) AS duplicate,

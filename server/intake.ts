@@ -19,10 +19,10 @@ export const intakeDocuments = z.array(z.object({
   type:z.enum(media), data:z.string().min(1).max(2_800_000),
 })).max(5).refine(files=>files.reduce((sum,file)=>sum+Buffer.byteLength(file.data,'base64'),0)<=2*1024*1024,'Application documents must total 2 MB or less.');
 export const intakeRecoverySchema = z.object({country,email});
-const name = /^(name|legalName|type|educationSector|city|address|contactName|phone|website|enrolment|modules|campusCount|campus(?:Name|Address)(?:[0-9]|[12][0-9]))$/;
+const name = /^(name|legalName|type|typeCode|regionCode|districtCode|educationSector|city|address|contactName|phone|website|enrolment|modules|campusCount|campus(?:Name|Address)(?:[0-9]|[12][0-9]))$/;
 export const draftSchema = intakeRecoverySchema.extend({
   token:linkSchema.shape.token.optional(),
-  confirmSector:z.boolean().optional(),intakeTicket:z.string().max(24000).optional(), answers:answersSchema.optional(),fields:z.record(z.string().regex(name),z.union([z.string().max(500),z.array(z.string().max(60)).max(4)])).refine(fields=>Object.keys(fields).length<=73),
+  confirmSector:z.boolean().optional(),intakeTicket:z.string().max(24000).optional(), answers:answersSchema.optional(),fields:z.record(z.string().regex(name),z.union([z.string().max(500),z.array(z.string().max(60)).max(4)])).refine(fields=>Object.keys(fields).length<=75),
 });
 
 export function publicLink(path:string) {
@@ -109,7 +109,7 @@ export async function recoverIntake(store:Store,input:z.infer<typeof intakeRecov
 }
 
 export async function intakeStatus(db:Database,secret:string) {
-  const application=await one(db,`SELECT a.id,a.name,a.country,a.status,a.created_at,a.updated_at,t.id AS tenant_id,
+  const application=await one(db,`SELECT a.id,a.name,a.country,a.status,a.created_at,a.updated_at,t.id AS tenant_id,t.school_code,
       (a.status IN ('unverified','submitted','needs_info')) AS can_update,
       CASE WHEN t.id IS NULL THEN NULL ELSE EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND m.role='school_owner' AND m.subject IS NOT NULL AND m.revoked_at IS NULL) END AS owner_joined
       FROM applications a LEFT JOIN tenants t ON t.application_id=a.id WHERE a.status_hash=$1 AND a.status_expires>now()`,[digest(secret)]);

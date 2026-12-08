@@ -8,6 +8,7 @@ import { PortalGuide } from './portal-guide';
 import { AuthLayout } from './auth-layout';
 import { WorkspaceShell } from './workspace-shell';
 import {PackageModules} from './package-modules';
+import {LocationFields} from './location-fields';
 import { InstitutionFields } from './institution-fields';
 import { sectorName,knownSector } from '../shared/education';
 import { Apply, schoolFields } from './application';
@@ -165,8 +166,9 @@ function ApplicationPanel({app,page,busy,run,refresh,notify}:PanelProps){
     </section>;
   if(open)return <section className="applicant-card"><h2>Registration details</h2><CorrectionForm key={app.revision} app={app} busy={busy} save={async(fields)=>{await api(base+'/details',fields);await refresh();notify('School details saved.');}} run={run}/></section>;
   return <section className="applicant-card"><h2>Submitted details</h2><dl className="application-facts">
+    {app.schoolCode&&<div><dt>School ID</dt><dd>{app.schoolCode}</dd></div>}
     <div><dt>Education system</dt><dd>{sectorName(app.profile.educationSector||knownSector(app.profile.type||''))}</dd></div>{schoolFields.map(f=><div key={f.name}><dt>{f.label}</dt><dd>{(f.name==='name'?app.name:f.name==='email'?app.email:app.profile[f.name])||'—'}</dd></div>)}
-    <div><dt>Estimated enrolment</dt><dd>{app.profile.enrolment}</dd></div><div><dt>Modules</dt><dd>{app.profile.modules?.join(', ')}</dd></div>
+    <div><dt>Registered location</dt><dd>{[app.profile.regionName,app.profile.districtName].filter(Boolean).join(', ')||'Unrecorded'}</dd></div><div><dt>Estimated enrolment</dt><dd>{app.profile.enrolment}</dd></div><div><dt>Modules</dt><dd>{app.profile.modules?.join(', ')}</dd></div>
     {app.profile.campuses?.map((c:Item,i:number)=><div key={i}><dt>Campus {i+1}</dt><dd>{c.name} · {c.address}</dd></div>)}</dl></section>;
 }
 function DocumentForm({files,missing,busy,send,run}:{files:Item[];missing:string[];busy:boolean;send:(d:FormData,replace:string)=>Promise<void>;run:PanelProps['run']}){
@@ -190,7 +192,8 @@ function CorrectionForm({app,busy,save,run}:{app:Item;busy:boolean;save:(fields:
     await save({...Object.fromEntries(d),modules,answers:intakeAnswers(d,intake),intakeTicket:changed?intake?.ticket:undefined,confirmSector:d.has('confirmSector'),enrolment:Number(d.get('enrolment')),revision:app.revision,
       campuses:Array.from({length:count},(_,i)=>({name:d.get('campusName'+i),address:d.get('campusAddress'+i)}))});
   });}}>
-    {schoolFields.filter(f=>!['phone','email'].includes(f.name)).map(f=>f.name==='type'?<InstitutionFields key={f.name} onSector={setSector} initialSector={p.educationSector} initialType={p.type}/>:<Control key={f.name} field={{...f,value:f.name==='name'?app.name:p[f.name]}}/>)}
+    {schoolFields.filter(f=>!['phone','email'].includes(f.name)).map(f=>f.name==='type'?<InstitutionFields preserveHistorical types={app.types} initialCode={p.typeCode} key={f.name} onSector={setSector} initialSector={p.educationSector} initialType={p.type}/>:<Control key={f.name} field={{...f,value:f.name==='name'?app.name:p[f.name]}}/>)}
+    <LocationFields key={app.id} country={app.country} initialRegion={p.regionCode} initialDistrict={p.districtCode}/>
     <Control field={{name:'enrolment',label:'Estimated enrolment',type:'number',required:true,value:p.enrolment}}/>
     <IntakeQuestions key={sector} intake={intake} answers={changed?[]:p.answers}/>
     {changed&&intake&&<div className="full"><p>Required documents for {sectorName(sector)}: {intake.rules.documents.map((d:Item)=>d.label).join(', ')||'None'}</p><label><input type="checkbox" name="confirmSector" required/> I have reviewed the requirements for this education system.</label></div>}
