@@ -278,6 +278,7 @@ test('expired documents create one reminder and work item, preserving access thr
   assert.equal((await one(store,"SELECT count(*)::int AS n FROM jobs WHERE key='document-expiry:expiry-first:due'"))!.n,1);
   // Simulate the passage of time after the original review.
   await store.query("UPDATE intake_file_decisions SET expires_on=CURRENT_DATE-1 WHERE file_id='expiry-first'");
+  await assert.rejects(()=>checkDocuments(store,{id:app,profile:{intake:{rules:{documents:[{label,expires:false}]}}}}),/valid current document/);
   await remindExpiries(store);await reconcileTasks(store);await reconcileTasks(store);
   const active=async(key:string)=>!!await one(store,"SELECT id FROM management_tasks WHERE source='document' AND source_key=$1 AND closed_at IS NULL",[key]);
   assert.equal(await active('expiry-first'),true);

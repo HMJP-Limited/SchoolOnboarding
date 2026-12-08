@@ -21,7 +21,7 @@ export async function checkDocuments(db:Database,app:Row){
   if(!snap)return;
   for(const doc of snap.rules.documents){
     const file=files.find(f=>!f.superseded&&f.document_label===doc.label);
-    if(file?.decision!=='accepted'||doc.expires&&(!file.expires_on||file.expires_on<today()))throw new ConflictException('Accept a valid current document for '+doc.label+' before approval.');
+    if(file?.decision!=='accepted'||doc.expires&&!file.expires_on||file.expires_on&&file.expires_on<today())throw new ConflictException('Accept a valid current document for '+doc.label+' before approval.');
   }
 }
 export async function decideFile(store:Store,user:Actor,key:string,file:string,input:z.infer<typeof decisionSchema>){
