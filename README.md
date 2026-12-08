@@ -2,17 +2,41 @@
 
 SchoolOps is a multi-country operations portal for school registration, verification, billing, support, and tenant access. Schools can save an application, respond to a reviewer, and track approval. In Ghana and Nigeria, operators can route K–12 schools and higher education institutions to separate academic platforms. Country teams manage their own schools, and headquarters can report across markets while keeping each currency’s totals separate.
 
+[Run the demo](#run-the-demo) · [Configure institutional sign-in](docs/institutional-sign-in.md) · [Deploy on Hetzner](#deploy-on-hetzner) · [Connect an academic system](#academic-system-routing)
+
 ## Screenshots
 
-The operations overview shows the application review queue, school status, and support workload across Ghana and Nigeria. All screenshots use demo data.
+The gallery uses fictional school records. Select any image to open it at full size.
 
-[![Operations overview with school counts, country summaries, applications awaiting review, and recent activity](docs/screenshots/operations-overview.webp)](docs/screenshots/operations-overview.webp)
+### Operations overview
 
-| School registration | Applicant sign-in |
+Operators can see which applications need review, check school status by country and follow up on billing or support from the dashboard.
+
+[![SchoolOps operations dashboard with school counts, country summaries and work awaiting review](docs/screenshots/operations-overview.webp)](docs/screenshots/operations-overview.webp)
+
+### How schools sign in
+
+Applicants choose the country where they applied and request a single-use email link. After approval, invited school users and company staff use the portal sign-in page. The screenshot on the right uses a local configuration with Google and Microsoft enabled. The default demo opens a demo account.
+
+| Applicant sign-in | School and staff sign-in |
 | --- | --- |
-| [![Registration wizard with Ghana selected in the first step](docs/screenshots/school-registration.webp)](docs/screenshots/school-registration.webp) | [![Applicant sign-in form to request an email link for a selected country](docs/screenshots/applicant-sign-in.webp)](docs/screenshots/applicant-sign-in.webp) |
-| **Hosting and institution routing** | **Billing and receivables** |
-| [![Hosting assignments for K–12 and higher education institutions in Ghana and Nigeria](docs/screenshots/institution-routing.webp)](docs/screenshots/institution-routing.webp) | [![Billing dashboard with separate cedi and naira balances and a list of school invoices](docs/screenshots/school-billing.webp)](docs/screenshots/school-billing.webp) |
+| [![Applicant sign-in with Ghana selected and a field for the application email](docs/screenshots/applicant-sign-in.webp)](docs/screenshots/applicant-sign-in.webp) | [![School and staff sign-in with Google and Microsoft buttons and a link for existing accounts](docs/screenshots/institutional-sign-in.webp)](docs/screenshots/institutional-sign-in.webp) |
+
+### From registration to review
+
+A school starts with its country, enters its institution and campus details, chooses modules, then checks the summary before submitting. The applicant workspace shows outstanding verification steps, documents and reviewer messages. The guide is available before sign-in and from the workspace.
+
+| Choose a country | Review the application |
+| --- | --- |
+| [![First registration step with Ghana selected and Nigeria available](docs/screenshots/school-registration.webp)](docs/screenshots/school-registration.webp) | [![Final registration step showing Cedar Grove Academy’s country, education system, campuses and requested modules](docs/screenshots/application-review.webp)](docs/screenshots/application-review.webp) |
+| **Applicant workspace** | **Onboarding guide** |
+| [![Application overview after email verification, with mobile verification pending and links to the application pages](docs/screenshots/applicant-workspace.webp)](docs/screenshots/applicant-workspace.webp) | [![Searchable onboarding guide with the school registration instructions expanded](docs/screenshots/onboarding-guide.webp)](docs/screenshots/onboarding-guide.webp) |
+
+### Country operations
+
+| Hosting and institution routing | Billing and receivables |
+| --- | --- |
+| [![Hosting assignments by country and education system for Ghana and Nigeria](docs/screenshots/institution-routing.webp)](docs/screenshots/institution-routing.webp) | [![Billing dashboard with balances by currency and the school invoice list](docs/screenshots/school-billing.webp)](docs/screenshots/school-billing.webp) |
 
 ## Run the demo
 
@@ -27,7 +51,17 @@ DEMO_MODE=true npm run api
 npm run dev
 ```
 
-Open the URL printed by Next.js. Demo data is stored under `.data/`. The account menu switches between operations admin, Nigeria operator, and school administrator. Public signup is at `/apply`. Verification links appear in the demo so you can test onboarding without SMTP. Demo mode skips delivery of emails and unconfigured webhooks. The production API requires PostgreSQL, Keycloak configuration, and a secret, and ignores demo mode when `NODE_ENV=production`.
+Open the URL printed by Next.js. Use these paths on that host to explore the portal.
+
+| Path | What to try |
+| --- | --- |
+| `/apply` | Choose Ghana or Nigeria and complete the four-step registration. Follow the demo email link and verify the mobile number in the applicant workspace. |
+| `/onboarding` | Return to a saved application using its country and work email. Open Documents or Reviewer messages to follow up. |
+| `/guide` | Read or search the onboarding instructions before signing in. |
+| `/sign-in` | Open the demo portal. A deployment with institutional identity configured shows its enabled sign-in providers here. |
+| `/` | Switch between operations admin, Nigeria operator and school administrator using the account menu to explore their workspaces. |
+
+Demo data is stored under `.data/`. The demo simulates verification messages and skips delivery of emails and unconfigured webhooks. The production API requires PostgreSQL, Keycloak configuration and a signing secret. It ignores demo mode when `NODE_ENV=production`.
 
 ```sh
 npm run typecheck
@@ -140,7 +174,7 @@ Email verification and a six-digit SMS code are both required before approval. C
 
 The verification email includes a status link. Applicants can request a replacement from `/application-status` without exposing whether an email has applied. Operators can see email activity and resend verification, status, and first-owner invitations from the application review. Invitation and verification links are renewed when resent. Enable a live email profile for each market or set the SMTP fallback. Configure Keycloak's SMTP separately for identity verification and password recovery.
 
-Use `/sign-in` for returning users. First-time school owners follow the invitation and register in Keycloak using the invited email. The realm requires verified email and OTP enrollment. The identity service mounts the SchoolOps login theme from `deploy/themes/schoolops`. New realms select it during import. For an existing realm, select **schoolops** under **Realm settings → Themes → Login theme**, enable the **Update Password** required action and add the portal base URL to the client's valid post-logout redirect URIs. Validate Ghana and Nigeria with distinct school accounts and a test inbox. Submit, verify the email and mobile number, approve, accept the invitation, sign in, start a trial or activate an agreement, and open the assigned school system after the deployment marks a module ready. Confirm that suspension hides the launch link and denies module access, and that one country's user and integration credential cannot access the other country's school.
+Use `/sign-in` for returning users. First-time school owners open the invitation and sign in through Keycloak using the invited email. They can use an enabled institutional connection or register a local identity. Existing users can link a provider after signing in with their current method. The realm requires verified email and OTP enrollment. The identity service mounts the SchoolOps login theme from `deploy/themes/schoolops`. New realms select it during import. For an existing realm, select **schoolops** under **Realm settings → Themes → Login theme**, enable the **Update Password** required action and add the portal base URL to the client's valid post-logout redirect URIs. Validate Ghana and Nigeria with distinct school accounts and a test inbox. Submit, verify the email and mobile number, approve, accept the invitation, sign in, start a trial or activate an agreement, and open the assigned school system after the deployment marks a module ready. Confirm that suspension hides the launch link and denies module access, and that one country's user and integration credential cannot access the other country's school.
 
 Use **Billing → Reconcile settlements** to load bank or merchant statements. Choose the country and an account, then upload or paste plain CSV or tab-separated rows headed `payout,reference,date,currency,gross,fees`. Use ISO dates and currency codes. Amounts are whole minor units in the transaction currency. Each row represents one transaction within a payout. Imports match recorded payments by account or bank reference, amount, and currency. Importing or reviewing rows does not allocate payments. Use the finance approval flow for existing transfer reports, adjustments, and unapplied funds.
 
