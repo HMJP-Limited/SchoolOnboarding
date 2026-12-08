@@ -109,12 +109,13 @@ export function RegistrationWorkspace({page}:{page:string}){
   </section></PublicShell>;
 }
 
-export function RegistrationReview({caseId,owner}:{caseId:string;owner:boolean}){
+export function RegistrationReview({caseId,owner,market}:{caseId:string;owner:boolean;market:string}){
   const [r,set]=useState<Item>(),[error,setError]=useState(''),[notice,notify]=useState(''),[busy,setBusy]=useState(false);
   const path='/v1/registrations/'+caseId;
   async function load(){set(await api(path));}
   useEffect(()=>{load().catch(e=>setError(e.message));},[caseId]);
   async function save(action:string,v:Item){setBusy(true);setError('');notify('');try{await api(path+'/'+action,v);await load();notify('Saved.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  if(r&&market&&r.country!==market)return <section className="card padded"><h1>Registration review</h1><p>This case belongs to {r.country}. Your current country is {market}.</p><Link href="/applications/admissions">Registration requests</Link></section>;
   return <div className="admin-stack"><Link href="/applications/admissions">Registration requests</Link><h1>{r?.institution||'Registration review'}</h1>{error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {!r&&!error&&<Skeleton kind="detail" label="Loading registration review…"/>}{r&&<><section className="card padded"><h2>Review assignment</h2><p>{r.country} · {r.state} · Email {r.verified?'confirmed':'pending'}</p><Form busy={busy} button="Set reviewer and deadline" submit={v=>void save('assign',v)}><Field name="assignee" type="email" label="Reviewer email" initial={r.assignee}/><Field name="deadline" label="Review deadline" type="date" initial={r.due.slice(0,10)}/></Form></section>
     <section className="card padded"><h2>Institution and representative verification</h2>{r.evidence&&<p>{r.evidence.reviewer} · {new Date(r.evidence.at).toLocaleString()} · {r.evidence.finding}</p>}

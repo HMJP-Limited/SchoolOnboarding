@@ -223,8 +223,17 @@ await withPortal(async(browser,origin,mcpToken,receipt)=>{
   await returning.getByRole('heading',{name:'Admission journey school'}).waitFor();
   await returning.close();
   await operator.getByRole('link',{name:'Registration requests'}).click();
+  await operator.getByRole('heading',{name:'Registration requests',exact:true}).waitFor();
   await operator.getByLabel('Filter by country').selectOption('GH');
-  await operator.getByRole('link',{name:'Admission journey school',exact:true}).click();
+  const reviewRow=operator.getByRole('row').filter({hasText:'admission-journey@example.test'});
+  await reviewRow.getByRole('link',{name:'Admission journey school'}).click({timeout:8000}).catch(async e=>{
+    throw Error(operator.url()+'\n'+await operator.locator('main').innerText()+'\n'+e.message);
+  });
+  await operator.getByRole('heading',{name:'Admission journey school'}).waitFor();
+  await operator.getByLabel('Filter by country').selectOption('NG');
+  await operator.getByText('This case belongs to GH. Your current country is NG.').waitFor();
+  assert.equal(await operator.getByRole('button',{name:'Send to school'}).count(),0);
+  await operator.getByLabel('Filter by country').selectOption('GH');
   await operator.getByRole('heading',{name:'Admission journey school'}).waitFor();
   await operator.getByRole('link',{name:'Registration requests'}).click();
   assert.equal(await operator.getByLabel('Invitation country').inputValue(),'GH');
