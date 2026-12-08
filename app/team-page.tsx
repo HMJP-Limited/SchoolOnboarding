@@ -1,5 +1,6 @@
 'use client';
 import { useEffect,useState,type FormEvent } from 'react';
+import {AccessGroups} from './access-groups';
 import Link from 'next/link';
 import { ArrowLeft,KeyRound,Mail,Plus,ShieldCheck,Users } from 'lucide-react';
 import { api,Avatar,Badge,Control,Country,date,Empty,SearchField,Table,type Item,type ModalData } from './components';
@@ -72,6 +73,7 @@ export function TeamPage({data,tenant,run,show}:{data:Item;tenant?:string;run:Ru
     {links.length>0&&<div className="notice"><strong>Demo invitation links</strong>{links.map(item=><div key={item.email}><a className="link-button" href={item.invitationUrl}>{item.email}</a></div>)}</div>}
     {result&&<div className="admin-editor">
       <div className="admin-stack">
+        <AccessGroups root={root} tenant={tenant} roles={roleList} members={result.members} countries={data.countries}/>
         {inviting&&<section className="card admin-panel"><div className="card-head"><div><h2>Send invitations</h2><p>Invite up to 30 people at once. They accept using the invited email address.</p></div></div>
           <form className="padded" onSubmit={invite}>
             <div className="form-grid">

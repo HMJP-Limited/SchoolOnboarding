@@ -506,3 +506,29 @@ CREATE TABLE IF NOT EXISTS school_logos(
   tenant_id text NOT NULL REFERENCES tenants(id),slot text NOT NULL,id text NOT NULL UNIQUE,
   object_key text NOT NULL,content_type text NOT NULL,PRIMARY KEY(tenant_id,slot)
 );
+
+CREATE TABLE IF NOT EXISTS captcha_providers (
+  provider text PRIMARY KEY CHECK (provider IN ('turnstile','recaptcha','hcaptcha')),
+  site_key text NOT NULL, hostname text NOT NULL, secret_ref text NOT NULL REFERENCES provider_secrets(ref)
+);
+
+CREATE TABLE IF NOT EXISTS access_groups (
+  id text PRIMARY KEY, tenant_id text REFERENCES tenants(id), country text REFERENCES countries(code),
+  name text NOT NULL, role text NOT NULL, revision integer NOT NULL DEFAULT 1,
+  CHECK ((tenant_id IS NULL AND role IN ('ops','finance','support'))
+      OR (tenant_id IS NOT NULL AND country IS NOT NULL AND role IN ('school_admin','school_billing','school_support')))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS access_groups_name ON access_groups (coalesce(tenant_id,''),lower(name));
+CREATE TABLE IF NOT EXISTS access_group_members (
+  group_id text NOT NULL REFERENCES access_groups(id) ON DELETE CASCADE,
+  member_id text NOT NULL REFERENCES memberships(id) ON DELETE CASCADE, PRIMARY KEY(group_id,member_id)
+);
+CREATE INDEX IF NOT EXISTS access_group_member_idx ON access_group_members(member_id);
+CREATE OR REPLACE VIEW effective_memberships AS
+  SELECT id,subject,email,role,country,tenant_id,revoked_at FROM memberships
+    WHERE revoked_at IS NULL AND subject IS NOT NULL
+  UNION
+  SELECT m.id,m.subject,m.email,g.role,coalesce(g.country,m.country),m.tenant_id,m.revoked_at
+    FROM memberships m JOIN access_group_members gm ON gm.member_id=m.id JOIN access_groups g ON g.id=gm.group_id
+    WHERE m.revoked_at IS NULL AND m.subject IS NOT NULL AND m.tenant_id IS NOT DISTINCT FROM g.tenant_id
+      AND (g.country IS NULL OR m.country IS NULL OR m.country=g.country);

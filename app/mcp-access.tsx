@@ -20,6 +20,7 @@ export function McpAccessPage(){
   const [attempt,retry]=useState(0);
   const [status,setStatus]=useState('all');
   const [group,setGroup]=useState('all');
+  const [search,setSearch]=useState('');
   useEffect(()=>{
     let active=true;
     setError('');
@@ -27,7 +28,8 @@ export function McpAccessPage(){
       .catch(e=>{if(active)setError(e.message);});
     return ()=>{active=false;};
   },[attempt]);
-  const rows=catalog?.features.filter(f=>status==='all'||f.status===status)||[];
+  const term=search.trim().toLowerCase();
+  const rows=catalog?.features.filter(f=>(status==='all'||f.status===status)&&[f.label,f.identifier,f.detail].some(value=>value?.toLowerCase().includes(term)))||[];
   const columns=groups.filter(([id])=>group==='all'||id===group);
   return <div className="admin-stack"><Link href="/integrations">Integrations</Link>
     <header className="page-head"><div><h1>MCP features and access</h1><p>Administration tools, resources and access by user group.</p></div></header>
@@ -37,18 +39,19 @@ export function McpAccessPage(){
       <section className="card padded admin-stack" aria-label="MCP connection">
         <div><strong>{catalog.features.filter(f=>f.kind==='Tool').length} tools · {catalog.features.filter(f=>f.kind==='Resource').length} resource · {catalog.features.filter(f=>f.status==='Pending').length} pending workflows</strong></div>
         <p>Streamable HTTP endpoint <code>{catalog.endpoint}</code>. {catalog.issuerConfigured?'The OAuth issuer is configured.':'OAuth issuer setup is pending.'}{catalog.demoTokenConfigured?' A local demo token is configured.':''}</p>
-        <p>All MCP calls require <code>schoolops.read</code>. Drafts and approval requests also require <code>schoolops.request</code>. Company staff can use their assigned countries. A company-wide grant covers every market.</p>
+        <p>All MCP calls require <code>schoolops.read</code>. Drafts and approval requests also require <code>schoolops.request</code>. Management tools require a separate <code>schoolops.manage</code> grant. Company staff can use their assigned countries. A company-wide grant covers every market.</p>
       </section>
       <section className="card mcp-matrix">
-        <div className="card-head"><div><h2>Feature access</h2><p>Pending rows identify portal features without an MCP tool. The table shows what each role can use in its assigned countries.</p></div></div>
+        <div className="card-head"><div><h2>Feature access</h2><p>Select an access level to see the workflows available in its assigned countries.</p></div></div>
         <div className="padded inline-tools">
+          <div className="field"><label htmlFor="mcp-search">Find a feature</label><input type="search" id="mcp-search" value={search} onChange={e=>setSearch(e.target.value)}/></div>
           <div className="field"><label htmlFor="mcp-status">Status</label><select id="mcp-status" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option>Available</option><option>Pending</option></select></div>
           <div className="field"><label htmlFor="mcp-role">Access level</label><select id="mcp-role" value={group} onChange={e=>setGroup(e.target.value)}><option value="all">All access levels</option>{groups.map(([id,label])=><option value={id} key={id}>{label}</option>)}</select></div>
         </div>
         <div className="table-wrap" role="region" aria-label="MCP access matrix" tabIndex={0}>
           <table><caption className="entry-sr">MCP feature status, required scope and effective access by role</caption>
             <thead><tr><th scope="col">Feature</th><th scope="col">Status</th><th scope="col">Required scope</th>{columns.map(([id,label])=><th key={id} scope="col">{label}</th>)}</tr></thead>
-            <tbody>{rows.map(f=><tr key={f.identifier||f.label}><th scope="row"><strong>{f.label}</strong>{f.identifier&&<code>{f.identifier}</code>}<small>{f.detail}</small></th>
+            <tbody>{!rows.length&&<tr><td colSpan={3+columns.length}>No matching features.</td></tr>}{rows.map(f=><tr key={f.identifier||f.label}><th scope="row"><strong>{f.label}</strong>{f.identifier&&<code>{f.identifier}</code>}{f.detail&&<small>{f.detail}</small>}</th>
               <td>{f.status}</td><td>{f.scope?<code>{f.scope}</code>:'—'}</td>{columns.map(([id])=><td key={id}>{permission(f,id)}</td>)}</tr>)}</tbody>
           </table>
         </div>

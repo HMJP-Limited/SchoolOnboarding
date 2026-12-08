@@ -1,4 +1,5 @@
 'use client';
+import {useSecurityCheck} from './captcha';
 import {useBrand} from './branding';
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -209,6 +210,7 @@ function CorrectionForm({app,busy,save,run}:{app:Item;busy:boolean;save:(fields:
 }
 
 function ApplicantSignIn({access,busy,run,feedback,notify}:{access:string;busy:boolean;run:PanelProps['run'];feedback:React.ReactNode;notify:PanelProps['notify']}){
+  const security=useSecurityCheck();
   const router=useRouter();
   const [countries,setCountries]=useState<Item[]>([]);
   const [demoLink,setDemoLink]=useState('');
@@ -221,7 +223,7 @@ function ApplicantSignIn({access,busy,run,feedback,notify}:{access:string;busy:b
     const next=(query.has('draft')?'/onboarding/drafts':location.pathname.startsWith('/onboarding')?location.pathname:'/onboarding')+(query.get('application')?'?application='+encodeURIComponent(query.get('application')!):'');
     void run(async()=>{
       setDemoLink('');
-      const result=await api('/v1/applicant/access',{country:country==='other'||!countries.length?String(fields.get('code')).trim().toUpperCase():country,email:fields.get('email'),next});
+      const result=await api('/v1/applicant/access',{captchaToken:security.token,country:country==='other'||!countries.length?String(fields.get('code')).trim().toUpperCase():country,email:fields.get('email'),next}).finally(security.reset);
       setDemoLink(result.demoLink||'');notify('If these details match an applicant account, a single-use sign-in link will arrive by email. It is valid for 15 minutes.');
     });
   }
@@ -232,7 +234,7 @@ function ApplicantSignIn({access,busy,run,feedback,notify}:{access:string;busy:b
         const next=query.get('next')||'';
         router.replace(/^\/onboarding(?:\/[a-z-]+)?(?:\?application=[\w-]+)?$/.test(next)?next:'/onboarding');
       })}>Continue <ArrowRight size={15}/></button><p><Link href="/onboarding">Request another link</Link></p></>:
-        <form onSubmit={request}>{!!countries.length&&<label className="field"><span>School country</span><select value={country} onChange={e=>setCountry(e.target.value)} required><option value="">Select a country</option>{countries.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}<option value="other">Another country</option></select></label>}
+        <form onSubmit={request}>{security.widget}{!!countries.length&&<label className="field"><span>School country</span><select value={country} onChange={e=>setCountry(e.target.value)} required><option value="">Select a country</option>{countries.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}<option value="other">Another country</option></select></label>}
           {(!countries.length||country==='other')&&<label className="field"><span>School country code</span><input name="code" maxLength={2} pattern="[A-Za-z]{2}" required placeholder="GH"/></label>}
           <Control field={{name:'email',label:'Application email',type:'email',required:true}}/><button className="button primary" disabled={busy}>Email sign-in link <ArrowRight size={15}/></button>
         </form>}{feedback}{demoLink&&<Link className="button secondary" href={demoLink}>Open demo sign-in email</Link>}<div className="auth-links">

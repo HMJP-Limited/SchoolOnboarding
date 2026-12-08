@@ -89,7 +89,7 @@ export async function updateTicket(store:Store,actor:Actor,key:string,input:z.in
     const ticket=await one(db,'SELECT * FROM tickets WHERE id=$1 FOR UPDATE',[key]);
     if(!ticket)throw new NotFoundException('Ticket not found.');
     requireRole(actor,['ops','support'],ticket.country);
-    if(input.owner&&input.owner.toLowerCase()!==actor.email.toLowerCase()&&!await one(db,`SELECT id FROM memberships WHERE lower(email)=lower($1) AND tenant_id IS NULL AND revoked_at IS NULL
+    if(input.owner&&input.owner.toLowerCase()!==actor.email.toLowerCase()&&!await one(db,`SELECT id FROM effective_memberships WHERE lower(email)=lower($1) AND tenant_id IS NULL AND revoked_at IS NULL
       AND (country IS NULL OR country=$2) AND role IN ('owner','ops','support') LIMIT 1`,[input.owner,ticket.country]))throw new BadRequestException('Choose a support operator assigned to this country.');
     await db.query(`UPDATE tickets SET state=$2,owner=NULLIF($3,''),priority=$4,team=$5,last_activity_at=now(),
       resolved_at=CASE WHEN $2='resolved' THEN COALESCE(resolved_at,now()) ELSE NULL END WHERE id=$1`,
@@ -124,7 +124,7 @@ export async function inboundReply(store:Store,key:string,req:Request) {
     if(!ticket||!expected||!same(expected.toLowerCase(),destination)||provider.country&&provider.country!==ticket.country)throw new ForbiddenException();
     const school=await one(db,'SELECT * FROM tenants WHERE id=$1 AND country=$2',[ticket.tenant_id,ticket.country]);
     const sender=data.From.toLowerCase();
-    if(sender!==school?.email?.toLowerCase()&&!await one(db,`SELECT id FROM memberships WHERE tenant_id=$1 AND country=$2 AND lower(email)=$3
+    if(sender!==school?.email?.toLowerCase()&&!await one(db,`SELECT id FROM effective_memberships WHERE tenant_id=$1 AND country=$2 AND lower(email)=$3
       AND subject IS NOT NULL AND revoked_at IS NULL AND role IN ('school_owner','school_admin','school_support') LIMIT 1`,[ticket.tenant_id,ticket.country,sender]))throw new ForbiddenException('Sender is outside this school.');
     const body=(data.StrippedTextReply||data.TextBody||'').trim().slice(0,6500);
     if(!body)throw new BadRequestException('The reply is empty.');

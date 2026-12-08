@@ -95,26 +95,81 @@ await withPortal(async(browser,origin,mcpToken)=>{
     const denied=await fetch(endpoint,{headers:{authorization:'Bearer '+bearer}});
     assert.equal(denied.status,401);
   }
+  let toolCount;
   const client=new Client({name:'portal-journey',version:'1'});
   const token=await mcpToken('demo-owner','schoolops.read');
   try{
     await client.connect(new StreamableHTTPClientTransport(endpoint,{requestInit:{headers:{authorization:'Bearer '+token}}}));
     const {tools}=await client.listTools();
-    assert.equal(tools.length,9);
+    toolCount=tools.length;
+    assert.ok(toolCount>100);
     const result=await client.callTool({name:'list_schools',arguments:{country:'NG'}});
     assert.ok(!result.isError);
     assert.ok(JSON.parse(result.content[0].text).length);
   }finally{await client.close();}
   const operator=await browser.newPage();
+  await operator.goto(origin+'/settings');
+  await operator.getByRole('heading',{name:'Registration protection'}).waitFor();
+  await operator.getByLabel(/Challenge provider/).selectOption('turnstile');
+  await operator.getByLabel('Site key',{exact:true}).fill('test-public');
+  await operator.getByLabel('Portal hostname',{exact:true}).fill('join.example.test');
+  await operator.getByLabel(/^Secret key/).fill('test-secret');
+  await operator.getByRole('button',{name:'Save registration protection'}).click();
+  await operator.getByText('Registration protection saved.').waitFor();
+  for(const path of ['/apply','/apply/draft','/apply/recover','/applicant/access']){
+    await api(origin,operator,path,{},403);
+  }
+  const applicantCheck=await browser.newPage();
+  await applicantCheck.route('https://challenges.cloudflare.com/turnstile/v0/api.js*',async route=>{
+    const callback=new URL(route.request().url()).searchParams.get('onload');
+    await route.fulfill({contentType:'application/javascript',body:`window.turnstile={render(node,options){
+      node.textContent='Challenge for '+options.sitekey+' / '+options.action;return 1;},remove(){}};
+      window[${JSON.stringify(callback)}]();`});
+  });
+  await applicantCheck.goto(origin+'/application-status');
+  await applicantCheck.getByText('Challenge for test-public / school_onboarding').waitFor();
+  await applicantCheck.close();
+  await api(origin,operator,'/captcha-settings',{provider:'off'});
+  await operator.goto(origin+'/staff');
+  await operator.getByRole('button',{name:'New group'}).click();
+  await operator.getByLabel('Group name',{exact:true}).fill('Regional review team');
+  await operator.getByRole('button',{name:'Save group',exact:true}).click();
+  await operator.getByRole('cell',{name:'Regional review team',exact:true}).waitFor();
+  const staffEmail='journey-ng-staff@example.test';
+  const invited=await api(origin,operator,'/team/invite',{emails:[staffEmail],country:'NG',role:'support'});
+  const memberPage=await browser.newPage();
+  await memberPage.goto(origin+'/api/auth/login?'+new URLSearchParams({return:invited.queued[0].invitationUrl}));
+  await memberPage.getByRole('button',{name:'Accept school invitation'}).click();
+  await memberPage.getByRole('link',{name:'Go to portal'}).waitFor();
+  const membership=(await api(origin,operator,'/team')).members.find(m=>m.email===staffEmail);
+  const identity='/tenants/demo-school-1/identity';
+  await api(origin,memberPage,identity,undefined,403);
+  const staffClient=new Client({name:'access-group-journey',version:'1'});
+  try{
+    const accessToken=await mcpToken(staffEmail,'schoolops.read');
+    await staffClient.connect(new StreamableHTTPClientTransport(endpoint,{requestInit:{headers:{authorization:'Bearer '+accessToken}}}));
+    const getIdentity=()=>staffClient.callTool({name:'get_school_identity',arguments:{tenantId:'demo-school-1'}});
+    assert.equal((await getIdentity()).isError,true);
+    const group=await api(origin,operator,'/team/access-groups',{action:'save',name:'Nigeria operations',role:'ops',country:'NG',members:[membership.id]});
+    await api(origin,memberPage,identity);
+    assert.ok(!(await getIdentity()).isError);
+    assert.equal((await staffClient.callTool({name:'get_school_identity',arguments:{tenantId:'demo-school-2'}})).isError,true);
+    await api(origin,operator,'/team/access-groups',{action:'remove',id:group.id,revision:group.revision});
+    assert.equal((await getIdentity()).isError,true);
+    await api(origin,memberPage,identity,undefined,403);
+  }finally{await staffClient.close();await memberPage.close();}
   await operator.goto(origin+'/integrations');
   await operator.getByRole('link',{name:'MCP features and access'}).click();
   const matrix=operator.getByRole('table',{name:/MCP feature status/});
   await matrix.getByText('list_schools',{exact:true}).waitFor();
-  assert.equal(await matrix.locator('tbody tr').count(),16);
+  assert.equal(await matrix.locator('tbody tr').count(),toolCount+1);
+  await operator.getByLabel('Find a feature').fill('set_school_contacts');
+  assert.equal(await matrix.locator('tbody tr').count(),1);
+  await operator.getByLabel('Find a feature').fill('');
   await operator.getByLabel('Access level',{exact:true}).selectOption('support');
   await matrix.getByRole('row',{name:/Country reports/}).getByText('Nonfinancial',{exact:true}).waitFor();
   await operator.getByLabel('Status',{exact:true}).selectOption('Pending');
-  assert.equal(await matrix.locator('tbody tr').count(),6);
+  await matrix.getByText('No matching features.').waitFor();
   await operator.setViewportSize({width:375,height:812});
   assert.ok(await operator.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   const restricted=await browser.newPage();

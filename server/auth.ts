@@ -63,7 +63,7 @@ export async function session(req: Request, store: Store): Promise<Actor | undef
     return {subject:'demo-owner',email:'operator@example.test',memberships:[{role:'owner',tenant_id:null,country:null}]};
   }
   if (!sid) return;
-  const result = await store.query('SELECT id,role,country,tenant_id FROM memberships WHERE subject=$1 AND revoked_at IS NULL',[sid.subject]);
+  const result = await store.query('SELECT id,role,country,tenant_id FROM effective_memberships WHERE subject=$1 AND revoked_at IS NULL',[sid.subject]);
   const settings=readConnections();
   return {subject:sid.subject,email:sid.email,broker:sid.broker,memberships:result.rows.filter(m=>permitsMembership(settings,sid.broker,m.tenant_id))};
 }
@@ -184,7 +184,7 @@ export async function mcpActor(req:Request,store:Store) {
     if(settings.providers.length && payload.schoolops_identity_version!=='1')throw new Error('Missing identity configuration');
     if(broker!==undefined&&typeof broker!=='string')throw new Error('Invalid identity provider');
     if(!permitsMembership(settings,broker,null))throw new Error('Organization sign-in required');
-    const memberships=(await store.query('SELECT id,role,country,tenant_id,email FROM memberships WHERE subject=$1 AND tenant_id IS NULL AND revoked_at IS NULL',[payload.sub])).rows;
+    const memberships=(await store.query('SELECT id,role,country,tenant_id,email FROM effective_memberships WHERE subject=$1 AND tenant_id IS NULL AND revoked_at IS NULL',[payload.sub])).rows;
     if(!memberships.length)throw new Error('Operator membership required');
     return {subject:payload.sub,email:memberships[0].email,memberships,scopes};
   }catch{throw new UnauthorizedException('An authorized operator access token is required.');}

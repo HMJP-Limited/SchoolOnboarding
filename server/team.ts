@@ -51,7 +51,7 @@ async function assertCountry(db:Database,country:string|null) {
 }
 export async function teamMembers(store:Store,actor:Actor,tenantId?:string) {
   const tenant=await authorize(store,actor,tenantId);
-  const rows=await store.query('SELECT * FROM memberships WHERE '+match+' ORDER BY created_at DESC,email LIMIT 500',[tenant?.id||null]);
+  const rows=await store.query('SELECT * FROM memberships WHERE '+match+' ORDER BY created_at DESC,email',[tenant?.id||null]);
   return {members:rows.rows.map(r=>({...member(r),me:r.subject===actor.subject||r.email===actor.email})),
     team:tenant?{id:tenant.id,name:tenant.name,country:tenant.country}:null};
 }
@@ -90,7 +90,7 @@ export async function inviteTeam(store:Store,actor:Actor,input:z.infer<typeof te
 async function protectOwner(db:Database,row:Row,tenant?:Row) {
   if(row.revoked_at||row.role!==(tenant?'school_owner':'owner'))return;
   const another=await one(db,`SELECT id FROM memberships WHERE ${match} AND role=$2 AND id<>$3 AND revoked_at IS NULL
-     AND (subject IS NOT NULL OR invite_hash IS NULL) LIMIT 1`,[tenant?.id||null,row.role,row.id]);
+     AND subject IS NOT NULL LIMIT 1`,[tenant?.id||null,row.role,row.id]);
   if(!another)throw new ConflictException('Keep at least one active owner. Invite another owner and have them accept first.');
 }
 export async function manageMember(store:Store,actor:Actor,key:string,input:z.infer<typeof memberActionSchema>,tenantId?:string) {
@@ -108,6 +108,7 @@ export async function manageMember(store:Store,actor:Actor,key:string,input:z.in
     if(input.action==='revoke'){
       if(!row.revoked_at){
         if(row.subject||row.invite_hash===null)await protectOwner(db,row,tenant);
+        await db.query('DELETE FROM access_group_members WHERE member_id=$1',[key]);
         await db.query('UPDATE memberships SET revoked_at=now(),invite_hash=NULL,invite_expires=NULL WHERE id=$1',[key]);
         await db.query('UPDATE support_permissions SET revoked_at=now(),revoked_by=$2 WHERE member_id=$1 AND revoked_at IS NULL',[key,actor.email]);
         await audit(db,actor.email,'team.revoked',row.email+' · '+row.role,row.country,tenant?.id||null);
@@ -121,9 +122,60 @@ export async function manageMember(store:Store,actor:Actor,key:string,input:z.in
     const duplicate=await one(db,`SELECT id FROM memberships WHERE ${match} AND email=$2 AND role=$3 AND country IS NOT DISTINCT FROM $4::text AND id<>$5`,
       [tenant?.id||null,row.email,input.role,country,key]);
     if(duplicate)throw new ConflictException('This email already has an entry with that role and scope.');
+    if(row.role!==input.role||row.country!==country)await db.query('DELETE FROM access_group_members WHERE member_id=$1',[key]);
     if(row.role!==input.role||row.country!==country)await db.query('UPDATE support_permissions SET revoked_at=now(),revoked_by=$2 WHERE member_id=$1 AND revoked_at IS NULL',[key,actor.email]);
     await db.query('UPDATE memberships SET role=$2,country=$3 WHERE id=$1',[key,input.role,country]);
     await audit(db,actor.email,'team.role.changed',row.email+' · '+row.role+' to '+input.role,country,tenant?.id||null);
     return {ok:true};
+  });
+}
+
+const groupRoles=['ops','finance','support','school_admin','school_billing','school_support'] as const;
+export const accessGroupInput=z.discriminatedUnion('action',[
+  z.object({action:z.literal('save'),id:z.string().max(180).optional(),revision:z.number().int().positive().optional(),
+    name:z.string().trim().min(1).max(100),role:z.enum(groupRoles),country:z.string().regex(/^[A-Z]{2}$/).nullable(),
+    members:z.array(z.string().min(1).max(180)).max(1000)}),
+  z.object({action:z.literal('remove'),id:z.string().min(1).max(180),revision:z.number().int().positive()})
+]);
+export async function accessGroups(db:Database,actor:Actor,tenantId?:string){
+  await authorize(db,actor,tenantId);
+  return (await db.query(`SELECT g.*,coalesce(array_agg(m.member_id ORDER BY m.member_id) FILTER (WHERE m.member_id IS NOT NULL),'{}') AS members
+    FROM access_groups g LEFT JOIN access_group_members m ON m.group_id=g.id
+    WHERE g.tenant_id IS NOT DISTINCT FROM $1::text GROUP BY g.id ORDER BY lower(g.name),g.id`,[tenantId||null])).rows;
+}
+async function expireRemovedSupportAccess(db:Database,members:string[]){
+  await db.query(`UPDATE support_permissions p SET revoked_at=now(),revoked_by='Access group change'
+    WHERE p.member_id=ANY($1::text[]) AND p.revoked_at IS NULL AND NOT EXISTS (
+      SELECT 1 FROM effective_memberships e JOIN tenants t ON t.id=p.tenant_id
+      WHERE e.id=p.member_id AND e.subject=p.grantee_subject AND e.role='support' AND (e.country IS NULL OR e.country=t.country))`,[members]);
+}
+export async function changeAccessGroup(store:Store,actor:Actor,input:z.infer<typeof accessGroupInput>,tenantId?:string){
+  return store.transaction(async db=>{
+    const tenant=await authorize(db,actor,tenantId);
+    await lockTeam(db,tenant);
+    const key=input.id||id();
+    const previous=input.id?await one(db,'SELECT * FROM access_groups WHERE id=$1 AND tenant_id IS NOT DISTINCT FROM $2::text FOR UPDATE',[key,tenant?.id||null]):undefined;
+    if(input.id&&!previous)throw new NotFoundException('Access group not found.');
+    if(previous&&previous.revision!==input.revision)throw new ConflictException('This group changed. Reload it before saving.');
+    const priorMembers=previous?(await db.query('SELECT member_id FROM access_group_members WHERE group_id=$1',[key])).rows.map(row=>row.member_id as string):[];
+    if(input.action==='remove'){
+      await db.query('DELETE FROM access_groups WHERE id=$1',[key]);
+      await expireRemovedSupportAccess(db,priorMembers);
+      await audit(db,actor.email,'access_group.removed',previous!.name,previous!.country,tenantId||null);
+      return {id:key};
+    }
+    const country=validateRole(input.role,tenant,input.country);
+    await assertCountry(db,country);
+    const members=[...new Set(input.members)];
+    const eligible=await db.query(`SELECT id FROM memberships WHERE id=ANY($1::text[]) AND revoked_at IS NULL
+      AND tenant_id IS NOT DISTINCT FROM $2::text AND (country IS NULL OR $3::text IS NULL OR country=$3) FOR UPDATE`,[members,tenantId||null,country]);
+    if(eligible.rows.length!==members.length)throw new BadRequestException('Choose current team members in this group’s country scope.');
+    if(previous)await db.query('UPDATE access_groups SET name=$2,role=$3,country=$4,revision=revision+1 WHERE id=$1',[key,input.name,input.role,country]);
+    else await db.query('INSERT INTO access_groups(id,tenant_id,name,role,country) VALUES($1,$2,$3,$4,$5)',[key,tenantId||null,input.name,input.role,country]);
+    await db.query('DELETE FROM access_group_members WHERE group_id=$1',[key]);
+    if(members.length)await db.query('INSERT INTO access_group_members(group_id,member_id) SELECT $1,unnest($2::text[])',[key,members]);
+    await expireRemovedSupportAccess(db,priorMembers);
+    await audit(db,actor.email,'access_group.saved',input.name+' · '+input.role+' · '+members.length+' members',country,tenantId||null);
+    return {id:key,revision:(previous?.revision||0)+1};
   });
 }

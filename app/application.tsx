@@ -1,4 +1,5 @@
 'use client';
+import {useSecurityCheck} from './captcha';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Plus, Save } from 'lucide-react';
@@ -27,6 +28,7 @@ const instructions=['Choose the country where your institution is registered. We
   'Check your details and the requirements for your country before submitting.'];
 
 export function Apply({draftToken,account,embedded=false}:{draftToken:string;account?:Item;embedded?:boolean}) {
+  const security=useSecurityCheck();
   const draftKey='schoolops-application-draft'+(account?'-'+account.id:'');
   const start=embedded?'/onboarding/register'+(account?'?account='+encodeURIComponent(account.id):''):'/apply';
   const {setScope}=useBrand();
@@ -76,7 +78,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
   }
   function values(){
     const entries=new FormData(form.current!);
-    return {...Object.fromEntries([...entries].filter(([key,value])=>typeof value==='string'&&!/^answer\d+$/.test(key)&&!['country','accepted','email','modules','confirmSector'].includes(key))),
+    return {...Object.fromEntries([...entries].filter(([key,value])=>typeof value==='string'&&!['cf-turnstile-response','g-recaptcha-response','h-captcha-response'].includes(key)&&!/^answer\d+$/.test(key)&&!['country','accepted','email','modules','confirmSector'].includes(key))),
       campusCount:String(campusCount),modules:entries.getAll('modules').map(String)};
   }
   async function persist(){
@@ -96,11 +98,11 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
     }
     setBusy(true);
     try{
-      const response=await api('/v1/apply/draft',{country,email,fields,answers,confirmSector,intakeTicket:intake?.ticket,token:draftToken||undefined});
+      const response=await api('/v1/apply/draft',{captchaToken:security.token,country,email,fields,answers,confirmSector,intakeTicket:intake?.ticket,token:draftToken||undefined});
       if(response.saved&&intake)setDraft(d=>({...d,intake,answers}));
       setSaved(response.saved?'Draft updated. You can reuse your email link.':(local?'Draft saved on this device. ':'')+'If eligible, you’ll receive a resume link by email.');
       setEmailDraft(response.draftUrl||'');
-    }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+    }catch(e){setError((e as Error).message);}finally{security.reset();setBusy(false);}
   }
   async function advance(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
@@ -127,10 +129,10 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       const files=labels.map((_,i)=>entries.get('document'+i) as File);
       if(files.reduce((bytes,file)=>bytes+file.size,0)>2*1024*1024)throw new Error('All documents together must be 2 MB or smaller.');
       const documents=await Promise.all(files.map(async(file,i)=>({label:labels[i],filename:file.name,type:file.type,data:await encodeDocument(file)})));
-      const response=await api('/v1/apply',{...values(),country,email:data.email,answers:intakeAnswers(entries,intake),confirmSector:entries.has('confirmSector'),intakeTicket:intake?.ticket,enrolment:Number(data.enrolment),campuses,documents,termsVersion:market?.termsVersion,accepted:data.accepted==='on',draftToken:draftToken||undefined});
+      const response=await api('/v1/apply',{captchaToken:security.token,...values(),country,email:data.email,answers:intakeAnswers(entries,intake),confirmSector:entries.has('confirmSector'),intakeTicket:intake?.ticket,enrolment:Number(data.enrolment),campuses,documents,termsVersion:market?.termsVersion,accepted:data.accepted==='on',draftToken:draftToken||undefined});
       try{localStorage.removeItem(draftKey);}catch{}
       setResult(response);requestAnimationFrame(()=>heading.current?.focus());
-    }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+    }catch(e){setError((e as Error).message);}finally{security.reset();setBusy(false);}
   }
   const content=<section className="apply-box wizard">
       {result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>Check your email</h1><p>Your applicant account is ready. Open the link sent to {summary.email}, then verify your mobile number to send your application for review.</p>
@@ -183,6 +185,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
           </div>
         </fieldset>
         {error&&<p className="error" role="alert">{error}</p>}{saved&&<p className="notice" role="status">{saved}</p>}
+        {step>0&&security.widget}
         {emailDraft&&<Link href={emailDraft}>Open emailed draft in demo</Link>}
         <div className="wizard-actions">
           {step>0&&<button type="button" className="entry-link back" disabled={busy} onClick={()=>move(step-1)}><ArrowLeft size={15}/> Back</button>}

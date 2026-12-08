@@ -20,7 +20,7 @@ export async function reconcileTasks(store:Store){
     const overdue=await db.query(`UPDATE management_tasks SET escalated_at=now() WHERE closed_at IS NULL AND due_on<CURRENT_DATE AND escalated_at IS NULL RETURNING *`);
     for(const t of overdue.rows){
       await audit(db,'scheduler','work.escalated',t.title,t.country,t.tenant_id);
-      const recipient=t.escalates_to&&await one(db,'SELECT email FROM memberships WHERE id=$1 AND revoked_at IS NULL AND tenant_id IS NULL AND (country IS NULL OR country=$2) AND role=ANY($3::text[])',[t.escalates_to,t.country,roles(t.source)]);
+      const recipient=t.escalates_to&&await one(db,'SELECT email FROM effective_memberships WHERE id=$1 AND tenant_id IS NULL AND (country IS NULL OR country=$2) AND role=ANY($3::text[])',[t.escalates_to,t.country,roles(t.source)]);
       if(recipient)await job(db,'email','escalate:'+t.id+':'+t.due_on,{to:recipient.email,subject:'Overdue operations task',body:t.title+' is overdue. Open the management work queue.'},t.country);
     }
   });

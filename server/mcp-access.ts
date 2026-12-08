@@ -1,3 +1,4 @@
+import {workflows} from './mcp-workflows';
 import type {McpAccessCatalog, McpFeature} from '../shared/mcp-access';
 import {demo} from './db';
 import {requireRole, type Actor} from './policy';
@@ -47,15 +48,6 @@ export const mcpTools = {
 } satisfies Record<string, ToolEntry>;
 
 export const contractResource = 'schoolops://integrations/openapi';
-const pendingCoverage: [string, string][] = [
-  ['Application and document review','Operations reviews submissions and supporting documents in Applications.'],
-  ['Geographic school and collections reports','Reports offers state, region and local-area breakdowns.'],
-  ['Report exports and schedules','Exports and recurring delivery are managed in Reports.'],
-  ['School branding and family contacts','Approved schools maintain these fields in their profile. Assigned deployments can read the tenant snapshot through the integration API.'],
-  ['Staff invitations and role changes','Company staff and school team pages manage invitations and grants.'],
-  ['Country and provider configuration','Country settings, payment routing and messaging providers are managed in the operations portal.']
-];
-
 export function mcpAccessCatalog(actor:Actor): McpAccessCatalog {
   requireRole(actor, []);
   const features:McpFeature[] = Object.entries(mcpTools).map(([identifier, tool])=>({
@@ -63,8 +55,14 @@ export function mcpAccessCatalog(actor:Actor): McpAccessCatalog {
   }));
   features.push({label:'Integration API contract', detail:'Read the versioned OpenAPI and signed webhook contract as YAML.',
     identifier:contractResource, kind:'Resource', status:'Available', scope:'schoolops.read', access:readAll});
-  for(const [label, detail] of pendingCoverage){
-    features.push({label, detail, kind:'Portal workflow', status:'Pending', access:{}});
+  for(const flow of workflows){
+    const mode=flow.scope==='schoolops.read'?'Read':'Manage';
+    const access: McpFeature['access']=Object.fromEntries(flow.roles.map(role=>[role,mode]));
+    if(flow.name==='get_geographic_report')access.support='School counts';
+    if(flow.name==='read_attachment')access.support='Ticket files';
+    if(flow.name==='list_administration_approvals'){access.ops='Access requests';access.finance='Financial requests';}
+    features.push({label:flow.label,identifier:flow.name,kind:'Tool',status:'Available',scope:flow.scope,
+      detail:'',access});
   }
   return {endpoint:'/api/mcp', issuerConfigured:Boolean(process.env.OIDC_ISSUER),
     demoTokenConfigured:Boolean(demo && process.env.DEMO_MCP_TOKEN), features};

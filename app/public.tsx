@@ -1,4 +1,5 @@
 'use client';
+import {useSecurityCheck} from './captcha';
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useBrand } from './branding';
@@ -11,6 +12,7 @@ export { PublicShell } from './public-shell';
 export { Apply } from './application';
 
 export function ApplicationStatus({token}:{token:string}) {
+  const security=useSecurityCheck();
   const [application,setApplication]=useState<Item>();
   const [countries,setCountries]=useState<Item[]>([]);
   const [country,setCountry]=useState('');
@@ -28,10 +30,10 @@ export function ApplicationStatus({token}:{token:string}) {
     event.preventDefault();setBusy(true);setError('');
     const data=new FormData(event.currentTarget);
     try{
-      await api('/v1/apply/recover',{country:String(country==='other'?data.get('countryCode'):country).trim().toUpperCase(),email:data.get('email')});
+      await api('/v1/apply/recover',{captchaToken:security.token,country:String(country==='other'?data.get('countryCode'):country).trim().toUpperCase(),email:data.get('email')});
       setSent(true);
     }
-    catch(e){setError((e as Error).message);}finally{setBusy(false);}
+    catch(e){setError((e as Error).message);}finally{security.reset();setBusy(false);}
   }
   const guidance:Record<string,string>={
     unverified:'Open your applicant workspace to finish email and mobile verification.',
@@ -46,7 +48,7 @@ export function ApplicationStatus({token}:{token:string}) {
       {application.school_code&&<p>School ID <strong>{application.school_code}</strong></p>}{application.status==='approved'&&application.owner_joined&&<Link href="/sign-in">Sign in to SchoolOps</Link>}</div>}
     {error&&<p className="error" role="alert">{error}</p>}
     {sent?<p className="notice" role="status">If an application matches, we’ll email a fresh link.</p>:
-      <form onSubmit={recover} className="form-grid">
+      <form onSubmit={recover} className="form-grid">{security.widget}
         <label className="field"><span>School country</span><select value={country} onChange={event=>setCountry(event.target.value)} required>
           <option value="">Select a country</option>{countries.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}
           {application?.country&&!countries.some(c=>c.code===application.country)&&<option value={application.country}>{application.country}</option>}

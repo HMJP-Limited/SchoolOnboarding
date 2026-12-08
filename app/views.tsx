@@ -1,6 +1,7 @@
 'use client';
 import { useState,type ReactNode } from 'react';
 import Link from 'next/link';
+import {useSearchParams} from 'next/navigation';
 import { ArrowLeft, ArrowRight, ChevronRight, Plus, ReceiptText, ShieldCheck } from 'lucide-react';
 import { actions as actionFactory } from './actions';
 import { exportRows,useDirectory } from './directory';
@@ -89,7 +90,8 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
 }
 
 export function Billing({data,country,countryName,actions,run,show}:{data:Item;country:string;countryName:MarketName;actions:Actions;run:Run;show:Show}) {
-  const [tab,setTab]=useState('Invoices');
+  const params=useSearchParams();
+  const [tab,setTab]=useState(data.actor.operator&&params.get('tab')==='approvals'?'Approvals':'Invoices');
   const [search,setSearch]=useState('');
   const operator=data.actor.operator;
   const tabs=operator?['Invoices','Payments','Approvals']:['Invoices'];

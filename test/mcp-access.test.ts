@@ -5,7 +5,8 @@ import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {Store} from '../server/db';
 import {seed} from '../server/seed';
 import {createAdministrationMcp} from '../server/mcp';
-import {mcpAccessCatalog} from '../server/mcp-access';
+import {workflows} from '../server/mcp-workflows';
+import {mcpTools,mcpAccessCatalog} from '../server/mcp-access';
 import type {McpRole} from '../shared/mcp-access';
 
 const read = ['schoolops.read'];
@@ -49,11 +50,12 @@ test('published catalog matches MCP discovery and identifies the read and write 
     assert.deepEqual(available.map(f=>f.identifier).sort(),[...tools.map(t=>t.name),...resources.map(r=>r.uri)].sort());
     for(const tool of tools){
       const feature=available.find(f=>f.identifier===tool.name);
-      assert.equal(feature?.scope,tool.annotations?.readOnlyHint?'schoolops.read':'schoolops.request');
+      assert.equal(feature?.scope,tool.annotations?.readOnlyHint?'schoolops.read':Object.hasOwn(mcpTools,tool.name)?'schoolops.request':'schoolops.manage');
     }
     const contents=await client.readResource({uri:resources[0].uri});
     assert.equal(contents.contents[0].mimeType,'application/yaml');
-    assert.ok(features.some(f=>f.status==='Pending'));
+    assert.ok(workflows.length>100);
+    assert.equal(features.filter(f=>f.status==='Pending').length,0);
     for(const feature of features.filter(f=>f.status==='Pending')){
       assert.equal(feature.identifier,undefined);
       assert.deepEqual(feature.access,{});
@@ -68,7 +70,7 @@ test('tool results enforce the published operator permissions, scopes and countr
     get_country_report:country,search_support_tickets:country,get_support_ticket:ticket,
     draft_ticket_reply:{...ticket,body:'Draft for review'},request_administration_approval:{...tenant,kind:'suspend',reason:'Test review'}
   };
-  const features=mcpAccessCatalog(owner).features.filter(f=>f.kind==='Tool');
+  const features=mcpAccessCatalog(owner).features.filter(f=>f.identifier&&Object.hasOwn(mcpTools,f.identifier));
   for(const role of ['owner','ops','finance','support'] as McpRole[]){
     await connect(role==='owner'?owner:operator(role,'NG'),async client=>{
       for(const feature of features){
@@ -100,6 +102,42 @@ test('tool results enforce the published operator permissions, scopes and countr
       const result=await client.callTool({name,arguments:calls[name]});
       assert.equal(result.isError,true);
       assert.match(JSON.stringify(result.content),/scope/i);
+    }
+  });
+});
+
+
+test('expanded MCP workflows enforce the management scope and portal record permissions',async()=>{
+  const granted=['schoolops.read','schoolops.manage'];
+  const contact={email:'families@example.test',phone:'',admissionsEmail:'',whatsapp:'',website:'',address:'',hours:''};
+  for(const [role,country,scopes,allowed] of [
+    ['owner',null,read,false],['ops','GH',granted,false],['support','NG',granted,false],['ops','NG',granted,true]
+  ] as const){
+    await connect(operator(role,country,[...scopes]),async client=>{
+      const result=await client.callTool({name:'set_school_contacts',arguments:{tenantId:'demo-school-1',body:contact}});
+      assert.equal(!result.isError,allowed,JSON.stringify(result.content));
+    });
+  }
+  await connect(operator('ops','NG',granted),async client=>{
+    for(const [name,args] of [
+      ['get_geographic_report',{filters:{country:'NG'}}],['search_applications',{filters:{country:'NG'}}],
+      ['get_school_identity',{tenantId:'demo-school-1'}],['create_report_export',{body:{report:'operations',format:'pdf',filters:{country:'NG'}}}],
+      ['get_country',{country:'NG'}],['list_agreements',{filters:{country:'NG'}}]
+    ] as const){
+      const result=await client.callTool({name,arguments:args});
+      assert.ok(!result.isError,name+' '+JSON.stringify(result.content));
+    }
+    assert.equal((await client.callTool({name:'list_company_staff',arguments:{}})).isError,true);
+    assert.equal((await client.callTool({name:'get_geographic_report',arguments:{filters:{country:'GH'}}})).isError,true);
+  });
+  await connect(operator('owner',null,granted),async client=>{
+    for(const [name,args] of [
+      ['list_company_staff',{}],['list_company_access_groups',{}],['get_payment_routing',{}],['list_messaging_providers',{}],
+      ['get_registration_protection',{}],['get_portal_settings',{scope:'global'}],
+      ['invite_company_staff',{body:{role:'ops',country:'NG',emails:['new-mcp@example.test']}}]
+    ] as const){
+      const result=await client.callTool({name,arguments:args});
+      assert.ok(!result.isError,name+' '+JSON.stringify(result.content));
     }
   });
 });

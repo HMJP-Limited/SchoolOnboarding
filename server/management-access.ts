@@ -29,7 +29,7 @@ export async function tenantRow(db:Database,id:string,lock=false){
   return row;
 }
 export async function eligibleMember(db:Database,id:string,country:string|null,roles:string[]){
-  const member=await one(db,`SELECT id,email,subject FROM memberships WHERE id=$1 AND tenant_id IS NULL AND revoked_at IS NULL
+  const member=await one(db,`SELECT id,email,subject FROM effective_memberships WHERE id=$1 AND tenant_id IS NULL AND revoked_at IS NULL
    AND subject IS NOT NULL AND role=ANY($3::text[]) AND (country IS NULL OR country=$2)`,[id,country,roles]);
   if(!member)throw new BadRequestException('Select an active staff member with access to this market and role.');
   return member;
@@ -38,6 +38,6 @@ export function requireMarket(actor:Actor,roles:string[],country:string|null){
   if(!globalOwner(actor)&&!can(actor,roles,country||undefined))throw new ForbiddenException();
 }
 export async function staffOptions(db:Database,country:string|null,roles:string[]){
-  return (await db.query(`SELECT id,email,role FROM memberships WHERE tenant_id IS NULL AND revoked_at IS NULL AND subject IS NOT NULL
+  return (await db.query(`SELECT DISTINCT id,email,role FROM effective_memberships WHERE tenant_id IS NULL AND revoked_at IS NULL AND subject IS NOT NULL
     AND role=ANY($2::text[]) AND (country IS NULL OR country=$1) ORDER BY email,role`,[country,roles])).rows;
 }

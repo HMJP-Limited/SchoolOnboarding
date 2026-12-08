@@ -62,7 +62,7 @@ export const entryInput=z.object({kind:z.enum(['milestone','training','escalatio
  .refine(v=>v.kind!=='follow-up'||Boolean(v.dueOn),'Choose a follow-up date.');
 export async function successAccount(db:Database,actor:Actor,tenantId:string){
   const t=await tenantRow(db,tenantId);requireMarket(actor,service,t.country);
-  const manager=await one(db,`SELECT a.manager_id,m.email FROM success_accounts a JOIN memberships m ON m.id=a.manager_id AND m.revoked_at IS NULL WHERE a.tenant_id=$1`,[t.id]);
+  const manager=await one(db,`SELECT a.manager_id,m.email FROM success_accounts a JOIN effective_memberships m ON m.id=a.manager_id WHERE a.tenant_id=$1 AND (m.country IS NULL OR m.country=$2) AND m.role=ANY($3::text[])`,[t.id,t.country,service]);
   const evidence=await one(db,`SELECT t.created_at<=now()-interval '14 days' AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND (m.first_seen_at IS NOT NULL OR m.subject IS NOT NULL)) AS dormant,
     (SELECT count(*)::int FROM tickets WHERE tenant_id=t.id AND state<>'resolved' AND priority IN ('urgent','high')) AS urgent FROM tenants t WHERE t.id=$1`,[t.id]);
   const timeline=await db.query(`SELECT id,kind,note,due_on,completed_at,author,created_at FROM success_entries WHERE tenant_id=$1
@@ -93,7 +93,7 @@ export async function permissions(db:Database,actor:Actor,tenantId:string){
   const t=await tenantRow(db,tenantId);
   const admin=schoolAuthority(actor,t.id,t.country);
   if(!admin)requireMarket(actor,['support'],t.country);
-  const rows=await db.query(`SELECT p.*,m.email,(p.expires_at>now() AND p.revoked_at IS NULL AND m.revoked_at IS NULL AND m.role='support' AND m.subject=p.grantee_subject AND (m.country IS NULL OR m.country=$4)) AS active FROM support_permissions p
+  const rows=await db.query(`SELECT p.*,m.email,(p.expires_at>now() AND p.revoked_at IS NULL AND m.revoked_at IS NULL AND m.subject=p.grantee_subject AND EXISTS(SELECT 1 FROM effective_memberships e WHERE e.id=m.id AND e.role='support' AND (e.country IS NULL OR e.country=$4))) AS active FROM support_permissions p
     JOIN memberships m ON m.id=p.member_id WHERE p.tenant_id=$1 AND ($2::boolean OR m.subject=$3) ORDER BY p.created_at DESC`,[t.id,admin,actor.subject,t.country]);
   const history=await db.query('SELECT * FROM inspection_log WHERE permission_id=ANY($1::text[]) ORDER BY created_at DESC',[rows.rows.map(r=>r.id)]);
   return {admin,grants:rows.rows,history:history.rows,staff:admin?await staffOptions(db,t.country,supportStaff):[],modules:(await db.query('SELECT module FROM grants WHERE tenant_id=$1 AND enabled ORDER BY module',[t.id])).rows.map(r=>r.module)};

@@ -1,3 +1,5 @@
+import {workflows} from './mcp-workflows';
+import {portalAction} from './portal-actions';
 import {mcpTools,contractResource} from './mcp-access';
 import {readFile} from 'node:fs/promises';
 import {dashboardTotals} from './directories';
@@ -16,7 +18,7 @@ import { approvalSchema,requestApproval } from './operations';
 const base=()=>process.env.PUBLIC_URL?.replace(/\/$/,'')||'http://localhost:3000';
 export function protectedResource() {
   return {resource:base()+'/api/mcp',authorization_servers:process.env.OIDC_ISSUER?[process.env.OIDC_ISSUER]:[],
-    scopes_supported:['schoolops.read','schoolops.request'],bearer_methods_supported:['header'],resource_name:'SchoolOps Administration'};
+    scopes_supported:['schoolops.read','schoolops.request','schoolops.manage'],bearer_methods_supported:['header'],resource_name:'SchoolOps Administration'};
 }
 const country=z.string().regex(/^[A-Z]{2}$/).optional();
 const query=z.string().trim().max(150).optional();
@@ -45,16 +47,42 @@ export function createAdministrationMcp(store:Store,actor:Awaited<ReturnType<typ
     if(selected&&!all&&!countries.includes(selected))throw new ForbiddenException('Country is outside your scope.');
     return [all,countries,selected||null];
   };
-  async function run(tool:keyof typeof mcpTools,selected:string|undefined,action:()=>Promise<unknown>){
+  async function execute(tool:string,requiredScope:string,selected:string|undefined,action:()=>Promise<unknown>){
     try{
-      if(!actor.scopes.includes(mcpTools[tool].scope))throw new ForbiddenException('Request scope is required.');
+      if(!actor.scopes.includes(requiredScope))throw new ForbiddenException('Required scope: '+requiredScope);
       const data=await action();
       await audit(store,actor.email,'mcp.tool',tool+(selected?' · '+selected:''));
       return {content:[{type:'text' as const,text:JSON.stringify(data)}]};
     }catch(error){
       await audit(store,actor.email,'mcp.tool.denied',tool);
-      return {isError:true,content:[{type:'text' as const,text:error instanceof HttpException?error.message:'The administration request failed.'}]};
+      return {isError:true,content:[{type:'text' as const,text:error instanceof z.ZodError?error.issues.map(i=>i.path.join('.')+' '+i.message).join(', '):error instanceof HttpException?error.message:'The administration request failed.'}]};
     }
+  }
+  const run=(name:keyof typeof mcpTools,country:string|undefined,action:()=>Promise<unknown>)=>execute(name,mcpTools[name].scope,country,action);
+  for(const flow of workflows){
+    server.registerTool(flow.name,{description:flow.label+'. Subject to the operator’s current role, country and record permissions.',
+      inputSchema:flow.input,annotations:{readOnlyHint:flow.method==='GET',destructiveHint:flow.method!=='GET'}},
+      input=>execute(flow.name,flow.scope,typeof input.country==='string'?input.country:undefined,async()=>{
+        const memberships=actor.memberships.filter(m=>!m.tenant_id&&flow.roles.some(role=>role===m.role));
+        if(!memberships.length)throw new ForbiddenException('This workflow requires a different operator role.');
+        const path=['v1'];
+        for(const part of flow.parts){
+          if(!part.startsWith(':'))path.push(part);
+          else {
+            const value=input[part.slice(1).replace(/\?$/,'')];
+            if(typeof value==='string')path.push(value);
+          }
+        }
+        const params=new URLSearchParams();
+        for(const [key,value] of Object.entries(input.filters||{}))if(value!==undefined)params.set(key,String(value));
+        let mimeType='application/octet-stream',file:{mimeType:string;encoding:string;data:string}|undefined;
+        const result=await portalAction(store,{...actor,memberships},flow.method,path,params,input.body||{},{
+          setHeader(name,value){if(name.toLowerCase()==='content-type')mimeType=String(value);},
+          send(value){if(!(value instanceof Uint8Array))throw new Error('Unexpected file type');
+            file={mimeType,encoding:'base64',data:Buffer.from(value).toString('base64')};}
+        });
+        return file??result;
+      }));
   }
   server.registerResource('integration-contract',contractResource,{mimeType:'application/yaml',description:'Versioned deployment API and signed webhook contract'},
     async uri=>({contents:[{uri:uri.href,mimeType:'application/yaml',text:await readFile(new URL('../reference/openapi.yaml',import.meta.url),'utf8')}]}));
@@ -95,7 +123,7 @@ export function createAdministrationMcp(store:Store,actor:Awaited<ReturnType<typ
     }));
   server.registerTool('draft_ticket_reply',{description:'Save a reply draft for the signed-in operator to review and send from the portal.',
     inputSchema:{ticketId:key,body:z.string().trim().min(1).max(6500)},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},
-    input=>run('draft_ticket_reply',undefined,()=>saveDraft(store,actor,input.ticketId,input.body)));
+    input=>run('draft_ticket_reply',undefined,async()=>({...await saveDraft(store,actor,input.ticketId,input.body),reviewUrl:base()+'/support/'+encodeURIComponent(input.ticketId)})));
   server.registerTool('request_administration_approval',{description:'Queue a tenant access, credit, or refund request for human approval in the portal.',
     inputSchema:{tenantId:key,kind:z.enum(['suspend','restore','non_renew','credit','refund']),reason:z.string().trim().min(1).max(1000),
       invoiceId:key.optional(),paymentId:key.optional(),reference:key.optional(),creditLine:z.number().int().min(0).max(25).optional(),amount:z.number().int().positive().max(1_000_000_000_000).optional()},
@@ -105,7 +133,7 @@ export function createAdministrationMcp(store:Store,actor:Awaited<ReturnType<typ
         throw new ForbiddenException('Provide an invoice, finance reference, and amount in minor units. Refund requests also require a payment ID.');
       }
       const tenant=await getTenant(store,input.tenantId);
-      return requestApproval(store,actor,tenant,approvalSchema.parse(input),true);
+      return {...await requestApproval(store,actor,tenant,approvalSchema.parse(input),true),reviewUrl:base()+'/billing?tab=approvals'};
     }));
   return server;
 }

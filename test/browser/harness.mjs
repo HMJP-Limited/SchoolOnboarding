@@ -31,7 +31,7 @@ async function localIdentity(origin){
       if(url.pathname.endsWith('/certs'))return res.end(JSON.stringify({keys:[jwk]}));
       if(url.pathname.endsWith('/auth')){
         const email=p.get('login_hint');
-        if(p.get('redirect_uri')!==origin+'/api/auth/callback'||!/^journey-(gh|ng)-(higher|k12)@example\.test$/.test(email))throw Error();
+        if(p.get('redirect_uri')!==origin+'/api/auth/callback'||!/^journey-(gh|ng)-(higher|k12|staff)@example\.test$/.test(email))throw Error();
         const broker=p.get('kc_idp_hint')||undefined;
         if(broker&&!['google','microsoft'].includes(broker))throw Error();
         const code=randomUUID();codes.set(code,{email,broker,nonce:p.get('nonce'),challenge:p.get('code_challenge')});

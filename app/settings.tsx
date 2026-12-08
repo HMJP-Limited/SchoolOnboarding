@@ -1,4 +1,5 @@
 'use client';
+import {CaptchaSettings} from './captcha';
 import {invoiceFormats,type InvoiceFormat} from '../shared/school-registry';
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import { Building2, CheckCircle2, ChevronRight, CircleDollarSign, ImagePlus, Plug2, Plus, ReceiptText, Settings2, ShieldCheck, Upload } from 'lucide-react';
@@ -94,6 +95,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
       </button>)}{owner&&<Link className="nav-link" href="/settings/school-registry"><Building2 size={17}/>School IDs and institution types</Link>}</nav>
       <div className="settings-body">
         {error&&<p className="error" role="alert">{error}</p>}{success&&<p className="settings-success" role="status"><CheckCircle2 size={16}/>{success}</p>}
+        {tab==='general'&&owner&&scope==='global'&&<CaptchaSettings/>}
         {tab==='general'&&owner&&(general?<Panel label="Company and operations" description={scope==='global'?'Defaults for every market.':'Editing '+(market?.name||scope)+'. '+Object.keys(current?.overrides.general||{}).length+' settings currently override defaults.'}>
           <form key={scope+revision} className="padded" onSubmit={event=>{
             event.preventDefault();const form=new FormData(event.currentTarget);
@@ -194,7 +196,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
               {owner&&<button className="button secondary" disabled={busy}>Save policy</button>}</form>)}</div>
           </Panel>
           <Panel label="Administration MCP" description="Connect through Keycloak with a country-scoped operator token.">
-            <div className="padded mcp-config"><code>/api/mcp</code><p>Use <code>schoolops.read</code> to read schools, invoices, reports, and support queues. Use <code>schoolops.request</code> for reply drafts and approval requests.</p>{owner&&<Link href="/integrations/mcp">MCP features and access</Link>}</div>
+            <div className="padded mcp-config"><code>/api/mcp</code><p>Use <code>schoolops.read</code> to read schools, invoices, reports, and support queues. Use <code>schoolops.request</code> for reply drafts and approval requests. Management tools require <code>schoolops.manage</code>.</p>{owner&&<Link href="/integrations/mcp">MCP features and access</Link>}</div>
           </Panel>
         </div>}
       </div>

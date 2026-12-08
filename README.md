@@ -169,9 +169,27 @@ Reports filter by country, currency, and date range. Operational totals show the
 
 The Streamable HTTP endpoint is `/api/mcp`. It requires a Keycloak access token with the dedicated audience `schoolops-admin-mcp` (or the value of `MCP_AUDIENCE`) and `schoolops.read` scope. In Keycloak, configure an operator OAuth client with your MCP client's exact redirect URI, authorization code flow with PKCE, and an audience mapper for the MCP resource. Assign the optional `schoolops.request` scope to operators who may draft replies or submit approval requests. Operators need existing portal memberships. The endpoint advertises protected resource metadata in the authentication challenge.
 
-Company owners can open **Integrations → Administration MCP → MCP features and access** at `/integrations/mcp`. The table lists nine tools and the OpenAPI resource, the required scopes and effective access for each role. It also identifies portal workflows awaiting MCP coverage, including onboarding review, geographic reports and report exports. OAuth issuer configuration is shown separately from implemented features.
+Company owners can open **Integrations → Administration MCP → MCP features and access** at `/integrations/mcp`. The catalog is built from the tool registrations and lists the required OAuth scope and operator access for every tool. Use MCP `tools/list` to discover the exact input schema for each workflow and `resources/list` to find the OpenAPI contract.
 
-Seven tools read the operations overview, school directory, tenant status, overdue invoices, country reports, ticket search and support conversations. Two tools save a private reply draft or queue a human-reviewed approval. Operations can request suspension, restoration or non-renewal. Finance can request a credit or refund. Company owners can request either. Support can draft replies and read nonfinancial country reports. School roles and applicants have no administration MCP grant. Each tool uses the same country grants and application services as the portal. Approved actions are completed through the portal's approval queue. To exercise the endpoint locally, set `DEMO_MCP_TOKEN` alongside `DEMO_MODE=true` and present it as a Bearer token.
+| Token scope | Authority |
+|---|---|
+| `schoolops.read` | Required for the connection. Read records, authorized files, reports and configuration within the operator's grants. |
+| `schoolops.request` | In addition to read access, save a ticket draft or request a reviewed financial or tenant-access change. The returned link opens the corresponding portal review. |
+| `schoolops.manage` | In addition to read access, perform the permitted management workflows. Add this as an optional client scope in Keycloak and assign it explicitly to approved operator clients. |
+
+The catalog covers onboarding and document review, geography, exports and scheduled reports, school identity, staff and access groups, market setup, payments, messaging, hosting, support, billing, operational tasks and integrations. Read and manage tools reuse portal authorization and record-ownership checks. A school authorizes support inspections, accepts its own agreements and signs off its own implementation steps. An operator reviews a drafted reply or financial or access approval in the portal. For a local demo, `DEMO_MCP_TOKEN` with `DEMO_MODE=true` grants read and request access.
+
+### Team access groups
+
+Open **Company staff → Access groups** or the school's **Team → Access groups**. A company owner manages company groups. A school owner manages their school's groups, and a company owner can administer a school team. Choose a group name, role, members and optional country. A group adds one role. A person may belong to several groups. A country-restricted membership keeps that restriction even in a company-wide group. Owner roles are granted through individual invitations. Direct role changes and revocation clear that membership's group assignments. Group changes take effect on the next authorized request, including requests made with an already issued MCP token.
+
+### Registration protection
+
+Open **Settings → General → Registration protection** under company-wide settings. Select Cloudflare Turnstile, Google reCAPTCHA v2 checkbox or hCaptcha. Register the portal hostname in the chosen vendor's console and enter the matching site key, hostname and secret. The server encrypts secrets using the configured provider master key. Switching providers retains their configurations. Existing installations start with challenges disabled.
+
+When enabled, the server verifies a fresh token and hostname before accepting a registration, emailing a draft, recovering a tracking link or requesting applicant sign-in mail. Verification service failures leave those requests unprocessed and the applicant can retry. Choose the admission policy separately for each market. [Registration policy options and trade-offs](docs/registration-policy.md)
+
+**MCP discovery example**
 
 ```sh
 curl -H "Authorization: Bearer ${MCP_ACCESS_TOKEN}" \

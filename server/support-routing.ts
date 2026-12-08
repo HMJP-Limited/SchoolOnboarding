@@ -13,7 +13,7 @@ export const supportRule=z.object({
 });
 
 async function eligibleAssignee(db:Database,country:string,email:string) {
-  return one(db,`SELECT email FROM memberships WHERE lower(email)=lower($2) AND subject IS NOT NULL AND revoked_at IS NULL
+  return one(db,`SELECT email FROM effective_memberships WHERE lower(email)=lower($2) AND subject IS NOT NULL AND revoked_at IS NULL
     AND tenant_id IS NULL AND (country=$1 OR country IS NULL) AND role IN ('owner','ops','support') LIMIT 1`,[country,email]);
 }
 export async function assignSupport(db:Database,country:string,team:string) {

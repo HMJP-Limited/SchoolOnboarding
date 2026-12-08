@@ -5,7 +5,7 @@ export type McpFeature = {
   kind: 'Tool' | 'Resource' | 'Portal workflow';
   status: 'Available' | 'Pending';
   identifier?: string;
-  scope?: 'schoolops.read' | 'schoolops.request';
+  scope?: 'schoolops.read' | 'schoolops.request' | 'schoolops.manage';
   access: Partial<Record<McpRole, string>>;
 };
 export type McpAccessCatalog = {
