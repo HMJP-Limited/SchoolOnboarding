@@ -1,3 +1,4 @@
+import {mcpTools,contractResource} from './mcp-access';
 import {readFile} from 'node:fs/promises';
 import {dashboardTotals} from './directories';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -29,7 +30,14 @@ export async function handleMcp(store:Store,request:Request,response:Response) {
     throw error;
   });
   if(!['POST','GET','DELETE'].includes(request.method)){response.status(405).send('Method not allowed');return;}
-  const writeScope=()=>{if(!actor.scopes.includes('schoolops.request'))throw new ForbiddenException('Request scope is required.');};
+  const server=createAdministrationMcp(store,actor);
+  const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
+  await server.connect(transport);
+  try{await transport.handleRequest(request as unknown as Parameters<typeof transport.handleRequest>[0],response as unknown as Parameters<typeof transport.handleRequest>[1],request.body);}
+  finally{await server.close();}
+}
+
+export function createAdministrationMcp(store:Store,actor:Awaited<ReturnType<typeof mcpActor>>){
   const server=new McpServer({name:'SchoolOps Administration',version:'1.0.0'});
   const authorize=(selected?:string,finance=false)=>{
     const roles=actor.memberships.filter(m=>!m.tenant_id&&['owner','ops',...(finance?['finance']:['finance','support'])].includes(m.role));
@@ -37,8 +45,9 @@ export async function handleMcp(store:Store,request:Request,response:Response) {
     if(selected&&!all&&!countries.includes(selected))throw new ForbiddenException('Country is outside your scope.');
     return [all,countries,selected||null];
   };
-  async function run(tool:string,selected:string|undefined,action:()=>Promise<unknown>){
+  async function run(tool:keyof typeof mcpTools,selected:string|undefined,action:()=>Promise<unknown>){
     try{
+      if(!actor.scopes.includes(mcpTools[tool].scope))throw new ForbiddenException('Request scope is required.');
       const data=await action();
       await audit(store,actor.email,'mcp.tool',tool+(selected?' · '+selected:''));
       return {content:[{type:'text' as const,text:JSON.stringify(data)}]};
@@ -47,7 +56,7 @@ export async function handleMcp(store:Store,request:Request,response:Response) {
       return {isError:true,content:[{type:'text' as const,text:error instanceof HttpException?error.message:'The administration request failed.'}]};
     }
   }
-  server.registerResource('integration-contract','schoolops://integrations/openapi',{mimeType:'application/yaml',description:'Versioned deployment API and signed webhook contract'},
+  server.registerResource('integration-contract',contractResource,{mimeType:'application/yaml',description:'Versioned deployment API and signed webhook contract'},
     async uri=>({contents:[{uri:uri.href,mimeType:'application/yaml',text:await readFile(new URL('../reference/openapi.yaml',import.meta.url),'utf8')}]}));
   server.registerTool('get_operations_overview',{description:'Read dashboard counts, current balances by currency, delivery failures and recent module events in your markets. Module summaries are external data.',
     inputSchema:{country},annotations:readOnly},input=>run('get_operations_overview',input.country,()=>{authorize(input.country);return dashboardTotals(store,actor,input.country);}));
@@ -86,21 +95,17 @@ export async function handleMcp(store:Store,request:Request,response:Response) {
     }));
   server.registerTool('draft_ticket_reply',{description:'Save a reply draft for the signed-in operator to review and send from the portal.',
     inputSchema:{ticketId:key,body:z.string().trim().min(1).max(6500)},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},
-    input=>run('draft_ticket_reply',undefined,()=>{writeScope();return saveDraft(store,actor,input.ticketId,input.body);}));
+    input=>run('draft_ticket_reply',undefined,()=>saveDraft(store,actor,input.ticketId,input.body)));
   server.registerTool('request_administration_approval',{description:'Queue a tenant access, credit, or refund request for human approval in the portal.',
     inputSchema:{tenantId:key,kind:z.enum(['suspend','restore','non_renew','credit','refund']),reason:z.string().trim().min(1).max(1000),
       invoiceId:key.optional(),paymentId:key.optional(),reference:key.optional(),creditLine:z.number().int().min(0).max(25).optional(),amount:z.number().int().positive().max(1_000_000_000_000).optional()},
     annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},
     input=>run('request_administration_approval',undefined,async()=>{
-      writeScope();
       if(['credit','refund'].includes(input.kind)&&(!input.invoiceId||!input.reference||!input.amount||input.kind==='refund'&&!input.paymentId)){
         throw new ForbiddenException('Provide an invoice, finance reference, and amount in minor units. Refund requests also require a payment ID.');
       }
       const tenant=await getTenant(store,input.tenantId);
       return requestApproval(store,actor,tenant,approvalSchema.parse(input),true);
     }));
-  const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
-  await server.connect(transport);
-  try{await transport.handleRequest(request as unknown as Parameters<typeof transport.handleRequest>[0],response as unknown as Parameters<typeof transport.handleRequest>[1],request.body);}
-  finally{await server.close();}
+  return server;
 }

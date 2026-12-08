@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {withPortal} from './harness.mjs';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const pdf=name=>({name,mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n% synthetic registration receipt\n%%EOF')});
 const next=page=>page.getByRole('button',{name:'Continue',exact:true}).click();
@@ -50,6 +52,7 @@ async function register(page,origin,country,sector,question){
   await page.getByRole('link',{name:'Open verification'}).click();
   const key=new URL(page.url()).searchParams.get('application');assert.ok(key);
   await api(origin,page,'/dashboard',undefined,403);
+  await api(origin,page,'/mcp-access',undefined,403);
   await page.getByRole('button',{name:'Send SMS code'}).click();
   const code=(await page.getByText(/Demo SMS code/).innerText()).match(/\d{6}/)[0];
   await page.locator('input[name=code]').fill(code);await page.getByRole('button',{name:'Verify number'}).click();
@@ -82,8 +85,48 @@ async function ownerLogin(page,operator,origin,id,tenant){
   await page.locator('input[type=file]').setInputFiles(pdf('renewal.pdf'));await page.getByRole('button',{name:'Submit replacement'}).click();
   await page.getByText('Replacement submitted for review.').waitFor();
 }
-await withPortal(async(browser,origin)=>{
+await withPortal(async(browser,origin,mcpToken)=>{
+  const endpoint=new URL('/api/mcp',origin);
+  const unauthenticated=await fetch(endpoint);
+  assert.equal(unauthenticated.status,401);
+  assert.match(unauthenticated.headers.get('www-authenticate'),/oauth-protected-resource/);
+  for(const [subject,scope] of [['demo-school','schoolops.read'],['demo-owner','schoolops.request']]){
+    const bearer=await mcpToken(subject,scope);
+    const denied=await fetch(endpoint,{headers:{authorization:'Bearer '+bearer}});
+    assert.equal(denied.status,401);
+  }
+  const client=new Client({name:'portal-journey',version:'1'});
+  const token=await mcpToken('demo-owner','schoolops.read');
+  try{
+    await client.connect(new StreamableHTTPClientTransport(endpoint,{requestInit:{headers:{authorization:'Bearer '+token}}}));
+    const {tools}=await client.listTools();
+    assert.equal(tools.length,9);
+    const result=await client.callTool({name:'list_schools',arguments:{country:'NG'}});
+    assert.ok(!result.isError);
+    assert.ok(JSON.parse(result.content[0].text).length);
+  }finally{await client.close();}
   const operator=await browser.newPage();
+  await operator.goto(origin+'/integrations');
+  await operator.getByRole('link',{name:'MCP features and access'}).click();
+  const matrix=operator.getByRole('table',{name:/MCP feature status/});
+  await matrix.getByText('list_schools',{exact:true}).waitFor();
+  assert.equal(await matrix.locator('tbody tr').count(),16);
+  await operator.getByLabel('Access level',{exact:true}).selectOption('support');
+  await matrix.getByRole('row',{name:/Country reports/}).getByText('Nonfinancial',{exact:true}).waitFor();
+  await operator.getByLabel('Status',{exact:true}).selectOption('Pending');
+  assert.equal(await matrix.locator('tbody tr').count(),6);
+  await operator.setViewportSize({width:375,height:812});
+  assert.ok(await operator.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  const restricted=await browser.newPage();
+  for(const role of ['nigeria','school']){
+    const session=await restricted.request.post(origin+'/api/auth/demo',{data:{role},headers:{origin}});
+    assert.equal(session.status(),200);
+    await api(origin,restricted,'/mcp-access',undefined,403);
+    await restricted.goto(origin+'/integrations/mcp');
+    await restricted.getByText('Company owner access is required to view MCP features and access.').waitFor();
+    assert.equal(await restricted.getByRole('table').count(),0);
+  }
+  await restricted.close();
   await api(origin,operator,'/controls',{key:'approvals',value:'owner'});
   await operator.setViewportSize({width:375,height:812});
   await operator.goto(origin+'/sign-in');

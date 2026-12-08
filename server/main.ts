@@ -1,3 +1,4 @@
+import {mcpAccessCatalog} from './mcp-access';
 import {schoolIdentity,saveCommunity,changeSchoolLogo,communityInput,logoInput} from './school-identity';
 import {regions,districts,schoolLocation} from './geography';
 import {geographicFilter,geographicReport} from './geographic-report';
@@ -181,6 +182,7 @@ async function handle(req:Request,res:Response) {
   if(user.applicantId&&area==='invite')throw new UnauthorizedException('Sign in to the school portal to accept this invitation.');
   if(user.applicantId)throw new ForbiddenException('Applicant workspace only.');
   if(!user.memberships.length&&area!=='invite')throw new UnauthorizedException('Use your invitation or an approved organizational sign-in method.');
+  if(area==='mcp-access'&&!key&&method==='GET')return mcpAccessCatalog(user);
   if(area==='school-registry'){
     if(method==='GET'&&!key)return registrySettings(store,user);
     if(method==='POST'&&key==='invoice-format')return setInvoiceFormat(store,user,invoiceFormatInput.parse(req.body).format);

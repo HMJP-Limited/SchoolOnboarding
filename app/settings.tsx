@@ -194,7 +194,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
               {owner&&<button className="button secondary" disabled={busy}>Save policy</button>}</form>)}</div>
           </Panel>
           <Panel label="Administration MCP" description="Connect through Keycloak with a country-scoped operator token.">
-            <div className="padded mcp-config"><code>/api/mcp</code><p>Use <code>schoolops.read</code> to read schools, invoices, reports, and support queues. Use <code>schoolops.request</code> for reply drafts and approval requests.</p></div>
+            <div className="padded mcp-config"><code>/api/mcp</code><p>Use <code>schoolops.read</code> to read schools, invoices, reports, and support queues. Use <code>schoolops.request</code> for reply drafts and approval requests.</p>{owner&&<Link href="/integrations/mcp">MCP features and access</Link>}</div>
           </Panel>
         </div>}
       </div>

@@ -526,7 +526,7 @@ export function IntegrationsPage({data,path,country,run}:{data:Item;path:string[
         <span>Page {page+1}</span><button className="button secondary small" disabled={!info.hasMore} onClick={()=>setPage(n=>n+1)}>Next</button></div>}
     </Panel>
     {!deployment&&<div className="admin-space"><Panel name="Administration MCP" description="The operator connection uses scoped OAuth tokens and the same access policies as the portal.">
-      <div className="padded mcp-config"><code>/api/mcp</code><p>Use <code>schoolops.read</code> for scoped access and <code>schoolops.request</code> for drafts or requests that require review.</p></div>
+      <div className="padded mcp-config"><code>/api/mcp</code><p>Use <code>schoolops.read</code> for scoped access and <code>schoolops.request</code> for drafts or requests that require review.</p>{data.actor.owner&&<Link href="/integrations/mcp">MCP features and access</Link>}</div>
     </Panel></div>}
   </>;
 }

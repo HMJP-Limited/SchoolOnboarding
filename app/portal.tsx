@@ -16,6 +16,7 @@ import { Apply, ApplicationStatus, Confirm, InterswitchCheckout, PublicShell, Si
 import { Billing, Reports, SchoolDetails, Settings, Support } from './views';
 import {DocumentDesk,RequirementsPage} from './intake-pages';
 import { CountriesPage,HostingPage,IntegrationsPage,PaymentRoutingPage } from './admin-pages';
+import {McpAccessPage} from './mcp-access';
 import {SchoolIdentityPage} from './school-identity';
 import {SchoolRegistrySettings,GeographicReport} from './school-registry';
 import { ProviderEditor } from './provider-editor';
@@ -154,6 +155,7 @@ export default function Portal() {
   else if(section==='/support')view=<Support {...{data,country,countryName,run}} actions={controls} ticketId={pathname.split('/')[2]} show={setModal}/>;
   else if(section==='/countries'&&operator&&pathname.split('/')[3]==='intake')view=<RequirementsPage key={pathname} country={pathname.split('/')[2]} sector={pathname.split('/')[4]||'k12'} owner={data.actor.owner}/>;
   else if(section==='/countries'&&operator)view=<CountriesPage data={data} code={pathname.split('/')[2]} run={run}/>;
+  else if(pathname==='/integrations/mcp')view=data.actor.owner?<McpAccessPage/>:<Empty text="Company owner access is required to view MCP features and access."/>;
   else if(section==='/integrations'&&operator)view=<>{data.actor.owner&&<HealthCard/>}<IntegrationsPage {...{data,country,run}} path={pathname.split('/').slice(2)}/></>;
   else if(section==='/hosting'&&operator)view=<HostingPage {...{data,country,run}} path={pathname.split('/').slice(2)}/>;
   else if(section==='/payment-routing'&&data.actor.owner)view=<PaymentRoutingPage data={{...data,countries:labels}} country={query.get('country')||country} run={run} initialTab={query.get('tab')||undefined} preferredAccount={query.get('account')||undefined} path={pathname.split('/').slice(2)}/>;

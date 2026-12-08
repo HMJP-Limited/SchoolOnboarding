@@ -50,7 +50,9 @@ async function localIdentity(origin){
     }catch{res.writeHead(400);res.end();}
   });
   const issuer=await listen(s);
-  return {issuer,server:s};
+  const mcpToken=(subject,scope)=>new SignJWT({scope,schoolops_identity_version:'1'}).setProtectedHeader({alg:'RS256',kid:'journey'})
+    .setIssuer(issuer).setAudience('schoolops-admin-mcp').setSubject(subject).setIssuedAt().setExpirationTime('2m').sign(privateKey);
+  return {issuer,server:s,mcpToken};
 }
 export async function withPortal(run){
   const scratch=await mkdtemp(join(tmpdir(),'schoolops-journey-'));
@@ -80,7 +82,7 @@ export async function withPortal(run){
       if(!ok)throw Error('Timed out starting '+path);
     }
     browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--disable-dev-shm-usage']});
-    await run(browser,origin);
+    await run(browser,origin,idp.mcpToken);
   }finally{
     if(browser)await browser.close();
     for(const child of children){if(child.exitCode===null&&child.signalCode===null){
