@@ -6,6 +6,8 @@ import { ArrowRight, ArrowUpRight, Building2, ChevronDown, CircleUserRound, File
 import { api, Badge, Control, flag, moduleOptions, type Item } from './components';
 import { AuthLayout } from './auth-layout';
 import { WorkspaceShell } from './workspace-shell';
+import { InstitutionFields } from './institution-fields';
+import { sectorName,knownSector } from '../shared/education';
 import { Apply, schoolFields } from './application';
 import { encodeDocument } from './document-upload';
 
@@ -158,7 +160,7 @@ function ApplicationPanel({app,page,busy,run,refresh,notify}:PanelProps){
     </section>;
   if(open)return <section className="applicant-card"><h2>Registration details</h2><CorrectionForm key={app.revision} app={app} busy={busy} save={async(fields)=>{await api(base+'/details',fields);await refresh();notify('School details saved.');}} run={run}/></section>;
   return <section className="applicant-card"><h2>Submitted details</h2><dl className="application-facts">
-    {schoolFields.map(f=><div key={f.name}><dt>{f.label}</dt><dd>{(f.name==='name'?app.name:f.name==='email'?app.email:app.profile[f.name])||'—'}</dd></div>)}
+    <div><dt>Education system</dt><dd>{sectorName(app.profile.educationSector||knownSector(app.profile.type||''))}</dd></div>{schoolFields.map(f=><div key={f.name}><dt>{f.label}</dt><dd>{(f.name==='name'?app.name:f.name==='email'?app.email:app.profile[f.name])||'—'}</dd></div>)}
     <div><dt>Estimated enrolment</dt><dd>{app.profile.enrolment}</dd></div><div><dt>Modules</dt><dd>{app.profile.modules?.join(', ')}</dd></div>
     {app.profile.campuses?.map((c:Item,i:number)=><div key={i}><dt>Campus {i+1}</dt><dd>{c.name} · {c.address}</dd></div>)}</dl></section>;
 }
@@ -179,7 +181,7 @@ function CorrectionForm({app,busy,save,run}:{app:Item;busy:boolean;save:(fields:
     await save({...Object.fromEntries(d),modules,enrolment:Number(d.get('enrolment')),revision:app.revision,
       campuses:Array.from({length:count},(_,i)=>({name:d.get('campusName'+i),address:d.get('campusAddress'+i)}))});
   });}}>
-    {schoolFields.filter(f=>!['phone','email'].includes(f.name)).map(f=><Control key={f.name} field={{...f,value:f.name==='name'?app.name:p[f.name]}}/>)}
+    {schoolFields.filter(f=>!['phone','email'].includes(f.name)).map(f=>f.name==='type'?<InstitutionFields key={f.name} initialSector={p.educationSector} initialType={p.type}/>:<Control key={f.name} field={{...f,value:f.name==='name'?app.name:p[f.name]}}/>)}
     <Control field={{name:'enrolment',label:'Estimated enrolment',type:'number',required:true,value:p.enrolment}}/>
     <fieldset className="full"><legend>Modules</legend><div className="module-choices">{moduleOptions.map(m=><label key={m}><input name="modules" type="checkbox" defaultChecked={p.modules?.includes(m)} value={m}/>{m}</label>)}</div></fieldset>
     {Array.from({length:count},(_,i)=><fieldset className="full form-grid" key={i}><legend>Campus {i+1}</legend>

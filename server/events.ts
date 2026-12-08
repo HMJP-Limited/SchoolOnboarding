@@ -13,7 +13,7 @@ export async function changed(db: Database, tenantId: string, kind: string) {
   if (!tenant) return;
   const payload = {
     id:id(), type:kind, at:new Date().toISOString(), tenantId:tenant.id, country:tenant.country,
-    deploymentId:tenant.deployment_id, revision:tenant.revision, status:schoolStatus(tenant),
+    deploymentId:tenant.deployment_id, educationSector:tenant.education_sector, revision:tenant.revision, status:schoolStatus(tenant),
   };
   if (tenant.deployment_id) await job(db,'webhook',tenant.id+':'+tenant.revision,payload,tenant.country);
 }

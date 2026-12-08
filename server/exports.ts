@@ -1,3 +1,4 @@
+import { sectorName } from '../shared/education';
 import { workbook } from './xlsx';
 import { ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { z } from 'zod';
@@ -52,6 +53,7 @@ function reportSections(data:Awaited<ReturnType<typeof reports>>,report:string):
   const all:Record<string,Section[]>={
     operations:[{title:'Operations',headers:['Country','Schools','Active','Applications','Awaiting review','Open tickets','Overdue tickets','Modules ready'],
       rows:data.operations.map(r=>[r.country,r.schools,r.active,r.applications,r.review,r.tickets,r.overdue,r.ready])},
+      {title:'Education systems',headers:['Country','Education system','Schools','Assigned to a deployment'],rows:data.educationSystems.map(r=>[r.country,sectorName(r.education_sector),r.schools,r.assigned])},
       {title:'School onboarding funnel',headers:['Country','Received','Verified','Approved','Invited','First sign-in','Activated'],
         rows:data.funnel.map(r=>[r.country,r.submitted,r.verified,r.approved,r.invited,r.first_login,r.activated])}],
     finance:[

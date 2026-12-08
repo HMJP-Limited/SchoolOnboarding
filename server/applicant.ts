@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { z } from 'zod';
 import { demo, id, json, one, type Database, type Row, type Store } from './db';
+import { classifyInstitution } from './education';
 import { mobileCode, token } from './auth';
 import { audit, job, notify } from './events';
 import { digest, same, type Actor } from './policy';
@@ -8,7 +9,7 @@ import { intakeAllowance, intakeRecoverySchema, publicLink } from './intake';
 import { applicationSchema } from './operations';
 import { deleteObject, media, writeAttachment } from './files';
 
-export const corrections=applicationSchema.pick({name:true,legalName:true,type:true,city:true,address:true,contactName:true,website:true,enrolment:true,modules:true,campuses:true}).extend({revision:z.number().int().nonnegative()});
+export const corrections=applicationSchema.pick({name:true,legalName:true,type:true,educationSector:true,city:true,address:true,contactName:true,website:true,enrolment:true,modules:true,campuses:true}).extend({revision:z.number().int().nonnegative()});
 export const mobileNumber=applicationSchema.shape.phone;
 export const upload=z.object({label:z.string().trim().min(1).max(100),replace:z.string().max(180).optional(),filename:z.string().trim().min(1).max(180),type:z.enum(media),data:z.string().min(1).max(2_800_000)});
 const owned=`FROM applications a JOIN applicant_accounts c ON c.country=a.country AND c.email=lower(a.email)
@@ -100,7 +101,7 @@ export async function correctApplication(store:Store,user:Actor,key:string,input
     const a=await application(db,user,key,true);
     const {revision,name,...fields}=input;
     if(a.edit_revision!==revision)throw new ConflictException('The details have changed. Refresh and review the latest version.');
-    await db.query('UPDATE applications SET name=$2,profile=profile||$3::jsonb,updated_at=now(),edit_revision=edit_revision+1 WHERE id=$1',[key,name,json(fields)]);
+    await db.query('UPDATE applications SET name=$2,profile=profile||$3::jsonb,updated_at=now(),edit_revision=edit_revision+1 WHERE id=$1',[key,name,json({...fields,educationSector:classifyInstitution(fields.type,fields.educationSector)})]);
     await audit(db,user.email,'application.corrected',name+' updated its registration details',a.country);
     return {ok:true};
   });

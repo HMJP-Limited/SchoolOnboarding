@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { demo,id,one,type Store,type Database,type Row } from './db';
 import { credentialValue,storeCredential } from './credentials';
 import { allowedHost } from './operations';
-import { audit,changed } from './events';
+import { educationSectors } from '../shared/education';
+import { classifyInstitution } from './education';
+import { audit,changed,job } from './events';
 import { anyOperator,globalOwner,requireRole,secretRef,type Actor } from './policy';
 
 const text=z.string().trim().min(1).max(150);
@@ -14,7 +16,7 @@ export const hostingRegionSchema=z.object({
   state:z.enum(['active','maintenance','retired']),notes:z.string().trim().max(1200).default(''),
 });
 export const placementSchema=z.object({
-  regionId:text,label:text,portalUrl:optionalUrl,webhookUrl:optionalUrl,
+  educationSector:z.enum(educationSectors).default('k12'),regionId:text,label:text,portalUrl:optionalUrl,webhookUrl:optionalUrl,
   credentialRef:optionalRef,signingRef:optionalRef,signingSecret:z.string().min(32).max(2000).or(z.literal('')).default(''),
   confirmSwitch:z.boolean().default(false),disableLegacy:z.boolean().default(false),
 });
@@ -64,27 +66,69 @@ export async function savePlacement(store:Store,actor:Actor,country:string,input
   if(input.webhookUrl&&!allowedHost(input.webhookUrl))throw new BadRequestException('Use an approved integration webhook host.');
   return store.transaction(async db=>{
     if(!await one(db,'SELECT code FROM countries WHERE code=$1 FOR UPDATE',[country]))throw new NotFoundException('Country not found.');
-    const current=await one(db,'SELECT * FROM deployments WHERE country=$1 FOR UPDATE',[country]);
+    const sector=input.educationSector;
+    const current=await one(db,'SELECT * FROM deployments WHERE country=$1 AND education_sector=$2 FOR UPDATE',[country,sector]);
     const region=await one(db,'SELECT * FROM hosting_regions WHERE id=$1 FOR UPDATE',[input.regionId]);
     if(!region)throw new NotFoundException('Hosting region not found.');
     if(region.state==='retired'||region.state!=='active'&&current?.hosting_region_id!==region.id)throw new ConflictException('Choose an active region for a new assignment.');
     const routeChanged=Boolean(current&&(current.hosting_region_id!==region.id||(current.portal_url||'')!==input.portalUrl||(current.webhook_url||'')!==input.webhookUrl));
-    const assigned=await one(db,`SELECT COUNT(*)::int AS total FROM tenants WHERE country=$1 AND status<>'archived'`,[country]);
+    const movingDestination=Boolean(current&&(current.portal_url||current.webhook_url)&&(
+      current.hosting_region_id!==region.id||current.portal_url&&current.portal_url!==input.portalUrl||
+      current.webhook_url&&current.webhook_url!==input.webhookUrl));
+    const assigned=await one(db,`SELECT COUNT(*)::int AS total FROM tenants WHERE country=$1 AND education_sector=$2 AND status<>'archived'`,[country,sector]);
     if(routeChanged&&assigned?.total&&!input.confirmSwitch)throw new ConflictException('Confirm the routing change for the schools already assigned to this country.');
-    const credential=input.disableLegacy?'':input.credentialRef||current?.credential_ref||'';
+    if(sector==='higher'&&input.credentialRef)throw new BadRequestException('Use scoped service credentials for higher education.');
+    const credential=movingDestination||input.disableLegacy?'':input.credentialRef||current?.credential_ref||'';
     const signing=input.signingSecret?await storeCredential(db,input.signingSecret):input.signingRef||current?.signing_ref||'';
     if(input.webhookUrl&&!demo&&!await credentialValue(db,signing))throw new BadRequestException('Configure a webhook signing secret before enabling delivery.');
-    const key=current?.id||country.toLowerCase()+'-sms';
-    const result=await db.query(`INSERT INTO deployments(id,country,label,region,portal_url,webhook_url,credential_ref,signing_ref,hosting_region_id,configured_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now()) ON CONFLICT(country) DO UPDATE SET label=EXCLUDED.label,region=EXCLUDED.region,
+    const key=current?.id||country.toLowerCase()+(sector==='k12'?'-sms':'-higher');
+    const result=await db.query(`INSERT INTO deployments(id,country,label,region,portal_url,webhook_url,credential_ref,signing_ref,hosting_region_id,education_sector,configured_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now()) ON CONFLICT(country,education_sector) DO UPDATE SET label=EXCLUDED.label,region=EXCLUDED.region,
       portal_url=EXCLUDED.portal_url,webhook_url=EXCLUDED.webhook_url,credential_ref=EXCLUDED.credential_ref,signing_ref=EXCLUDED.signing_ref,
       hosting_region_id=EXCLUDED.hosting_region_id,configured_at=now() RETURNING *`,
-      [key,country,input.label,region.name,input.portalUrl||null,input.webhookUrl||null,credential,signing,region.id]);
-    const linked=await db.query(`UPDATE tenants SET deployment_id=$2 WHERE country=$1 AND deployment_id IS NULL AND status<>'archived' RETURNING id`,[country,key]);
-    const activated=Boolean(input.webhookUrl&&input.webhookUrl!==(current?.webhook_url||'')||input.portalUrl&&input.portalUrl!==(current?.portal_url||''));
-    const touched=activated?(await db.query("SELECT id FROM tenants WHERE deployment_id=$1 AND status<>'archived'",[key])).rows:linked.rows;
-    for(const item of touched)await changed(db,item.id,'tenant.placement.changed');
+      [key,country,input.label,region.name,input.portalUrl||null,input.webhookUrl||null,credential,signing,region.id,sector]);
+    const linked=await db.query(`UPDATE tenants SET deployment_id=$2 WHERE country=$1 AND education_sector=$3 AND deployment_id IS NULL AND status<>'archived' RETURNING id`,[country,key,sector]);
+    const touched=routeChanged?(await db.query("SELECT id FROM tenants WHERE deployment_id=$1 AND status<>'archived' ORDER BY id FOR UPDATE",[key])).rows:linked.rows;
+    for(const item of touched){
+      await db.query("UPDATE grants SET readiness='pending',provision_revision=0 WHERE tenant_id=$1",[item.id]);
+      await changed(db,item.id,'tenant.placement.changed');
+    }
+    if(movingDestination){
+      await db.query("UPDATE deployment_credentials SET revoked_at=now() WHERE deployment_id=$1 AND revoked_at IS NULL",[key]);
+    }
     await audit(db,actor.email,'hosting.country.routed',region.name+' · '+input.label,country);
     return safeDeployment(result.rows[0],true);
+  });
+}
+
+export const classificationSchema=z.object({
+  educationSector:z.enum(educationSectors),type:text,reason:z.string().trim().min(3).max(500),
+  expectedRevision:z.number().int().positive(),
+});
+export async function classifyTenant(store:Store,actor:Actor,tenantId:string,input:z.infer<typeof classificationSchema>){
+  const sector=classifyInstitution(input.type,input.educationSector);
+  return store.transaction(async db=>{
+    const initial=await one(db,'SELECT country FROM tenants WHERE id=$1',[tenantId]);
+    if(!initial)throw new NotFoundException('School not found.');
+    requireRole(actor,['ops'],initial.country);
+    await db.query('SELECT code FROM countries WHERE code=$1 FOR SHARE',[initial.country]);
+    const tenant=(await one(db,'SELECT * FROM tenants WHERE id=$1 FOR UPDATE',[tenantId]))!;
+    if(tenant.revision!==input.expectedRevision)throw new ConflictException('The school changed. Refresh before updating its routing.');
+    if(tenant.status==='archived')throw new ConflictException('This school is archived.');
+    const placement=await one(db,'SELECT id FROM deployments WHERE country=$1 AND education_sector=$2',[tenant.country,sector]);
+    const destination=placement?.id||null;
+    if(tenant.education_sector===sector&&tenant.profile.type===input.type&&tenant.deployment_id===destination)return {ok:true};
+    if(tenant.deployment_id!==destination){
+      await db.query("UPDATE grants SET readiness='pending',provision_revision=0 WHERE tenant_id=$1",[tenantId]);
+      if(tenant.deployment_id)await job(db,'webhook','removed:'+tenantId+':'+(tenant.revision+1),{
+        id:id(),type:'tenant.placement.removed',at:new Date().toISOString(),country:tenant.country,tenantId,
+        deploymentId:tenant.deployment_id,educationSector:tenant.education_sector,revision:tenant.revision+1,
+      },tenant.country);
+    }
+    await db.query('UPDATE tenants SET deployment_id=$2,education_sector=$3,profile=profile||$4::jsonb WHERE id=$1',
+      [tenantId,destination,sector,JSON.stringify({type:input.type,educationSector:sector})]);
+    await changed(db,tenantId,'tenant.placement.changed');
+    await audit(db,actor.email,'school.classified',(tenant.education_sector||'Unclassified')+' → '+sector+' · '+input.reason,tenant.country,tenantId);
+    return {ok:true};
   });
 }

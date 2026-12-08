@@ -22,7 +22,7 @@ export async function reports(store:Store,operator:Actor,selection?:string|Repor
   const conditions=(alias:string,date:string)=>`($1::boolean OR ${alias}.country=ANY($2::text[])) AND ($3::text IS NULL OR ${alias}.country=$3)
     AND ($4::date IS NULL OR ${date}>=$4::date) AND ($5::date IS NULL OR ${date}<$5::date+interval '1 day')
     AND ($6::text IS NULL OR ${alias}.currency=$6)`;
-  const [ops,amounts,adjustments,cash,taxes,support,aging,funnel]=await Promise.all([
+  const [ops,amounts,adjustments,cash,taxes,support,aging,funnel,sectors]=await Promise.all([
     store.query(`SELECT c.code AS country,
       (SELECT COUNT(*)::int FROM tenants t WHERE t.country=c.code) AS schools,
       (SELECT COUNT(*)::int FROM tenants t WHERE t.country=c.code AND t.status='active' AND t.hold IS NULL AND (t.access_until IS NULL OR t.access_until>now())) AS active,
@@ -69,6 +69,9 @@ export async function reports(store:Store,operator:Actor,selection?:string|Repor
       LEFT JOIN tenants t ON t.application_id=a.id
       WHERE ($1::boolean OR c.code=ANY($2::text[])) AND ($3::text IS NULL OR c.code=$3) GROUP BY c.code,c.name ORDER BY c.name`,
       [all,countryAccess,selected,...periods]),
+    store.query(`SELECT country,education_sector,count(*)::int AS schools,count(deployment_id)::int AS assigned
+      FROM tenants WHERE ($1::boolean OR country=ANY($2::text[])) AND ($3::text IS NULL OR country=$3)
+      GROUP BY country,education_sector ORDER BY country,education_sector`,[all,countryAccess,selected]),
   ]);
-  return {filters:filter,operations:ops.rows,finance:amounts.rows,adjustments:adjustments.rows,cash:cash.rows,taxes:taxes.rows,support:support.rows,aging:aging.rows,funnel:funnel.rows};
+  return {educationSystems:sectors.rows,filters:filter,operations:ops.rows,finance:amounts.rows,adjustments:adjustments.rows,cash:cash.rows,taxes:taxes.rows,support:support.rows,aging:aging.rows,funnel:funnel.rows};
 }

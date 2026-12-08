@@ -153,3 +153,68 @@ test('readiness checks both worker and scheduler heartbeats',async()=>{
   await store.query("UPDATE worker_heartbeat SET checked_at=now()-interval '5 minutes' WHERE component='worker'");
   assert.equal((await readiness(store)).status,'degraded');
 });
+
+test('an approved university waits for its country higher-education integration and cannot use K–12 credentials',async()=>{
+  const {classifyTenant,placementSchema,savePlacement}=await import('../server/hosting');
+  const {issueDeploymentCredential}=await import('../server/integration-operations');
+  const {integration}=await import('../server/integration');
+  const address='registrar@university.example.test';
+  const university={...input,email:address,name:'Pilot University',type:'University',educationSector:'higher' as const};
+  await assert.rejects(()=>submitApplication(store,{...university,educationSector:'k12'}),/must match/);
+  await assert.rejects(()=>submitApplication(store,{...university,type:'Other',educationSector:undefined}),/Select the education system/);
+  const app=await submitApplication(store,university);
+  await store.query("UPDATE applications SET status='submitted',verified_at=now(),mobile_verified_at=now() WHERE id=$1",[app.id]);
+  const approved=await reviewApplication(store,owner,app.id,{action:'approve',owner:'',note:''});
+  const key=approved.tenantId!;
+  const before=await one(store,'SELECT * FROM tenants WHERE id=$1',[key]);
+  assert.equal(before!.education_sector,'higher');
+  assert.equal(before!.deployment_id,null);
+  const placement=await savePlacement(store,owner,'GH',placementSchema.parse({regionId:'demo-region',educationSector:'higher',label:'Ghana tertiary institutions',portalUrl:'https://higher.example.test'}));
+  const request=(token:string,method='GET',body?:unknown)=>({method,headers:{authorization:'Bearer '+token},url:'/',originalUrl:'/',body});
+  const token=async(deployment:string)=>(await issueDeploymentCredential(store,owner,deployment,{label:'Pilot integration',scopes:['tenant:read','readiness:write'],expiresInDays:7})).token;
+  const basic=await token('gh-sms'),higher=await token(placement.id);
+  const info=await integration(request(higher),store,key,'snapshot');
+  assert.equal(info.educationSector,'higher');assert.equal(info.institutionType,'University');
+  await assert.rejects(()=>integration(request(basic),store,key,'snapshot'),/scope/);
+  await assert.rejects(()=>integration(request(higher),store,'demo-school-2','snapshot'),/scope/);
+  await store.query("INSERT INTO grants(tenant_id,country,module,readiness) VALUES($1,'GH','SIS','ready') ON CONFLICT(tenant_id,module) DO UPDATE SET enabled=true,readiness='ready'",[key]);
+  await store.query("UPDATE tenants SET status='active' WHERE id=$1",[key]);
+  const user={email:address,subject:'registrar',memberships:[{tenant_id:key,country:'GH',role:'school_owner'}]};
+  assert.equal((await snapshot(store,user)).deployments.find(d=>d.id===placement.id)?.portal_url,'https://higher.example.test');
+  const change={educationSector:'k12' as const,type:'Secondary school',reason:'Verified school registration',expectedRevision:info.revision};
+  await assert.rejects(()=>classifyTenant(store,user,key,change),/access/);
+  await classifyTenant(store,owner,key,change);
+  await assert.rejects(()=>classifyTenant(store,owner,key,change),/changed/);
+  assert.equal((await integration(request(basic),store,key,'snapshot')).grants[0].readiness,'pending');
+  await assert.rejects(()=>integration(request(higher,'POST',{module:'SIS',revision:5,state:'ready'}),store,key,'readiness'),/scope/);
+  assert.equal((await one(store,"SELECT payload FROM jobs WHERE key LIKE $1",['removed:'+key+':%']))!.payload.deploymentId,placement.id);
+  await savePlacement(store,owner,'GH',placementSchema.parse({regionId:'demo-region',educationSector:'higher',label:'Replacement higher system',portalUrl:'https://replacement.example.test',confirmSwitch:true}));
+  const {deploymentIdentity}=await import('../server/integration-operations');
+  await assert.rejects(()=>deploymentIdentity(store,request(higher),placement.id),/scope/);
+  const identity=await deploymentIdentity(store,request(basic),'gh-sms');
+  assert.equal(identity.educationSector,'k12');
+});
+
+test('school search, totals, late directory pages and detail lookup work beyond 500 schools',async()=>{
+  const {directory,directoryFilter}=await import('../server/directories');
+  await store.query(`INSERT INTO tenants(id,country,name,email,status,education_sector)
+    SELECT 'volume-school-'||lpad(n::text,3,'0'),'GH','Volume School '||n,'office@example.test','pending','higher' FROM generate_series(1,501) n`);
+  const view=await snapshot(store,owner,'GH');
+  const count=await one(store,"SELECT count(*)::int AS schools FROM tenants WHERE country='GH'");
+  assert.equal(view.totals.schools,count!.schools);assert.equal(view.totals.byCountry.GH,count!.schools);
+  const filter=directoryFilter.parse({country:'GH',search:'Volume School ',sector:'higher',limit:500});
+  const first=await directory(store,owner,'schools',filter),last=await directory(store,owner,'schools',{...filter,offset:500});
+  assert.equal(first.rows.length,500);assert.equal(first.hasMore,true);assert.equal(last.rows.length,1);
+  assert.equal((await snapshot(store,owner,'GH',last.rows[0].id)).tenants[0].id,last.rows[0].id);
+  assert.equal((await directory(store,ngFinance,'schools',filter)).rows.length,0);
+});
+
+test('reminder batches continue past 400, catch up after downtime and deduplicate retries',async()=>{
+  const {schedule}=await import('../server/worker');
+  await store.query(`INSERT INTO invoices(id,tenant_id,country,agreement_id,currency,amount,state,number,period,service_end,due_on,snapshot)
+    SELECT 'batch-inv-'||n,a.tenant_id,a.country,a.id,'GHS',100,'open','BATCH-'||n,DATE '2000-01-01'+n,DATE '2002-01-01',CURRENT_DATE-1,'{}'
+    FROM generate_series(1,401) n CROSS JOIN (SELECT * FROM agreements WHERE country='GH' LIMIT 1) a`);
+  await schedule(store);await schedule(store);await schedule(store);
+  const jobs=await one(store,"SELECT count(*)::int AS queued FROM jobs WHERE key LIKE 'reminder:batch-inv-%'");
+  assert.equal(jobs!.queued,401);
+});

@@ -17,10 +17,10 @@ export const intakeDocuments = z.array(z.object({
   type:z.enum(media), data:z.string().min(1).max(2_800_000),
 })).max(5).refine(files=>files.reduce((sum,file)=>sum+Buffer.byteLength(file.data,'base64'),0)<=2*1024*1024,'Application documents must total 2 MB or less.');
 export const intakeRecoverySchema = z.object({country,email});
-const name = /^(name|legalName|type|city|address|contactName|phone|website|enrolment|modules|campusCount|campus(?:Name|Address)(?:[0-9]|[12][0-9]))$/;
+const name = /^(name|legalName|type|educationSector|city|address|contactName|phone|website|enrolment|modules|campusCount|campus(?:Name|Address)(?:[0-9]|[12][0-9]))$/;
 export const draftSchema = intakeRecoverySchema.extend({
   token:linkSchema.shape.token.optional(),
-  fields:z.record(z.string().regex(name),z.union([z.string().max(500),z.array(z.string().max(60)).max(4)])).refine(fields=>Object.keys(fields).length<=72),
+  fields:z.record(z.string().regex(name),z.union([z.string().max(500),z.array(z.string().max(60)).max(4)])).refine(fields=>Object.keys(fields).length<=73),
 });
 
 export function publicLink(path:string) {

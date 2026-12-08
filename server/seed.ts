@@ -55,11 +55,11 @@ export async function seed(store: Store, withDemo: boolean) {
       const tenant = 'demo-school-'+(index+1);
       const application = 'demo-accepted-'+(index+1);
       const email = 'school'+(index+1)+'@example.test';
-      const profile = { city:entry.city, address:entry.city, contactName:entry.person, type:entry.type, enrolment:240+index*45, modules:['SIS','LMS'], campuses:[{name:'Main campus',address:entry.city}] };
+      const profile = { city:entry.city, address:entry.city, contactName:entry.person, type:entry.type, educationSector:'k12', enrolment:240+index*45, modules:['SIS','LMS'], campuses:[{name:'Main campus',address:entry.city}] };
       await db.query(`INSERT INTO applications(id,country,name,email,status,profile,verified_at,terms_version,created_at)
         VALUES($1,$2,$3,$4,'approved',$5,now(),'1',now()-($6::int * interval '1 day'))`,[application,entry.country,entry.name,email,json(profile),3+index*4]);
-      await db.query(`INSERT INTO tenants(id,country,application_id,deployment_id,name,email,status,profile,hold,access_until,grace_until,created_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()-($12::int * interval '1 day'))`,
+      await db.query(`INSERT INTO tenants(id,country,application_id,deployment_id,education_sector,name,email,status,profile,hold,access_until,grace_until,created_at)
+        VALUES($1,$2,$3,$4,'k12',$5,$6,$7,$8,$9,$10,$11,now()-($12::int * interval '1 day'))`,
         [tenant,entry.country,application,entry.country.toLowerCase()+'-sms',entry.name,email,entry.state,json(profile),
           entry.state==='suspended'?'Account review':null,
           addDays(today(),entry.state==='grace'?-2:30),entry.state==='grace'?addDays(today(),5):null,3+index*4]);

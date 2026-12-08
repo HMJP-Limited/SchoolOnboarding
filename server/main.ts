@@ -26,11 +26,12 @@ import { applicantLogin, applicantAccounts, applicantProfile, saveApplicantProfi
 import { startWorker } from './worker';
 import { importSettlements,reviewSettlement,settlementImport,settlementReview,settlements } from './settlements';
 import { saveSupportRule,supportRule,supportRules } from './support-routing';
+import { directory,directoryFilter,directoryKinds } from './directories';
 import { readiness } from './health';
 import { draftSchema,intakeDelivery,intakeRecoverySchema,intakeStatus,linkSchema,readIntakeDraft,recoverIntake,resendIntakeAsOperator,saveIntakeDraft } from './intake';
 import { inviteTeam,manageMember,memberActionSchema,teamInviteSchema,teamMembers } from './team';
 import { merchantAccountSchema,paymentRuleSchema,paymentRouting,saveMerchantAccount,savePaymentRule } from './payment-routing';
-import { hostingCatalog,hostingRegionSchema,placementSchema,savePlacement,saveRegion } from './hosting';
+import { classifyTenant,classificationSchema,hostingCatalog,hostingRegionSchema,placementSchema,savePlacement,saveRegion } from './hosting';
 import { deliveryFilters,deliveryHistory,deploymentIdentity,integrationOverview,issueCredentialSchema,issueDeploymentCredential,queueTestWebhook,replayDelivery,revokeDeploymentCredential } from './integration-operations';
 
 let store:Store;
@@ -175,6 +176,7 @@ async function handle(req:Request,res:Response) {
     if(method==='POST'&&key==='rules'&&action&&next==='test')return testPaymentRoute(store,user,action,z.object({email:z.email()}).parse(req.body).email);
     if(method==='POST'&&key==='rules')return savePaymentRule(store,user,paymentRuleSchema.parse(req.body),action);
   }
+  if(area==='tenants'&&key&&action==='classification'&&method==='POST')return classifyTenant(store,user,key,classificationSchema.parse(req.body));
   if(area==='hosting'){
     if(method==='GET'&&!key)return hostingCatalog(store,user);
     if(method==='POST'&&key==='regions')return saveRegion(store,user,hostingRegionSchema.parse(req.body),action);
@@ -244,18 +246,19 @@ async function handle(req:Request,res:Response) {
   if(area==='support-content'&&method==='GET')return contentList(store,user,url.searchParams.get('country')?countrySchema.parse(url.searchParams.get('country')):undefined);
   if(area==='support-content'&&method==='POST')return saveContent(store,user,contentSchema.parse(req.body));
   if(area==='tickets'&&!key&&method==='GET')return searchTickets(store,user,searchSchema.parse(Object.fromEntries(url.searchParams)));
-  if(area==='dashboard' && method==='GET') return snapshot(store,user,url.searchParams.get('country')?countrySchema.parse(url.searchParams.get('country')):undefined);
+  if(area==='directory'&&key&&method==='GET')return directory(store,user,z.enum(directoryKinds).parse(key),directoryFilter.parse(Object.fromEntries(url.searchParams)));
+  if(area==='dashboard' && method==='GET') return snapshot(store,user,url.searchParams.get('country')?countrySchema.parse(url.searchParams.get('country')):undefined,url.searchParams.get('school')||undefined);
   if(area==='invite' && method==='POST') return redeemInvite(store,user,z.object({token:short}).parse(req.body).token);
   if(area==='countries'&&key&&method==='GET'){
     const country=countrySchema.parse(key);
     requireRole(user,['ops','finance','support'],country);
     const market=await one(store,'SELECT * FROM countries WHERE code=$1',[country]);
     if(!market)throw new NotFoundException('Country not found.');
-    const placement=await one(store,'SELECT id,label,region,hosting_region_id FROM deployments WHERE country=$1',[country]);
+    const placements=(await store.query('SELECT id,label,region,hosting_region_id,education_sector FROM deployments WHERE country=$1 ORDER BY education_sector',[country])).rows;
     const counts=await one(store,`SELECT (SELECT COUNT(*)::int FROM tenants WHERE country=$1) AS schools,
       (SELECT COUNT(*)::int FROM applications WHERE country=$1 AND status IN ('submitted','needs_info')) AS applications,
       (SELECT COUNT(*)::int FROM routes WHERE country=$1 AND enabled) AS rules`,[country]);
-    return {market:{...market,config:{...market.config,pilotEmails:can(user,[])?market.config.pilotEmails:undefined}},placement,counts};
+    return {market:{...market,config:{...market.config,pilotEmails:can(user,[])?market.config.pilotEmails:undefined}},placement:placements.find(p=>p.education_sector==='k12'),placements,counts};
   }
   if(area==='countries'&&method==='POST'){
     const market=marketSchema.parse(req.body);

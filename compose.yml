@@ -7,7 +7,7 @@ services:
       PORTAL_DOMAIN: ${PORTAL_DOMAIN:?Set PORTAL_DOMAIN}
       AUTH_DOMAIN: ${AUTH_DOMAIN:?Set AUTH_DOMAIN}
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${SCHOOLOPS_DEPLOY_DIR:-./deploy}/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
@@ -51,8 +51,8 @@ services:
       KC_HOSTNAME: https://${AUTH_DOMAIN:?Set AUTH_DOMAIN}
       PORTAL_DOMAIN: ${PORTAL_DOMAIN:?Set PORTAL_DOMAIN}
     volumes:
-      - ./deploy/keycloak-realm.json:/opt/keycloak/data/import/schoolops-realm.json:ro
-      - ./deploy/themes/schoolops:/opt/keycloak/themes/schoolops:ro
+      - ${SCHOOLOPS_DEPLOY_DIR:-./deploy}/keycloak-realm.json:/opt/keycloak/data/import/schoolops-realm.json:ro
+      - ${SCHOOLOPS_DEPLOY_DIR:-./deploy}/themes/schoolops:/opt/keycloak/themes/schoolops:ro
 volumes:
   caddy_data: {}
   caddy_config: {}

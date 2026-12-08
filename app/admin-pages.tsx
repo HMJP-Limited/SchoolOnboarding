@@ -1,4 +1,5 @@
 'use client';
+import { educationSectors, sectorName, type EducationSector } from '../shared/education';
 import Link from 'next/link';
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -66,15 +67,15 @@ export function CountriesPage({data,code,run}:{data:Item;code?:string;run:Run}){
         {options(['draft','pilot','open','paused']).map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>
     </div>
     <div className="market-grid admin-space">{rows.map((market:Item)=>{
-      const deployment=data.deployments.find((d:Item)=>d.country===market.code);
-      const schools=data.tenants.filter((t:Item)=>t.country===market.code).length;
+      const placements=data.deployments.filter((d:Item)=>d.country===market.code);
+      const schools=data.totals.byCountry[market.code]||0;
       return <section className="card country-card" key={market.code}>
         <div className="country-card-top"><span className="market-flag">{flag(market.code)}</span>
           <div><h2>{market.name}</h2><p>{market.code} · {market.config.timezone}</p></div><Badge value={market.state}/></div>
         <div className="country-details"><div className="attribute"><small>Schools</small><strong>{schools}</strong></div>
           <div className="attribute"><small>Default currency</small><strong>{market.config.defaultCurrency}</strong></div>
           <div className="attribute"><small>Accepted currencies</small><strong>{market.config.currencies.join(', ')}</strong></div>
-          <div className="attribute"><small>Hosting region</small><strong>{deployment?.region||'Unassigned'}</strong></div>
+          <div className="attribute"><small>Hosting region</small><strong>{placements.map((p:Item)=>sectorName(p.education_sector)+' · '+p.region).join(', ')||'Unassigned'}</strong></div>
         </div>
         <Link href={'/countries/'+slug(market.code)} className="button secondary">
           {data.actor.owner?'Manage country':'View country'}<ArrowRight size={15}/>
@@ -149,11 +150,11 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
       <aside className="admin-stack">
         {market&&<Panel name="Country overview"><Summary items={[
           ['Country code',market.code],['Schools',details?.counts.schools||0],['Applications to review',details?.counts.applications||0],
-          ['Enabled payment rules',details?.counts.rules||0],['Hosting region',details?.placement?.region||'Unassigned'],
+          ['Enabled payment rules',details?.counts.rules||0],['Hosting region',details?.placements?.map((p:Item)=>sectorName(p.education_sector)+' · '+p.region).join(', ')||'Unassigned'],
         ]}/></Panel>}
         <Panel name={market?'Related configuration':'After setup'}>
           <div className="admin-links">
-            {market?<><Link href={'/hosting/placements/'+slug(market.code)}><Server size={16}/>Hosting placement<ArrowRight size={15}/></Link>
+            {market?<>{educationSectors.map(sector=><Link key={sector} href={'/hosting/placements/'+slug(market.code)+'/'+sector}><Server size={16}/>{sectorName(sector)} hosting<ArrowRight size={15}/></Link>)}
               {owner&&<Link href={'/payment-routing?country='+slug(market.code)+'&tab=rules'}><CreditCard size={16}/>Payment routing<ArrowRight size={15}/></Link>}</>:
               <p>Save the country to assign a hosting region and add checkout rules.</p>}
           </div>
@@ -375,19 +376,23 @@ export function HostingPage({data,path,run,country}:{data:Item;path:string[];run
   const {data:catalog,error,refresh}=useApi('/v1/hosting');
   if(!catalog)return <><Header name="Hosting" description="Manage approved regions and country deployments."/><Empty text={error||'Loading hosting…'}/></>;
   if(path[0]==='regions'&&path[1]&&data.actor.owner)return <RegionEditor key={path[1]} id={path[1]} catalog={catalog} run={run} refresh={refresh}/>;
-  if(path[0]==='placements'&&path[1])return <PlacementEditor key={path[1]} code={path[1]} catalog={catalog} run={run} refresh={refresh} owner={data.actor.owner}/>;
+  if(path[0]==='placements'&&path[1]){
+    const sector=path[2]||'k12';
+    if(!educationSectors.includes(sector as EducationSector))return <Empty text="Unknown education system."/>;
+    return <PlacementEditor key={path.join('/')} sector={sector as EducationSector} code={path[1]} catalog={catalog} run={run} refresh={refresh} owner={data.actor.owner}/>;
+  }
   const assignments=catalog.countries.filter((c:Item)=>!country||c.code===country);
   return <>
-    <Header name="Hosting" description="Manage the region catalog and assign a school management deployment to each country.">
+    <Header name="Hosting" description="Manage the region catalog and assign deployments by country and education system.">
       {data.actor.owner&&<NewLink href="/hosting/regions/new">Add hosting region</NewLink>}
     </Header>
-    <Panel name="Country placements" description="Each country retains its own school management deployment identity.">
-      {assignments.length?<Table head={['Country','Region','Deployment','Schools','Status','']}>{assignments.map((c:Item)=>{
-        const configured=catalog.placements.find((p:Item)=>p.country===c.code);
-        return <tr key={c.code}><td><Country code={c.code} name={c.name}/></td><td>{configured?.region_name||'Unassigned'}</td>
+    <Panel name="Country placements" description="Manage separate integrations for basic and secondary schools and higher institutions.">
+      {assignments.length?<Table head={['Country','Education system','Region','Deployment','Schools','Status','']}>{assignments.flatMap((c:Item)=>educationSectors.map(sector=>{
+        const configured=catalog.placements.find((p:Item)=>p.country===c.code&&p.education_sector===sector);
+        return <tr key={c.code+sector}><td><Country code={c.code} name={c.name}/></td><td>{sectorName(sector)}</td><td>{configured?.region_name||'Unassigned'}</td>
           <td>{configured?.label||'—'}</td><td>{configured?.schools??0}</td><td><Badge value={configured?.region_state||'unassigned'}/></td>
-          <td><Link href={'/hosting/placements/'+slug(c.code)} className="button secondary small">{configured?.hosting_region_id?'Manage placement':'Assign region'}</Link></td></tr>;
-      })}</Table>:<Empty text="No countries are visible in this view."/>}
+          <td><Link href={'/hosting/placements/'+slug(c.code)+'/'+sector} className="button secondary small">{configured?.hosting_region_id?'Manage placement':'Assign region'}</Link></td></tr>;
+      }))}</Table>:<Empty text="No countries are visible in this view."/>}
     </Panel>
     <div className="admin-space"><Panel name="Hosting regions" description="Register a provider and location before routing a country to its infrastructure.">
       {catalog.regions.length?<Table head={['Region','Provider','Location','Countries','State','']}>{catalog.regions.map((r:Item)=><tr key={r.id}>
@@ -425,30 +430,30 @@ function RegionEditor({id,catalog,run,refresh}:{id:string;catalog:Item;run:Run;r
       ]}/></Panel>
       <Save busy={busy} caption={creating?'Create region':'Save region'} back="/hosting"/>
     </form><aside><Panel name="Assigned countries"><div className="admin-links">
-      {catalog.placements.filter((p:Item)=>p.hosting_region_id===id).map((p:Item)=><Link key={p.id} href={'/hosting/placements/'+slug(p.country)}><Country code={p.country}/><span>{p.label}</span><ArrowRight size={15}/></Link>)}
+      {catalog.placements.filter((p:Item)=>p.hosting_region_id===id).map((p:Item)=><Link key={p.id} href={'/hosting/placements/'+slug(p.country)+'/'+p.education_sector}><Country code={p.country}/><span>{p.label}</span><ArrowRight size={15}/></Link>)}
       {!catalog.placements.some((p:Item)=>p.hosting_region_id===id)&&<p>No countries assigned.</p>}
     </div></Panel></aside></div></>;
 }
-function PlacementEditor({code,catalog,run,refresh,owner}:{code:string;catalog:Item;run:Run;refresh:()=>void;owner:boolean}){
+function PlacementEditor({code,sector,catalog,run,refresh,owner}:{code:string;sector:EducationSector;catalog:Item;run:Run;refresh:()=>void;owner:boolean}){
   const market=catalog.countries.find((c:Item)=>c.code===code);
-  const placement=catalog.placements.find((p:Item)=>p.country===code);
+  const placement=catalog.placements.find((p:Item)=>p.country===code&&p.education_sector===sector);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   if(!market)return <Empty text="Country not found in your hosting scope."/>;
   const regions=catalog.regions.filter((r:Item)=>r.state==='active'||r.id===placement?.hosting_region_id);
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=toObject(e.currentTarget);
     setBusy(true);setError('');
-    try{await run('/v1/hosting/placements/'+slug(code),{...form,confirmSwitch:Boolean(form.confirmSwitch),disableLegacy:Boolean(form.disableLegacy)},'Country routing saved.');refresh();}
+    try{await run('/v1/hosting/placements/'+slug(code),{...form,educationSector:sector,confirmSwitch:Boolean(form.confirmSwitch),disableLegacy:Boolean(form.disableLegacy)},'Country routing saved.');refresh();}
     catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
-  return <><Header name={market.name+' hosting'} description="Choose the region and the existing school management endpoints for this country." back={['/hosting','Hosting']}/>
+  return <><Header name={market.name+' · '+sectorName(sector)} description="Choose the region and the existing school management endpoints for this country." back={['/hosting','Hosting']}/>
     <div className="admin-editor"><form className="admin-stack" onSubmit={submit}>
       <FormFeedback error={error}/>
       <fieldset className="plain-fieldset" disabled={!owner}>
         <Panel name="Placement" description="Select the region already approved for this deployment.">
           <Grid fields={[
             field('regionId','Hosting region',placement?.hosting_region_id||'',{required:true,options:[{value:'',label:'Select a hosting region'},...regions.map((r:Item)=>({value:r.id,label:r.name+' · '+r.provider}))]}),
-            field('label','Deployment name',placement?.label||market.name+' SMS',{required:true}),
+            field('label','Deployment name',placement?.label||market.name+' '+sectorName(sector),{required:true}),
             field('portalUrl','School management portal URL',placement?.portal_url,{type:'url',full:true,hint:'Schools use this endpoint to open their modules.'}),
           ]}/>
           {!regions.length&&owner&&<div className="padded"><Link href="/hosting/regions/new" className="button secondary">Register an active region</Link></div>}
@@ -458,12 +463,12 @@ function PlacementEditor({code,catalog,run,refresh,owner}:{code:string;catalog:I
             field('webhookUrl','Webhook destination URL',placement?.webhook_url,{type:'url',full:true,hint:'Use a host approved for integration deliveries.'}),
             field('signingSecret','New webhook signing secret','',{type:'password',hint:'At least 32 characters. Leave blank to retain the saved secret.'}),
             field('signingRef','Webhook signing environment reference',placement?.signingRef),
-            field('credentialRef','Legacy bearer environment reference',placement?.credentialRef,{full:true,hint:'Use scoped credentials from Integrations for new consumers.'}),
-            field('disableLegacy','Disable the legacy bearer credential',false,{type:'checkbox',full:true,hint:'Enable this after all callers have moved to scoped credentials.'}),
+            ...(sector==='k12'?[field('credentialRef','Legacy bearer environment reference',placement?.credentialRef,{full:true,hint:'Use scoped credentials from Integrations for new consumers.'}),
+            field('disableLegacy','Disable the legacy bearer credential',false,{type:'checkbox',full:true,hint:'Enable this after all callers have moved to scoped credentials.'})]:[]),
           ]}/>
         </Panel>
         {!!placement?.schools&&<div className="card padded"><Control field={field('confirmSwitch','I have prepared the target deployment for existing schools',false,
-          {type:'checkbox',hint:'Required when changing the assigned region or an endpoint. This switches configuration for the country.'})}/></div>}
+          {type:'checkbox',hint:'A move clears module readiness and revokes existing service credentials for this system. Issue new credentials to the destination.'})}/></div>}
       </fieldset>
       {owner&&<Save busy={busy||!regions.length} caption="Save country routing" back="/hosting"/>}
     </form><aside className="admin-stack"><Panel name="Deployment summary"><Summary items={[
@@ -491,13 +496,13 @@ export function IntegrationsPage({data,path,country,run}:{data:Item;path:string[
     <Header name={placement?placement.label:'Integrations'}
       description={placement?'Manage this deployment’s service access and webhook deliveries.':'Manage school management connections and monitor signed webhook deliveries.'}
       back={placement?['/integrations','Integrations']:undefined}>
-      {placement&&<Link className="button secondary" href={'/hosting/placements/'+slug(placement.country)}><Server size={16}/>Hosting settings</Link>}
+      {placement&&<Link className="button secondary" href={'/hosting/placements/'+slug(placement.country)+'/'+placement.education_sector}><Server size={16}/>Hosting settings</Link>}
       {!placement&&<Link className="button secondary" href="/hosting"><Server size={16}/>Hosting</Link>}
     </Header>
     {placement?<DeploymentTools key={placement.id} placement={placement} credentials={info.credentials} owner={data.actor.owner} run={run} refresh={refresh}/>:
       <div className="market-grid">{info.placements.map((p:Item)=><section className="card country-card" key={p.id}><div className="country-card-top">
         <span className={'metric-icon '+flagColor(p.country)}><Webhook size={18}/></span>
-        <div><h2>{p.label}</h2><p>{p.country} · {p.region_name||'Unassigned hosting'}</p></div><Badge value={p.webhook_url?'configured':'unconfigured'}/>
+        <div><h2>{p.label}</h2><p>{p.country} · {sectorName(p.education_sector)} · {p.region_name||'Unassigned hosting'}</p></div><Badge value={p.webhook_url?'configured':'unconfigured'}/>
       </div>
       <div className="country-details"><div className="attribute"><small>Deployment ID</small><strong>{p.id}</strong></div>
         <div className="attribute"><small>School assignments</small><strong>{p.schools}</strong></div></div>

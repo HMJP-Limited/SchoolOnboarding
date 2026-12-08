@@ -47,17 +47,17 @@ export async function handleMcp(store:Store,request:Request,response:Response) {
   }
   server.registerTool('list_schools',{description:'Find school tenants in your authorized markets.',inputSchema:{country,query,limit},annotations:readOnly},
     input=>run('list_schools',input.country,async()=>{
-      const rows=await store.query(`SELECT id,country,name,status,hold,access_until,grace_until,deployment_id FROM tenants
+      const rows=await store.query(`SELECT id,country,name,status,hold,access_until,grace_until,deployment_id,education_sector FROM tenants
         WHERE ($1::boolean OR country=ANY($2::text[])) AND ($3::text IS NULL OR country=$3) AND ($4='' OR name ILIKE '%'||$4||'%')
         ORDER BY name,id LIMIT $5`,[...authorize(input.country),input.query||'',input.limit]);
-      return rows.rows.map(row=>({id:row.id,name:row.name,country:row.country,status:schoolStatus(row),deployment:row.deployment_id}));
+      return rows.rows.map(row=>({id:row.id,name:row.name,country:row.country,status:schoolStatus(row),educationSector:row.education_sector,deployment:row.deployment_id}));
     }));
   server.registerTool('get_tenant_status',{description:'Read a school’s status and module readiness.',inputSchema:{tenantId:key},annotations:readOnly},
     input=>run('get_tenant_status',undefined,async()=>{
       const tenant=await getTenant(store,input.tenantId);
       requireRole(actor,['ops','finance','support'],tenant.country);
       const grants=await store.query('SELECT module,enabled,readiness FROM grants WHERE tenant_id=$1',[tenant.id]);
-      return {tenantId:tenant.id,name:tenant.name,country:tenant.country,status:schoolStatus(tenant),accessUntil:tenant.access_until,modules:grants.rows};
+      return {tenantId:tenant.id,name:tenant.name,country:tenant.country,status:schoolStatus(tenant),educationSector:tenant.education_sector,deployment:tenant.deployment_id,accessUntil:tenant.access_until,modules:grants.rows};
     }));
   server.registerTool('list_overdue_invoices',{description:'Read overdue balances in their original currencies.',inputSchema:{country,limit},annotations:readOnly},
     input=>run('list_overdue_invoices',input.country,async()=>{

@@ -3,9 +3,11 @@ import { timingSafeEqual } from 'node:crypto';
 import { webhookSignature } from '../server/events';
 import { countryCode } from '../server/policy';
 
-type Decision={tenantId:string;country:string;allowed:boolean;revision:number;expiresAt:string;reason:string};
+type Decision={tenantId:string;country:string;educationSector:string;allowed:boolean;revision:number;expiresAt:string;reason:string};
 const country=process.env.REFERENCE_COUNTRY||'NG';
-const deploymentId=process.env.REFERENCE_DEPLOYMENT_ID||country.toLowerCase()+'-sms';
+const sector=process.env.REFERENCE_EDUCATION_SECTOR||'k12';
+if(!['k12','higher'].includes(sector))throw new Error('Select k12 or higher for the reference education system.');
+const deploymentId=process.env.REFERENCE_DEPLOYMENT_ID||country.toLowerCase()+(sector==='k12'?'-sms':'-higher');
 const service=process.env.REFERENCE_SMS_TOKEN;
 const signing=process.env.REFERENCE_SIGNING_SECRET;
 const api=(process.env.REFERENCE_PORTAL_API||'http://127.0.0.1:4000/api/v1').replace(/\/$/,'');
@@ -21,10 +23,10 @@ async function decision(tenant:string,module:string,campusId:string|null,existin
       method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+service},
       body:JSON.stringify({module,campusId:campusId||undefined}),signal:AbortSignal.timeout(3000),
     });
-    if(!response.ok && response.status<500) return {allowed:false,reason:'tenant_not_authorized'};
+    if(!response.ok && response.status<500){cache.delete(key);return {allowed:false,reason:'tenant_not_authorized'};}
     if(!response.ok) throw new Error('Portal unavailable');
     const fresh=await response.json() as Decision;
-    if(fresh.country!==country || fresh.revision<(revisions.get(tenant)||0)) return {allowed:false,reason:'tenant_state_changed'};
+    if(fresh.country!==country || fresh.educationSector!==sector || fresh.revision<(revisions.get(tenant)||0)){cache.delete(key);return {allowed:false,reason:'tenant_state_changed'};}
     if(cache.size>=10000) cache.clear();
     cache.set(key,fresh);
     return fresh;
@@ -38,7 +40,7 @@ const server=createServer(async(req,res)=>{
   const send=(status:number,value:unknown)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(value));};
   try {
     const url=new URL(req.url||'/','http://localhost');
-    if(req.method==='GET' && url.pathname==='/health') return send(200,{country});
+    if(req.method==='GET' && url.pathname==='/health') return send(200,{country,educationSector:sector});
     if(req.method==='POST' && url.pathname==='/events') {
       const chunks:Buffer[]=[];let bytes=0;
       for await(const chunk of req) {
@@ -53,7 +55,7 @@ const server=createServer(async(req,res)=>{
       if(!/^\d+$/.test(timestamp)||Math.abs(Date.now()/1000-Number(timestamp))>300||
           supplied.length!==expected.length||!timingSafeEqual(supplied,expected)) return send(403,{error:'Invalid signature'});
       const event=JSON.parse(raw);
-      if(event.country!==country || event.deploymentId!==deploymentId) return send(403,{error:'Event outside scope'});
+      if(event.country!==country || event.deploymentId!==deploymentId||(event.educationSector||'k12')!==sector) return send(403,{error:'Event outside scope'});
       if(event.type==='integration.test')return send(200,{received:true,type:event.type});
       if(typeof event.tenantId!=='string'||!Number.isInteger(event.revision))return send(400,{error:'Invalid tenant event'});
       if(event.revision>(revisions.get(event.tenantId)||0)) {

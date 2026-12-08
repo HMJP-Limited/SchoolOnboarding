@@ -6,6 +6,8 @@ import { Activity, ArrowRight, ArrowUpRight, Bell, Building2, Check, ChevronDown
 import { actions } from './actions';
 import { useBrand } from './branding';
 import { api, Avatar, Badge, Brand, Country, date, download, Empty, Export, flag, Go, LinkButton, Modal, SearchField, Table, title, type Item, type ModalData } from './components';
+import { exportRows,useDirectory } from './directory';
+import { educationSectors,sectorName } from '../shared/education';
 import { WorkspaceShell } from './workspace-shell';
 import { ApplicantWorkspace } from './applicant-workspace';
 import { Apply, ApplicationStatus, Confirm, InterswitchCheckout, PublicShell, SignIn } from './public';
@@ -65,11 +67,13 @@ export default function Portal() {
   useEffect(()=>{setScope(country||'global');},[country,setScope]);
   const onboarding=pathname==='/onboarding'||pathname.startsWith('/onboarding/');
   const publicRoute=onboarding||['/apply','/application-status','/sign-in','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
+  const focusedSchool=pathname.startsWith('/schools/')?pathname.split('/')[2]:'';
   const reload=useCallback(async (market?:string)=>{
-    const result=await api('/v1/dashboard'+(market?'?country='+market:''));
+    const params=new URLSearchParams();if(market)params.set('country',market);if(focusedSchool)params.set('school',focusedSchool);
+    const result=await api('/v1/dashboard?'+params);
     if(!market)setAllCountries(result.countries);
     setData(result);setError('');
-  },[]);
+  },[focusedSchool]);
   useEffect(()=>{
     if(publicRoute){setData(undefined);setError('');setStatus(0);setProfile(false);setModal(undefined);return;}
     reload(country).catch(e=>{if(e.status===403&&e.message==='Applicant workspace only.'){router.replace('/onboarding');return;}setError(e.message);setStatus(e.status||0);});
@@ -105,24 +109,26 @@ export default function Portal() {
   const currentTenant=data.tenants.find((school:Item)=>school.id===pathname.split('/')[2]);
   const labels:Item[]=allCountries.length?allCountries:data.countries;
   const menu=operator?navigation.filter(item=>!['/payment-routing','/staff'].includes(item.href)||data.actor.owner):navigation.filter(item=>['/','/schools','/billing','/support'].includes(item.href));
-  const pending=data.applications.filter((r:Item)=>['submitted','needs_info'].includes(r.status));
-  const active=data.tenants.filter((t:Item)=>t.effectiveStatus==='active');
-  const openTickets=data.tickets.filter((r:Item)=>r.state!=='resolved');
+  const pending=data.reviewQueue;
   const countryName=(code:string)=>labels.find(m=>m.code===code)?.name||code;
-  const exports=()=>download('schools'+(country?'-'+country.toLowerCase():'')+'.csv',[
-    ['School','Country','Status','City','Created'],...data.tenants.map((t:Item)=>[t.name,t.country,t.effectiveStatus,t.profile?.city||'',date(t.created_at)]),
-  ]);
+  const exports=async()=>{
+    try{
+      const rows=await exportRows('schools',{country});
+      download('schools'+(country?'-'+country.toLowerCase():'')+'.csv',[
+        ['School','Country','Education system','Status','City','Created'],...rows.map(t=>[t.name,t.country,sectorName(t.education_sector),t.effectiveStatus,t.profile?.city||'',date(t.created_at)])]);
+    }catch(e){setToast((e as Error).message);}
+  };
   let view:ReactNode;
-  if(section==='/')view=operator?<Overview {...{data,pending,active,openTickets,countryName,controls,exports,router}} selectCountry={setCountry}/>:
+  if(section==='/')view=operator?<Overview {...{data,pending,countryName,controls,exports,router}} selectCountry={setCountry}/>:
     <><PageHead heading="School overview" body="Manage your school account, invoices, and support."/><div className="card"><CardHead title="Your schools"/>{!data.tenants.length?<Empty text="Accept a school invitation to see your account here."/>:data.tenants.map((school:Item)=><Link className="school-link" key={school.id} href={'/schools/'+school.id}><Avatar name={school.name} country={school.country}/><span><strong>{school.name}</strong><small>{countryName(school.country)}</small></span><Badge value={school.effectiveStatus}/><ChevronRight size={18}/></Link>)}</div></>;
-  else if(section==='/applications'&&operator)view=<><PageHead heading="Applications" body="Review and track school applications across your countries."><Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead><Applications data={data.applications} countryName={countryName} onOpen={controls.application}/></>;
+  else if(section==='/applications'&&operator)view=<><PageHead heading="Applications" body="Review and track school applications across your countries."><Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead><Applications data={data} country={country} countryName={countryName} onOpen={controls.application}/></>;
   else if(section==='/schools'&&pathname.split('/')[3]==='team')view=<TeamPage key={pathname} data={data} tenant={pathname.split('/')[2]} run={run} show={setModal}/>;
   else if(section==='/schools')view=pathname.split('/')[2]?(currentTenant?<SchoolDetails tenant={currentTenant} data={data} actions={controls} countryName={countryName}/>:<Empty text="No school found in the selected country."/>):
     <><PageHead heading={operator?'Schools':'My schools'} body={operator?'Manage school accounts, campuses, and activation.':'Manage your school profile and contacts.'}><Export onClick={exports}/>{data.actor.owner&&<button className="button primary" onClick={controls.group}><Plus size={17}/>Link school group</button>}</PageHead>
-      <Schools schools={data.tenants} countryName={countryName} groups={data.groups}/></>;
+      <Schools data={data} country={country} countryName={countryName} groups={data.groups}/></>;
   else if(section==='/settlements'&&operator)view=<Settlements data={data} show={setModal}/>;
   else if(pathname==='/support/routing'&&operator)view=<SupportRouting data={data} show={setModal}/>;
-  else if(section==='/billing')view=<Billing {...{data,countryName,run}} actions={controls} show={setModal}/>;
+  else if(section==='/billing')view=<Billing {...{data,country,countryName,run}} actions={controls} show={setModal}/>;
   else if(section==='/support')view=<Support {...{data,country,countryName,run}} actions={controls} ticketId={pathname.split('/')[2]} show={setModal}/>;
   else if(section==='/countries'&&operator)view=<CountriesPage data={data} code={pathname.split('/')[2]} run={run}/>;
   else if(section==='/integrations'&&operator)view=<>{data.actor.owner&&<HealthCard/>}<IntegrationsPage {...{data,country,run}} path={pathname.split('/').slice(2)}/></>;
@@ -134,7 +140,7 @@ export default function Portal() {
   else if(section==='/settings'&&operator)view=<Settings {...{data,run}} show={setModal} initialTab={query.get('tab')||undefined}/>;
   else view=<Empty text="This page is outside your account scope."/>;
   return <><WorkspaceShell home="/" label={operator?'OPERATIONS WORKSPACE':'SCHOOL WORKSPACE'} current={section} title={names[section]||'Portal'}
-    links={menu.map((item,index)=>({...item,divider:index===5,count:item.href==='/applications'?pending.length:0}))}
+    links={menu.map((item,index)=>({...item,divider:index===5,count:item.href==='/applications'?data.totals.review:0}))}
     footer={<><Link href="/support" className="help"><Headphones size={17}/><span>Support desk</span><ArrowUpRight size={14}/></Link>
         <div className="user-wrap">
           {profile&&<div className="profile-menu">{data.actor.demo?<><p>Demo access</p>
@@ -142,8 +148,8 @@ export default function Portal() {
           <button className="user-button" aria-expanded={profile} onClick={()=>setProfile(!profile)}><span className="user-avatar">{brandName(data.actor.email).slice(0,2).toUpperCase()}</span><span><strong>{brandName(data.actor.email)}</strong><small>{operator?'Company portal':'School portal'}</small></span><ChevronDown size={14}/></button>
         </div></>}
     actions={<><label className="market-select"><Globe2 size={15}/><select aria-label="Filter by country" value={country} onChange={event=>setCountry(event.target.value)}><option value="">All countries</option>{labels.map(c=><option key={c.code} value={c.code}>{flag(c.code)} {c.name}</option>)}</select><ChevronDown size={14}/></label>
-        <div className="notification-wrap"><button className="icon-button bell" aria-label="Notifications" aria-expanded={notifications} onClick={()=>setNotifications(!notifications)}><Bell size={19}/>{Boolean(pending.length)&&<span/>}</button>
-          {notifications&&<div className="notifications"><h3>Notifications</h3>{pending.length?<Link onClick={()=>setNotifications(false)} href="/applications">{pending.length} applications need review <ArrowRight size={15}/></Link>:<p>You’re all caught up.</p>}</div>}
+        <div className="notification-wrap"><button className="icon-button bell" aria-label="Notifications" aria-expanded={notifications} onClick={()=>setNotifications(!notifications)}><Bell size={19}/>{Boolean(data.totals.review)&&<span/>}</button>
+          {notifications&&<div className="notifications"><h3>Notifications</h3>{data.totals.review?<Link onClick={()=>setNotifications(false)} href="/applications">{data.totals.review} applications need review <ArrowRight size={15}/></Link>:<p>You’re all caught up.</p>}</div>}
         </div></>}>
     {error&&<p className="error">{error}</p>}{view}</WorkspaceShell>
     {modal&&<Modal data={modal} onClose={()=>setModal(undefined)}/>}
@@ -151,26 +157,26 @@ export default function Portal() {
   </>;
 }
 
-function Overview({data,pending,active,openTickets,countryName,controls,exports,router,selectCountry}:{
-  data:Item;pending:Item[];active:Item[];openTickets:Item[];countryName:(code:string)=>string;controls:Actions;exports:()=>void;router:ReturnType<typeof useRouter>;selectCountry:(code:string)=>void;
+function Overview({data,pending,countryName,controls,exports,router,selectCountry}:{
+  data:Item;pending:Item[];countryName:(code:string)=>string;controls:Actions;exports:()=>void;router:ReturnType<typeof useRouter>;selectCountry:(code:string)=>void;
 }) {
   const statistics=[
-    {title:'Total schools',count:data.tenants.length,caption:'Across your selected markets',icon:Building2,tone:'mint',href:'/schools'},
-    {title:'Applications to review',count:pending.length,caption:'Waiting for a decision',icon:ClipboardList,tone:'gold',href:'/applications'},
-    {title:'Active schools',count:active.length,caption:'With active subscriptions',icon:CircleCheck,tone:'violet',href:'/schools'},
-    {title:'Open support tickets',count:openTickets.length,caption:openTickets.filter(t=>t.priority!=='normal').length+' high priority',icon:Headphones,tone:'blue',href:'/support'},
+    {title:'Total schools',count:data.totals.schools,caption:'Across your selected markets',icon:Building2,tone:'mint',href:'/schools'},
+    {title:'Applications to review',count:data.totals.review,caption:'Waiting for a decision',icon:ClipboardList,tone:'gold',href:'/applications'},
+    {title:'Active schools',count:data.totals.byState.active||0,caption:'With active subscriptions',icon:CircleCheck,tone:'violet',href:'/schools'},
+    {title:'Open support tickets',count:data.totals.tickets,caption:data.totals.urgent+' high priority',icon:Headphones,tone:'blue',href:'/support'},
   ];
   const statuses=[{id:'active',name:'Active',tone:'active'},{id:'trialing',name:'Trial',tone:'trial'},{id:'grace',name:'Grace period',tone:'grace'},{id:'suspended',name:'Suspended',tone:'suspended'},{id:'pending',name:'Pending',tone:'pending'},{id:'expired',name:'Expired',tone:'suspended'},{id:'archived',name:'Archived',tone:'pending'}]
-    .map(x=>({...x,count:data.tenants.filter((t:Item)=>t.effectiveStatus===x.id).length}));
+    .map(x=>({...x,count:data.totals.byState[x.id]||0}));
   return <>
     <PageHead heading="Operations overview" body="Manage school onboarding, billing, and support across your markets."><Export onClick={exports}/><Link className="button primary" href="/apply"><Plus size={17}/>New application</Link></PageHead>
     <div className="stats">{statistics.map(item=><Link className="stat card" href={item.href} key={item.title}><div className="stat-top"><span className={'metric-icon '+item.tone}><item.icon size={19}/></span><ArrowUpRight className="stat-arrow" size={16}/></div><p>{item.title}</p><strong>{item.count.toLocaleString()}</strong><small>{item.caption}</small></Link>)}</div>
     <div className="overview-grid">
       <section className="card market-card"><CardHead title="Markets" description="Country onboarding and SMS deployments"><LinkButton onClick={()=>router.push('/countries')}>Manage countries</LinkButton></CardHead>
         {!data.countries.length?<Empty/>:data.countries.map((market:Item)=>{
-          const placement=data.deployments.find((x:Item)=>x.country===market.code);
-          const total=data.tenants.filter((school:Item)=>school.country===market.code).length;
-          return <button key={market.code} className="market-row" onClick={()=>selectCountry(market.code)}><span className="market-flag" aria-hidden="true">{flag(market.code)}</span><span className="market-name"><strong>{market.name}</strong><small>{placement?.label||'Deployment unassigned'}</small></span><span className="market-count"><strong>{total}</strong><small>{total===1?'school':'schools'}</small></span><Badge value={market.state}/><ChevronRight size={16}/></button>;
+          const placements=data.deployments.filter((x:Item)=>x.country===market.code);
+          const total=data.totals.byCountry[market.code]||0;
+          return <button key={market.code} className="market-row" onClick={()=>selectCountry(market.code)}><span className="market-flag" aria-hidden="true">{flag(market.code)}</span><span className="market-name"><strong>{market.name}</strong><small>{placements.map((p:Item)=>p.label).join(' · ')||'Deployment unassigned'}</small></span><span className="market-count"><strong>{total}</strong><small>{total===1?'school':'schools'}</small></span><Badge value={market.state}/><ChevronRight size={16}/></button>;
         })}
       </section>
       <section className="card distribution"><CardHead title="School status" description="Access across your selected markets"><span className="status-icon"><Activity size={18}/></span></CardHead>
@@ -197,17 +203,18 @@ function ApplicationRows({rows,countryName,onOpen,compact=false}:{rows:Item[];co
     {!compact&&<><td>{date(row.created_at)}</td><td>{row.owner||'Unassigned'}</td></>}<td><Go label={'Review '+row.name} onClick={()=>onOpen(row)}/></td>
   </tr>)}</Table>;
 }
-function Applications({data,countryName,onOpen}:{data:Item[];countryName:(code:string)=>string;onOpen:(row:Item)=>void}) {
+function Applications({data,country,countryName,onOpen}:{data:Item;country:string;countryName:(code:string)=>string;onOpen:(row:Item)=>void}) {
   const [filter,setFilter]=useState('all');
   const [search,setSearch]=useState('');
-  const rows=data.filter(row=>(filter==='all'||row.status===filter) && (row.name+' '+row.email).toLowerCase().includes(search.toLowerCase()));
+  const {rows,pager,error,loading}=useDirectory('applications',{country,search,status:filter==='all'?'':filter},data);
   return <section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search applications…"/><select aria-label="Application status" value={filter} onChange={event=>setFilter(event.target.value)}><option value="all">All statuses</option>{['submitted','needs_info','unverified','approved','rejected','withdrawn'].map(state=><option key={state} value={state}>{title(state)}</option>)}</select></div>
-    {rows.length?<ApplicationRows rows={rows} countryName={countryName} onOpen={onOpen}/>:<Empty text="No applications match these filters."/>}</section>;
+    {rows.length?<ApplicationRows rows={rows} countryName={countryName} onOpen={onOpen}/>:<Empty text={error||(loading?'Loading applications…':'No applications match these filters.')}/>} {pager}</section>;
 }
-function Schools({schools,countryName,groups}:{schools:Item[];countryName:(code:string)=>string;groups:Item[]}) {
+function Schools({data,country,countryName,groups}:{data:Item;country:string;countryName:(code:string)=>string;groups:Item[]}) {
   const [search,setSearch]=useState('');
   const [filter,setFilter]=useState('all');
-  const rows=schools.filter(row=>(filter==='all'||row.effectiveStatus===filter) && (row.name+' '+(row.profile?.city||'')).toLowerCase().includes(search.toLowerCase()));
-  return <section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search schools…"/><select aria-label="School status" value={filter} onChange={event=>setFilter(event.target.value)}><option value="all">All statuses</option>{['active','trialing','pending','grace','suspended','expired','archived'].map(state=><option key={state} value={state}>{title(state)}</option>)}</select></div>
-    {rows.length?<Table head={['School','Country','Status','School group','Created','']}>{rows.map(row=><tr key={row.id}><td><Link href={'/schools/'+row.id} className="record"><Avatar name={row.name} country={row.country}/><span><strong>{row.name}</strong><small>{row.profile?.city||'School account'}</small></span></Link></td><td><Country code={row.country} name={countryName(row.country)}/></td><td><Badge value={row.effectiveStatus}/></td><td>{groups.find(g=>g.id===row.group_id)?.name||'—'}</td><td>{date(row.created_at)}</td><td><Link href={'/schools/'+row.id} className="icon-button" aria-label={'Open '+row.name}><ChevronRight size={17}/></Link></td></tr>)}</Table>:<Empty text="No schools match these filters."/>}</section>;
+  const [sector,setSector]=useState('');
+  const {rows,pager,error,loading}=useDirectory('schools',{country,search,status:filter==='all'?'':filter,sector},data);
+  return <section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search schools…"/><select aria-label="Education system" value={sector} onChange={e=>setSector(e.target.value)}><option value="">All education systems</option>{educationSectors.map(s=><option key={s} value={s}>{sectorName(s)}</option>)}<option value="unclassified">Classification required</option></select><select aria-label="School status" value={filter} onChange={event=>setFilter(event.target.value)}><option value="all">All statuses</option>{['active','trialing','pending','grace','suspended','expired','archived'].map(state=><option key={state} value={state}>{title(state)}</option>)}</select></div>
+    {rows.length?<Table head={['School','Country','Status','School group','Created','']}>{rows.map(row=><tr key={row.id}><td><Link href={'/schools/'+row.id} className="record"><Avatar name={row.name} country={row.country}/><span><strong>{row.name}</strong><small>{sectorName(row.education_sector)}{row.profile?.city?' · '+row.profile.city:''}</small></span></Link></td><td><Country code={row.country} name={countryName(row.country)}/></td><td><Badge value={row.effectiveStatus}/></td><td>{groups.find(g=>g.id===row.group_id)?.name||'—'}</td><td>{date(row.created_at)}</td><td><Link href={'/schools/'+row.id} className="icon-button" aria-label={'Open '+row.name}><ChevronRight size={17}/></Link></td></tr>)}</Table>:<Empty text={error||(loading?'Loading schools…':'No schools match these filters.')}/>} {pager}</section>;
 }

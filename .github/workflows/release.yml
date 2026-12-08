@@ -37,13 +37,20 @@ jobs:
     needs: build
     environment: ${{ inputs.target }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - run: |
           set -euo pipefail
           umask 077
           mkdir -p "$RUNNER_TEMP/school-ssh"
           printf '%s\n' "$PRIVATE_KEY" > "$RUNNER_TEMP/school-ssh/key"
           printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/school-ssh/hosts"
-          ssh -i "$RUNNER_TEMP/school-ssh/key" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/school-ssh/hosts" -- "$DEPLOY_TARGET" "cd /srv/schoolops && ./deploy/release.sh '$IMAGE'"
+          revision=$(git rev-parse HEAD)
+          [[ "$IMAGE" == *":sha-$revision" ]]
+          ssh_args=(-i "$RUNNER_TEMP/school-ssh/key" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/school-ssh/hosts")
+          git archive HEAD compose.yml deploy | ssh "${ssh_args[@]}" -- "$DEPLOY_TARGET" "cd /srv/schoolops && mkdir -p releases/$revision && tar xf - -C releases/$revision"
+          ssh "${ssh_args[@]}" -- "$DEPLOY_TARGET" "cd /srv/schoolops && flock .release.lock releases/$revision/deploy/release.sh '$IMAGE'"
         env:
           IMAGE: ${{ needs.build.outputs.image }}
           PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

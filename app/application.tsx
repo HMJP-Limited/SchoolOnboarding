@@ -5,12 +5,14 @@ import { ArrowLeft, ArrowRight, Check, CheckCircle2, Plus, Save } from 'lucide-r
 import { api, Control, Empty, flag, moduleOptions, type Field, type Item } from './components';
 import { useBrand } from './branding';
 import { encodeDocument } from './document-upload';
+import { InstitutionFields } from './institution-fields';
+import { sectorName } from '../shared/education';
 import { PublicShell, applicationSteps } from './public-shell';
 
 
 export const schoolFields:Field[]=[
   {name:'name',label:'School display name',required:true},{name:'legalName',label:'Registered school name',required:true},
-  {name:'type',label:'Institution type',required:true,options:[{value:'',label:'Select a type'},...['K–12 school','Primary school','Secondary school','International school','Vocational institution','Other'].map(value=>({value,label:value}))]},
+  {name:'type',label:'Institution type',required:true},
   {name:'city',label:'City',required:true},{name:'address',label:'School address',required:true,full:true},
   {name:'contactName',label:'Authorized contact',required:true},{name:'email',label:'Work email',type:'email',required:true},
   {name:'phone',label:'Mobile number',type:'tel',required:true,hint:'Include + and the country code, for example +233201234567.'},{name:'website',label:'School website',type:'url'},
@@ -134,7 +136,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
           {draftToken&&<p className="entry-foot">Resuming your emailed draft. <Link href={start}>Start a new application</Link></p>}
         </fieldset>
         <fieldset data-step hidden={step!==1}><legend className="entry-sr">School details</legend><div className="form-grid">
-          {schoolFields.map(field=>field.name==='email'&&(draftToken||account)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
+          {schoolFields.map(field=>field.name==='type'?<InstitutionFields key={field.name} initialSector={draft.educationSector} initialType={draft.type}/>:field.name==='email'&&(draftToken||account)?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
           <label className="field"><span>Estimated enrolment *</span><input name="enrolment" type="number" min="0" max="1000000" step="1" defaultValue={draft.enrolment} required/></label>
         </div></fieldset>
         <fieldset data-step hidden={step!==2}><legend className="entry-sr">Campuses and modules</legend>
@@ -147,7 +149,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
           <h2>Modules of interest</h2><div className="module-choices">{moduleOptions.map(option=><label key={option}><input type="checkbox" name="modules" value={option} defaultChecked={draft.modules?.includes(option)}/>{option}</label>)}</div>
         </fieldset>
         <fieldset data-step hidden={step!==3}><legend className="entry-sr">Review and submit</legend>
-          <dl className="review-list">{[['Country',market?.name,0],['School',summary.name,1],['Contact',summary.email,1],['Campuses',campusCount,2],['Modules',summary.modules?.join(', '),2]].map(([label,value,i])=><div key={label}><dt>{label}</dt><dd>{value}</dd><button type="button" aria-label={'Edit '+label} className="entry-link" onClick={()=>move(Number(i))}>Edit</button></div>)}</dl>
+          <dl className="review-list">{[['Country',market?.name,0],['School',summary.name,1],['Education system',sectorName(summary.educationSector),1],['Contact',summary.email,1],['Campuses',campusCount,2],['Modules',summary.modules?.join(', '),2]].map(([label,value,i])=><div key={label}><dt>{label}</dt><dd>{value}</dd><button type="button" aria-label={'Edit '+label} className="entry-link" onClick={()=>move(Number(i))}>Edit</button></div>)}</dl>
           <details className="review-details"><summary>View full school and campus details</summary>
             <dl>{schoolFields.filter(field=>summary[field.name]).map(field=><div key={field.name}><dt>{field.label}</dt><dd>{summary[field.name]}</dd></div>)}
               <div><dt>Estimated enrolment</dt><dd>{summary.enrolment}</dd></div>

@@ -2,13 +2,12 @@ import { pathToFileURL } from 'node:url';
 import { type Store, Store as DatabaseStore, one } from './db';
 import { deliverIntegrationWebhook } from './integration-operations';
 import { applyAgreement, issueInvoice } from './billing';
-import { audit, changed, job, notify } from './events';
+import { audit, changed, job } from './events';
 import { sendCommunication } from './communications';
 import { escalateTickets } from './support';
-import { settings } from './settings';
 import { warnSupportDeadlines } from './support-routing';
 import { deleteObject } from './files';
-import { addDays, schoolStatus, today } from './policy';
+import { schoolStatus, today } from './policy';
 
 export function startWorker(store:Store) {
   let lastSchedule=0, lastHeartbeat=0;
@@ -94,13 +93,21 @@ export async function schedule(store: Store) {
       await job(store,'finance','finance:'+entry.id+':'+day,{agreementId:entry.id,tenantId:entry.tenant_id},entry.country);
     }
   }
-  const reminders=(await store.query(`SELECT i.id,i.number,i.country,i.due_on,t.email,t.name FROM invoices i JOIN tenants t ON i.tenant_id=t.id
-    WHERE i.state IN ('open','partial') AND t.status<>'archived' AND i.due_on IN ($1::date,$2::date,$3::date) LIMIT 400`,
-    [day,addDays(day,7),addDays(day,-3)])).rows;
-  for(const invoice of reminders) {
-    if(!(await settings(store,invoice.country)).general.sendInvoiceReminders)continue;
-    await notify(store,'reminder:'+invoice.id+':'+day,invoice.email,'Invoice '+invoice.number+' reminder','Review your invoice in the school portal.',invoice.country);
-  }
+  // During catch-up, enqueue only the latest applicable milestone per open invoice.
+  await store.query(`WITH due AS (
+    SELECT i.id,i.country,i.number,t.email,CASE WHEN i.due_on>$1::date THEN i.due_on-7
+      WHEN i.due_on+3>$1::date THEN i.due_on ELSE i.due_on+3 END AS milestone
+    FROM invoices i JOIN tenants t ON t.id=i.tenant_id
+    LEFT JOIN portal_settings local ON local.scope=i.country LEFT JOIN portal_settings company ON company.scope='global'
+    WHERE i.state IN ('open','partial') AND t.status<>'archived' AND i.due_on BETWEEN $1::date-10 AND $1::date+7
+      AND COALESCE((local.general->>'sendInvoiceReminders')::boolean,(company.general->>'sendInvoiceReminders')::boolean,true)
+  ), pending AS (
+    SELECT due.*,'reminder:'||id||':'||to_char(milestone,'YYYY-MM-DD') AS reminder_key FROM due
+  )
+  INSERT INTO jobs(id,country,kind,key,payload)
+    SELECT gen_random_uuid()::text,country,'email',reminder_key,jsonb_build_object('to',email,'subject','Invoice '||number||' reminder','body','Review your invoice in the school portal.')
+    FROM pending WHERE NOT EXISTS(SELECT 1 FROM jobs j WHERE j.key=pending.reminder_key)
+    ORDER BY milestone,id LIMIT 400 ON CONFLICT(key) DO NOTHING`,[day]);
   const candidates=(await store.query(`SELECT id FROM tenants WHERE status IN ('active','trialing','grace') AND access_until<=now() LIMIT 100`)).rows;
   for(const entry of candidates) await store.transaction(async db=>{
     const tenant=await one(db,'SELECT * FROM tenants WHERE id=$1 FOR UPDATE',[entry.id]);

@@ -16,7 +16,7 @@ export const issueCredentialSchema=z.object({
 });
 type Scope=typeof deploymentScopes[number];
 
-export async function authenticateDeployment(req:Request,store:Store,assigned:Row|undefined,scope?:Scope) {
+export async function authenticateDeployment(req:Request,store:Database,assigned:Row|undefined,scope?:Scope) {
   const value=header(req,'authorization');
   if(!value?.startsWith('Bearer '))throw new UnauthorizedException('Provide a deployment bearer credential.');
   if(!assigned)throw new ForbiddenException('Service cannot access this tenant.');
@@ -37,7 +37,7 @@ export async function authenticateDeployment(req:Request,store:Store,assigned:Ro
 export async function deploymentIdentity(store:Store,req:Request,key:string) {
   const assigned=await one(store,'SELECT * FROM deployments WHERE id=$1',[key]);
   const scopes=await authenticateDeployment(req,store,assigned);
-  return {deploymentId:assigned!.id,country:assigned!.country,scopes,version:'v1'};
+  return {deploymentId:assigned!.id,country:assigned!.country,educationSector:assigned!.education_sector,scopes,version:'v1'};
 }
 async function deploymentAccess(db:Database,actor:Actor,key:string,manage=false) {
   const assigned=await one(db,'SELECT * FROM deployments WHERE id=$1',[key]);
@@ -112,7 +112,7 @@ export async function queueTestWebhook(store:Store,actor:Actor,key:string) {
     if(await one(db,`SELECT id FROM jobs WHERE kind='webhook' AND payload->>'deploymentId'=$1
       AND payload->>'type'='integration.test' AND available_at>now()-interval '15 seconds'`,[key]))throw new ConflictException('A connection test was just queued.');
     const event=id();
-    await job(db,'webhook','integration-test:'+event,{id:event,type:'integration.test',at:new Date().toISOString(),deploymentId:key,country:placement.country},placement.country);
+    await job(db,'webhook','integration-test:'+event,{id:event,type:'integration.test',at:new Date().toISOString(),deploymentId:key,educationSector:placement.education_sector,country:placement.country},placement.country);
     await audit(db,actor.email,'integration.test.queued',placement.label,placement.country);
     return {id:event};
   });

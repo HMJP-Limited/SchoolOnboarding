@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { type Store, type Database, type Row, id, json, one, demo } from './db';
 import { digest, anyOperator, globalOwner, can, requireRole, modules, countryCode, currencyCode, secretRef, schoolStatus, addDays, today, type Actor } from './policy';
 import { audit, changed, notify, safeJob } from './events';
+import { dashboardTotals,directory,directoryFilter } from './directories';
+import { educationSectors } from '../shared/education';
+import { classifyInstitution } from './education';
 import { token } from './auth';
 import { applyPayment } from './billing';
 import { calculateCredit,nextDocumentNumber } from './tax';
@@ -30,7 +33,7 @@ export const marketSchema=z.object({
     credentialRef:z.string().regex(secretRef), signingRef:z.string().regex(secretRef)}).optional(),
 }).refine(market=>market.currencies.includes(market.defaultCurrency),'The default currency must be enabled.');
 export const applicationSchema=z.object({
-  country:countrySchema,name:text(),legalName:text(),type:text(),address:text(500),city:text(),contactName:text(),email,
+  country:countrySchema,name:text(),legalName:text(),type:text(),educationSector:z.enum(educationSectors).optional(),address:text(500),city:text(),contactName:text(),email,
   phone:z.string().trim().regex(/^\+[1-9]\d{6,14}$/,"Use an international mobile number including + and the country code."),website:optionalUrl, enrolment:z.number().int().min(0).max(1_000_000),
   modules:z.array(z.enum(modules)).min(1).max(modules.length),campuses:z.array(campusSchema).min(1).max(30),
   termsVersion:text(40),accepted:z.literal(true),documents:intakeDocuments.optional(),draftToken:z.string().max(180).optional(),
@@ -66,10 +69,17 @@ export async function saveMarket(store: Store, actor: Actor, market: z.infer<typ
     const result=await db.query(`INSERT INTO countries VALUES($1,$2,$3,$4) ON CONFLICT(code) ${intent==='create'?'DO NOTHING':'DO UPDATE SET name=EXCLUDED.name,state=EXCLUDED.state,config=EXCLUDED.config'} RETURNING code`,
       [code,name,state,json({...config,currencies:[...new Set(config.currencies)]})]);
     if(intent==='create'&&!result.rows.length)throw new ConflictException('This country already exists.');
-    if(deployment)await db.query(`INSERT INTO deployments(id,country,label,region,portal_url,webhook_url,credential_ref,signing_ref)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(country) DO UPDATE
+    if(deployment){
+      const existing=await one(db,"SELECT * FROM deployments WHERE country=$1 AND education_sector='k12' FOR UPDATE",[code]);
+      if(existing&&(existing.portal_url!==(deployment.portalUrl||null)||existing.webhook_url!==(deployment.webhookUrl||null)||
+        existing.region!==deployment.region||existing.credential_ref!==deployment.credentialRef||existing.signing_ref!==deployment.signingRef)){
+        throw new ConflictException('Use Hosting to change an existing deployment.');
+      }
+      await db.query(`INSERT INTO deployments(id,country,label,region,portal_url,webhook_url,credential_ref,signing_ref)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(country,education_sector) DO UPDATE
       SET label=EXCLUDED.label,region=EXCLUDED.region,portal_url=EXCLUDED.portal_url,webhook_url=EXCLUDED.webhook_url,credential_ref=EXCLUDED.credential_ref,signing_ref=EXCLUDED.signing_ref`,
       [code.toLowerCase()+'-sms',code,deployment.label,deployment.region,deployment.portalUrl||null,deployment.webhookUrl||null,deployment.credentialRef,deployment.signingRef]);
+    }
     await audit(db,actor.email,'country.updated',name+' configuration updated',code);
     return {ok:true};
   });
@@ -99,7 +109,7 @@ export async function submitApplication(store: Store, input: z.infer<typeof appl
     }
     await db.query(`INSERT INTO applications(id,country,name,email,status,profile,verification_hash,verification_expires,terms_version)
       VALUES($1,$2,$3,$4,'unverified',$5,$6,now()+interval '2 days',$7)`,
-      [key,country,name,email,json({...profile,termsText:market.config.termsText}),digest(verification),termsVersion]);
+      [key,country,name,email,json({...profile,educationSector:classifyInstitution(profile.type,profile.educationSector),termsText:market.config.termsText}),digest(verification),termsVersion]);
     for(const file of documents){
       const object=await writeAttachment(country,file.type,file.data);
       objects.push(object);
@@ -162,12 +172,14 @@ export async function reviewApplication(store: Store, actor: Actor, key: string,
       if(!application.mobile_verified_at)throw new ConflictException('The school must verify its mobile number before approval.');
       if(application.status==='needs_info')throw new ConflictException('The school must respond to the outstanding query before approval.');
       if (!application.owner && !input.owner) input.owner=actor.email;
-      const deployment=await one(db,'SELECT id FROM deployments WHERE country=$1',[application.country]);
+      const sector=classifyInstitution(application.profile.type||'',application.profile.educationSector);
+      await db.query('SELECT code FROM countries WHERE code=$1 FOR SHARE',[application.country]);
+      const deployment=await one(db,'SELECT id FROM deployments WHERE country=$1 AND education_sector=$2',[application.country,sector]);
       tenantId=id();
       const duplicates=await one(db,`SELECT id FROM tenants WHERE country=$1 AND lower(name)=lower($2) AND status<>'archived' LIMIT 1`,[application.country,application.name]);
       if (duplicates && !input.note) throw new ConflictException('A school with this name already exists. Record the verification reason to approve.');
-      const result=await db.query(`INSERT INTO tenants(id,country,application_id,deployment_id,name,email,status,profile)
-        VALUES($1,$2,$3,$4,$5,$6,'pending',$7) RETURNING *`,[tenantId,application.country,key,deployment?.id,application.name,application.email,json(application.profile)]);
+      const result=await db.query(`INSERT INTO tenants(id,country,application_id,deployment_id,name,email,status,profile,education_sector)
+        VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8) RETURNING *`,[tenantId,application.country,key,deployment?.id,application.name,application.email,json({...application.profile,educationSector:sector}),sector]);
       for(const campus of application.profile.campuses) await db.query('INSERT INTO campuses VALUES($1,$2,$3,$4,$5)',[id(),tenantId,application.country,campus.name,campus.address]);
       await schoolInvite(db,result.rows[0],application.email,'school_owner');
       await changed(db,tenantId,'tenant.created');
@@ -194,15 +206,17 @@ function scope(actor: Actor, country?: string) {
   return [all,countries,tenants,country||null];
 }
 
-export async function snapshot(store: Store, actor: Actor, country?: string) {
+export async function snapshot(store: Store, actor: Actor, country?: string, school?:string) {
   const values=scope(actor,country);
   const visible='($1::boolean OR country=ANY($2::text[]) OR tenant_id=ANY($3::text[])) AND ($4::text IS NULL OR country=$4)';
   const marketVisible='($1::boolean OR code=ANY($2::text[]) OR code IN (SELECT country FROM tenants WHERE id=ANY($3::text[]))) AND ($4::text IS NULL OR code=$4)';
   const tenantVisible='($1::boolean OR country=ANY($2::text[]) OR id=ANY($3::text[])) AND ($4::text IS NULL OR country=$4)';
+  const recordValues=school?[...values,school]:values;
+  const related=visible+(school?' AND tenant_id=$5':'');
   const operator=anyOperator(actor);
   const canSeeFinance=(record: Row)=>can(actor,['finance','ops','school_owner','school_admin','school_billing'],record.country,record.tenant_id);
   const canSeeSupport=(record: Row)=>can(actor,['ops','support','school_owner','school_admin','school_support'],record.country,record.tenant_id);
-  const [markets,deployments,applications,tenants,invoices,tickets,activity,agreements,campuses,grants,controls,routes,jobs,approvals,payments,counts,groups]=await Promise.all([
+  const [markets,deployments,applications,tenants,invoices,tickets,activity,agreements,campuses,grants,controls,routes,jobs,approvals,payments,counts,groups,totals,reviewQueue]=await Promise.all([
     store.query('SELECT * FROM countries WHERE '+marketVisible+' ORDER BY name',values),
     store.query('SELECT * FROM deployments WHERE country IN (SELECT code FROM countries WHERE '+marketVisible+') ORDER BY country',values),
     operator?store.query(`SELECT ap.*, EXISTS (SELECT 1 FROM tenants t WHERE t.country=ap.country AND lower(t.name)=lower(ap.name)) AS duplicate
@@ -217,28 +231,30 @@ export async function snapshot(store: Store, actor: Actor, country?: string) {
       ) AS onboarding FROM tenants t LEFT JOIN LATERAL (
         SELECT a.id AS agreement_id,COALESCE(a.terms->>'paymentTerms','prepaid')='prepaid' AS payment_required
         FROM agreements a WHERE a.tenant_id=t.id AND a.state='accepted' ORDER BY a.version DESC LIMIT 1
-      ) ag ON true WHERE `+tenantVisible+' ORDER BY t.created_at DESC,t.id LIMIT 500',values),
-    store.query('SELECT * FROM invoices WHERE '+visible+' ORDER BY created_at DESC,id LIMIT 500',values),
+      ) ag ON true WHERE `+tenantVisible+(school?' AND t.id=$5':'')+' ORDER BY t.created_at DESC,t.id LIMIT 500',recordValues),
+    store.query('SELECT * FROM invoices WHERE '+related+' ORDER BY created_at DESC,id LIMIT 500',recordValues),
     store.query('SELECT * FROM tickets WHERE '+visible+' ORDER BY created_at DESC LIMIT 400',values),
     operator?store.query('SELECT * FROM audit WHERE '+visible+' ORDER BY created_at DESC LIMIT 50',values):{rows:[]},
-    store.query('SELECT * FROM agreements WHERE '+visible+' ORDER BY version DESC LIMIT 500',values),
-    store.query('SELECT * FROM campuses WHERE '+visible+' ORDER BY name LIMIT 1000',values),
-    store.query('SELECT * FROM grants WHERE '+visible+' ORDER BY module LIMIT 2000',values),
+    store.query('SELECT * FROM agreements WHERE '+related+' ORDER BY version DESC LIMIT 500',recordValues),
+    store.query('SELECT * FROM campuses WHERE '+related+' ORDER BY name LIMIT 1000',recordValues),
+    store.query('SELECT * FROM grants WHERE '+related+' ORDER BY module LIMIT 2000',recordValues),
     store.query('SELECT * FROM controls WHERE key IN (\'approvals\',\'outage\')'),
     operator?store.query('SELECT * FROM routes WHERE country IN (SELECT code FROM countries WHERE '+marketVisible+') ORDER BY country,currency,priority',values):{rows:[]},
     operator?store.query('SELECT * FROM jobs WHERE country IN (SELECT code FROM countries WHERE '+marketVisible+') AND (state=\'failed\' OR kind=\'finance\') ORDER BY available_at DESC LIMIT 150',values):{rows:[]},
     operator?store.query('SELECT * FROM approvals WHERE '+visible+' ORDER BY created_at DESC LIMIT 150',values):{rows:[]},
     operator?store.query('SELECT p.*,i.tenant_id,i.number FROM payments p JOIN invoices i ON i.id=p.invoice_id WHERE ($1::boolean OR p.country=ANY($2::text[]) OR i.tenant_id=ANY($3::text[])) AND ($4::text IS NULL OR p.country=$4) ORDER BY p.created_at DESC LIMIT 300',values):{rows:[]},
-    store.query('SELECT * FROM student_counts WHERE '+visible+' ORDER BY period DESC,revision DESC LIMIT 500',values),
+    store.query('SELECT * FROM student_counts WHERE '+related+' ORDER BY period DESC,revision DESC LIMIT 500',recordValues),
     store.query('SELECT DISTINCT g.* FROM school_groups g JOIN tenants t ON t.group_id=g.id WHERE ($1::boolean OR t.country=ANY($2::text[]) OR t.id=ANY($3::text[])) AND ($4::text IS NULL OR t.country=$4) ORDER BY g.name',values),
+    dashboardTotals(store,actor,country),
+    operator?directory(store,actor,'applications',directoryFilter.parse({country,status:'review',limit:5})):{rows:[]},
   ]);
   const visibleInvoices=invoices.rows.filter(canSeeFinance);
   const visibleTickets=tickets.rows.filter(canSeeSupport);
   const visiblePayments=payments.rows.filter(p=>can(actor,['finance'],p.country));
   return {
-    actor:{ email:actor.email,owner:globalOwner(actor),operator,memberships:actor.memberships,demo },
+    totals,reviewQueue:reviewQueue.rows,actor:{ email:actor.email,owner:globalOwner(actor),operator,memberships:actor.memberships,demo },
     countries:markets.rows.map(m=>globalOwner(actor)?m:{...m,config:{...m.config,pilotEmails:undefined}}),
-    deployments:deployments.rows.map(d=>globalOwner(actor)?d:{id:d.id,country:d.country,label:d.label,region:d.region,
+    deployments:deployments.rows.map(d=>globalOwner(actor)?d:{id:d.id,country:d.country,education_sector:d.education_sector,label:d.label,region:d.region,
       portal_url:tenants.rows.some(t=>t.deployment_id===d.id && actor.memberships.some(m=>m.tenant_id===t.id) && ['active','trialing','grace'].includes(schoolStatus(t)) && grants.rows.some(g=>g.tenant_id===t.id&&g.enabled&&g.readiness==='ready'))?d.portal_url:undefined}),
     applications:applications.rows.filter(app=>can(actor,['ops'],app.country)).map(({verification_hash,verification_expires,edit_hash,edit_expires,status_hash,status_expires,...app})=>app),
     tenants:tenants.rows.map((t):Row=>({...t,effectiveStatus:schoolStatus(t),...(operator||can(actor,['school_owner','school_admin'],t.country,t.id)?{}:{email:undefined,profile:undefined})})),

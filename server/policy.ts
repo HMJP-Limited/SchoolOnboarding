@@ -52,7 +52,7 @@ export function evaluateAccess(tenant: Row, grant: Row | undefined, policy: stri
     .filter(value => value > now);
   const expires = Math.min(now + (windows[policy] ?? 60_000), ...deadline);
   return {
-    tenantId: tenant.id, country: tenant.country, state, allowed,
+    tenantId: tenant.id, country: tenant.country, educationSector:tenant.education_sector, state, allowed,
     reason: allowed ? 'eligible' : !eligible ? state : !grant?.enabled ? 'not_entitled' : 'not_ready',
     revision: tenant.revision, policy, issuedAt: new Date(now).toISOString(),
     expiresAt: new Date(expires).toISOString(), cacheSeconds: Math.floor((expires - now) / 1000),

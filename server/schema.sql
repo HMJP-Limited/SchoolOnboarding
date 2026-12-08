@@ -340,3 +340,23 @@ INSERT INTO applicant_accounts(id,country,email)
 ALTER TABLE applicant_accounts ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT '';
 ALTER TABLE applicant_accounts ADD COLUMN IF NOT EXISTS job_title text NOT NULL DEFAULT '';
 ALTER TABLE applicant_accounts ADD COLUMN IF NOT EXISTS session_version integer NOT NULL DEFAULT 0;
+
+-- Country-only deployments predate separate academic platforms. Classify once on upgrade.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='tenants' AND column_name='education_sector') THEN
+    ALTER TABLE deployments ADD COLUMN education_sector text NOT NULL DEFAULT 'k12' CHECK (education_sector IN ('k12','higher'));
+    ALTER TABLE deployments DROP CONSTRAINT deployments_country_key;
+    ALTER TABLE deployments ADD UNIQUE(country,education_sector), ADD UNIQUE(id,country,education_sector);
+    ALTER TABLE tenants ADD COLUMN education_sector text CHECK (education_sector IN ('k12','higher'));
+    UPDATE tenants SET education_sector=CASE
+      WHEN lower(trim(profile->>'type')) IN ('k–12 school','k-12 school','primary school','secondary school','international school','early childhood centre') THEN 'k12'
+      WHEN lower(trim(profile->>'type')) IN ('university','polytechnic','college of education','tertiary college') THEN 'higher'
+    END;
+    UPDATE grants SET readiness='pending',provision_revision=0 WHERE tenant_id IN
+      (SELECT id FROM tenants WHERE education_sector IS DISTINCT FROM 'k12');
+    UPDATE tenants SET deployment_id=NULL,revision=revision+1 WHERE deployment_id IS NOT NULL AND education_sector IS DISTINCT FROM 'k12';
+    ALTER TABLE tenants ADD CHECK(deployment_id IS NULL OR education_sector IS NOT NULL),
+      ADD FOREIGN KEY (deployment_id,country,education_sector) REFERENCES deployments(id,country,education_sector);
+  END IF;
+END $$;

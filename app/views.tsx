@@ -3,6 +3,8 @@ import { useState,type ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, ChevronRight, Plus, ReceiptText, ShieldCheck } from 'lucide-react';
 import { actions as actionFactory } from './actions';
+import { exportRows,useDirectory } from './directory';
+import { sectorName } from '../shared/education';
 import { api, Badge, Country, currency, date, download, Empty, Export, Go, moduleOptions, SearchField, Table, title, type Item, type ModalData } from './components';
 
 type MarketName=(code:string)=>string;
@@ -18,12 +20,6 @@ function Card({name,sub,tools,children}:{name:string;sub?:string;tools?:ReactNod
 function Name({label,children}:{label:string;children:ReactNode}) {
   return <div className="attribute"><small>{label}</small><strong>{children}</strong></div>;
 }
-function amountGroups(rows:Item[],field='amount') {
-  const totals:Record<string,number>={};
-  for(const row of rows)totals[row.currency]=(totals[row.currency]||0)+Number(row[field]||0);
-  return Object.entries(totals).sort(([a],[b])=>a.localeCompare(b));
-}
-
 export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;data:Item;actions:Actions;countryName:MarketName}) {
   const [tab,setTab]=useState('Profile');
   const [exportError,setExportError]=useState('');
@@ -55,7 +51,8 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
       <Card name="School details" tools={canEdit?<button className="button secondary small" onClick={()=>actions.schoolProfile(tenant)}>Edit profile</button>:undefined}>
         <div className="detail-grid padded"><Name label="Contact">{tenant.profile?.contactName||'—'}</Name><Name label="Email">{tenant.email||'—'}</Name>
           <Name label="Address">{tenant.profile?.address||'—'}</Name><Name label="Country">{countryName(tenant.country)}</Name>
-          <Name label="Group">{group?.name||'—'}</Name><Name label="Access through">{date(tenant.access_until)}</Name></div>
+          <Name label="Education system">{sectorName(tenant.education_sector)}</Name><Name label="Assigned integration">{placement?.label||'Awaiting assignment'}</Name>
+          {canEdit&&data.actor.operator&&<button className="button secondary small" onClick={()=>actions.classification(tenant)}>Manage education system</button>}<Name label="Group">{group?.name||'—'}</Name><Name label="Access through">{date(tenant.access_until)}</Name></div>
         <div className="card-footer">{(schoolOwner||data.actor.operator&&canEdit)&&<button className="button secondary" onClick={()=>void api('/v1/tenants/'+tenant.id+'/export',{}).then(report=>{
           const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
           const link=document.createElement('a');link.href=url;link.download=tenant.id+'-export.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),500);
@@ -84,14 +81,21 @@ export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;dat
   </>;
 }
 
-export function Billing({data,countryName,actions,run,show}:{data:Item;countryName:MarketName;actions:Actions;run:Run;show:Show}) {
+export function Billing({data,country,countryName,actions,run,show}:{data:Item;country:string;countryName:MarketName;actions:Actions;run:Run;show:Show}) {
   const [tab,setTab]=useState('Invoices');
   const [search,setSearch]=useState('');
   const operator=data.actor.operator;
   const tabs=operator?['Invoices','Payments','Approvals']:['Invoices'];
-  const totals=amountGroups(data.invoices.map((row:Item)=>({...row,balance:Number(row.amount)-Number(row.allocated)})),'balance');
-  const school=(key:string)=>data.tenants.find((row:Item)=>row.id===key);
-  const rows=data.invoices.filter((row:Item)=>(row.number+' '+(school(row.tenant_id)?.name||'')).toLowerCase().includes(search.toLowerCase()));
+  const {rows,pager,error,loading}=useDirectory('invoices',{country,search},data);
+  const [exportError,setExportError]=useState('');
+  const school=(key:string)=>data.tenants.find((row:Item)=>row.id===key)||rows.filter(r=>r.tenant_id===key).map(r=>({name:r.school_name,id:key,country:r.country}))[0];
+  async function exportInvoices(){
+    try{
+      const invoices=await exportRows('invoices',{country,search});
+      download('school-invoices.csv',[['Invoice','School','Country','Currency','Total minor units','Paid minor units','Status'],...invoices.map(r=>[r.number,r.school_name,r.country,r.currency,r.amount,r.allocated,r.state])]);
+      setExportError('');
+    }catch(e){setExportError((e as Error).message);}
+  }
   async function viewInvoice(row:Item) {
     const documents=await api('/v1/invoices/'+row.id+'/documents').catch(()=>({receipts:[],credits:[]}));
     show({title:row.number,description:(school(row.tenant_id)?.name||'School')+' · '+countryName(row.country),
@@ -107,8 +111,8 @@ export function Billing({data,countryName,actions,run,show}:{data:Item;countryNa
   }
   return <><Heading name="Billing" sub="Manage agreements, invoices, and collections in their original currencies.">
     {operator&&data.actor.memberships.some((m:Item)=>!m.tenant_id&&['owner','finance'].includes(m.role))&&<Link className="button secondary" href="/settlements">Reconcile settlements</Link>}
-    <Export onClick={()=>download('school-invoices.csv',[['Invoice','School','Country','Currency','Total minor units','Paid minor units','Status'],...rows.map((row:Item)=>[row.number,school(row.tenant_id)?.name||'',row.country,row.currency,row.amount,row.allocated,row.state])])}/>
-  </Heading><div className="currency-grid">{totals.map(([code,amount])=><div key={code} className="card money-card"><span className="metric-icon mint"><ReceiptText size={18}/></span><span><small>{code} receivables</small><strong>{currency(amount,code)}</strong></span></div>)}</div>
+    <Export onClick={exportInvoices}/>
+  </Heading>{exportError&&<p role="alert">{exportError}</p>}<div className="currency-grid">{data.totals.balances.map(({currency:code,balance:amount}:Item)=><div key={code} className="card money-card"><span className="metric-icon mint"><ReceiptText size={18}/></span><span><small>{code} receivables</small><strong>{currency(amount,code)}</strong></span></div>)}</div>
     <div className="tabs">{tabs.map(name=><button key={name} className={'tab '+(tab===name?'selected':'')} onClick={()=>setTab(name)}>{name}</button>)}</div>
     {tab==='Invoices'&&<section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search invoices…"/></div>
       {rows.length?<Table head={['Invoice','Country','Due','Amount','Status','']}>{rows.map((row:Item)=><tr key={row.id}>
@@ -117,7 +121,7 @@ export function Billing({data,countryName,actions,run,show}:{data:Item;countryNa
         <td><div className="inline-tools">{operator?<button className="button secondary small" disabled={!school(row.tenant_id)} onClick={()=>actions.approval(school(row.tenant_id),row)}>Finance action</button>:
           row.state!=='paid'&&<><button className="button secondary small" onClick={()=>actions.transfer(row)}>Report transfer</button><button className="button primary small" onClick={()=>actions.pay(row)}>Pay</button></>}
           <Go label={'Open invoice '+row.number} onClick={()=>viewInvoice(row)}/></div></td>
-      </tr>)}</Table>:<Empty text="No invoices match this view."/>}
+      </tr>)}</Table>:<Empty text={error||(loading?'Loading invoices…':'No invoices match this view.')}/>} {pager}
     </section>}
     {tab==='Payments'&&<Card name="Payment activity" sub="Review transfer reports, merchant attempts, and allocation exceptions.">
       {data.payments.length?<Table head={['Invoice','Provider','Reference','Amount','State','']}>{data.payments.map((row:Item)=><tr key={row.id}><td>{row.number}</td><td>{title(row.provider)}</td><td className="wrap">{row.reference}</td><td>{currency(row.amount,row.currency)}</td><td><Badge value={row.state}/></td>

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SchoolOps SMS integration API
-  version: 1.1.0
+  version: 1.2.0
 servers:
   - url: /api/v1
 security:
@@ -16,16 +16,16 @@ paths:
     get:
       summary: Verify the deployment and scopes for the supplied service token
       responses:
-        '200': {description: Deployment ID, country, API version, and authorized scopes}
+        '200': {description: "Deployment ID, country, educationSector (k12 or higher), API version, and authorized scopes"}
         '401': {description: Bearer credential required}
-        '403': {description: Credential invalid, expired, revoked, or outside the deployment scope}
+        '403': {description: "Credential invalid, expired, revoked, or outside the deployment scope"}
   /sms/{tenantId}/snapshot:
     parameters:
       - $ref: '#/components/parameters/Tenant'
     get:
       summary: Read a tenant and its campuses and entitlements (tenant:read)
       responses:
-        '200': {description: Tenant snapshot and current access revision}
+        '200': {description: "Tenant snapshot including educationSector, institutionType, deploymentId and current access revision"}
         '403': {description: Tenant assigned to a different deployment}
   /sms/{tenantId}/access-check:
     parameters:
@@ -49,10 +49,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [tenantId, country, allowed, reason, revision, expiresAt, cacheSeconds]
+                required: [tenantId, country, educationSector, allowed, reason, revision, expiresAt, cacheSeconds]
                 properties:
                   tenantId: {type: string}
                   country: {type: string}
+                  educationSector: {type: string, enum: [k12, higher]}
                   allowed: {type: boolean}
                   state: {type: string}
                   reason: {type: string}
@@ -115,6 +116,7 @@ webhooks:
                 id: {type: string, format: uuid}
                 type: {const: integration.test}
                 country: {type: string}
+                educationSector: {type: string, enum: [k12, higher]}
                 deploymentId: {type: string}
                 at: {type: string, format: date-time}
       responses:
@@ -122,7 +124,7 @@ webhooks:
   tenantChange:
     post:
       summary: Invalidate cached school state and fetch its latest snapshot
-      description: Deduplicate by X-Event-Id. X-Delivery-Id identifies this attempt. X-Event-Version is 1.
+      description: On tenant.placement.removed, discard cached access for the tenant. Deduplicate by X-Event-Id. X-Delivery-Id identifies this attempt. X-Event-Version is 1.
       parameters:
         - $ref: '#/components/parameters/Timestamp'
         - $ref: '#/components/parameters/Signature'
@@ -137,6 +139,7 @@ webhooks:
                 id: {type: string, format: uuid}
                 tenantId: {type: string}
                 country: {type: string}
+                educationSector: {type: string, enum: [k12, higher]}
                 deploymentId: {type: string}
                 type: {type: string}
                 revision: {type: integer}
