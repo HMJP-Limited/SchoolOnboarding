@@ -1,0 +1,171 @@
+'use client';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Plus, Save } from 'lucide-react';
+import { api, Control, Empty, flag, moduleOptions, type Field, type Item } from './components';
+import { useBrand } from './branding';
+import { encodeDocument } from './document-upload';
+import { PublicShell, applicationSteps } from './public-shell';
+
+const draftKey='schoolops-application-draft';
+const schoolFields:Field[]=[
+  {name:'name',label:'School display name',required:true},{name:'legalName',label:'Registered school name',required:true},
+  {name:'type',label:'Institution type',required:true,options:[{value:'',label:'Select a type'},...['K–12 school','Primary school','Secondary school','International school','Vocational institution','Other'].map(value=>({value,label:value}))]},
+  {name:'city',label:'City',required:true},{name:'address',label:'School address',required:true,full:true},
+  {name:'contactName',label:'Authorized contact',required:true},{name:'email',label:'Work email',type:'email',required:true},
+  {name:'phone',label:'Phone number',type:'tel'},{name:'website',label:'School website',type:'url'},
+];
+const headings=['Where is your school based?','Tell us about your school','Campuses and modules','Review your application'];
+const instructions=['Choose the country where your institution is registered. We’ll use its registration requirements for your application.',
+  'Enter the registered school details and the person we should contact about this application.',
+  'Tell us where your school operates and which modules you’d like to use.',
+  'Check your details and the requirements for your country before submitting.'];
+
+export function Apply({draftToken}:{draftToken:string}) {
+  const {setScope}=useBrand();
+  const [markets,setMarkets]=useState<Item[]>([]);
+  const [draft,setDraft]=useState<Item>({});
+  const [country,setCountry]=useState('');
+  const [step,setStep]=useState(0);
+  const [ready,setReady]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [result,setResult]=useState<Item>();
+  const [summary,setSummary]=useState<Item>({});
+  const [saved,setSaved]=useState('');
+  const [emailDraft,setEmailDraft]=useState('');
+  const [campusCount,setCampusCount]=useState(1);
+  const heading=useRef<HTMLHeadingElement>(null);
+  const form=useRef<HTMLFormElement>(null);
+  useEffect(()=>{
+    let current=true;
+    Promise.all([api<Item[]>('/v1/markets'),draftToken?api('/v1/apply/draft/read',{token:draftToken}):null]).then(([list,resume])=>{
+      if(!current)return;
+      let restored:Item={};
+      if(resume)restored={...resume.fields,country:resume.country,email:resume.email};
+      else {try{restored=JSON.parse(localStorage.getItem(draftKey)||'{}')||{};}catch{}}
+      if(resume&&!list.some(m=>m.code===resume.country))throw new Error('Applications for the country on this draft are closed.');
+      setDraft(restored);setMarkets(list);setCountry(list.some(m=>m.code===restored.country)?restored.country:'');
+      setCampusCount(Math.min(30,Math.max(1,Number(restored.campusCount)||1)));
+    }).catch(e=>{if(current)setError(e.message);}).finally(()=>{if(current)setReady(true);});
+    return ()=>{current=false;};
+  },[draftToken]);
+  useEffect(()=>{setScope(country||'global');return ()=>setScope('global');},[country,setScope]);
+  const market=markets.find(m=>m.code===country);
+  function move(next:number){
+    if(busy)return;
+    setStep(next);setError('');setSaved('');setEmailDraft('');
+    requestAnimationFrame(()=>heading.current?.focus());
+  }
+  function values(){
+    const entries=new FormData(form.current!);
+    return {...Object.fromEntries([...entries].filter(([key,value])=>typeof value==='string'&&!['country','accepted','email','modules'].includes(key))),
+      campusCount:String(campusCount),modules:entries.getAll('modules').map(String)};
+  }
+  async function persist(){
+    if(!form.current||!country)return;
+    const fields=values();
+    const emailInput=form.current.elements.namedItem('email') as HTMLInputElement;
+    const email=emailInput.value.trim();
+    let local=false;
+    try{localStorage.setItem(draftKey,JSON.stringify({...fields,country,email}));local=true;}catch{}
+    setSaved('');setEmailDraft('');setError('');
+    if(!email||!emailInput.validity.valid){
+      setSaved((local?'Draft saved on this device. ':'')+'Add a valid work email in School details to receive a resume link.');return;
+    }
+    setBusy(true);
+    try{
+      const response=await api('/v1/apply/draft',{country,email,fields,token:draftToken||undefined});
+      setSaved(response.saved?'Draft updated. You can reuse your email link.':(local?'Draft saved on this device. ':'')+'If eligible, you’ll receive a resume link by email.');
+      setEmailDraft(response.draftUrl||'');
+    }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  }
+  async function advance(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(busy)return;
+    const node=event.currentTarget;
+    const group=node.querySelectorAll<HTMLFieldSetElement>('fieldset[data-step]')[step];
+    for(const control of group.querySelectorAll<HTMLInputElement>('input, select, textarea')){
+      if(!control.reportValidity())return;
+    }
+    const entries=new FormData(node);
+    if(step===0&&!market){setError('Select your school’s country to continue.');return;}
+    if(step===2&&!entries.getAll('modules').length){
+      setError('Select at least one module.');group.querySelector<HTMLInputElement>('[name=modules]')?.focus();return;
+    }
+    if(step<3){
+      if(step===2)setSummary({...Object.fromEntries(entries),modules:entries.getAll('modules')});
+      move(step+1);return;
+    }
+    setBusy(true);setError('');
+    try{
+      const data=Object.fromEntries(entries);
+      const campuses=Array.from({length:campusCount},(_,i)=>({name:String(data['campusName'+i]||'Main campus'),address:String(data['campusAddress'+i]||data.address)}));
+      const labels:string[]=market?.requiredDocuments||[];
+      const files=labels.map((_,i)=>entries.get('document'+i) as File);
+      if(files.reduce((bytes,file)=>bytes+file.size,0)>2*1024*1024)throw new Error('All documents together must be 2 MB or smaller.');
+      const documents=await Promise.all(files.map(async(file,i)=>({label:labels[i],filename:file.name,type:file.type,data:await encodeDocument(file)})));
+      const response=await api('/v1/apply',{...values(),country,email:data.email,enrolment:Number(data.enrolment),campuses,documents,termsVersion:market?.termsVersion,accepted:data.accepted==='on',draftToken:draftToken||undefined});
+      try{localStorage.removeItem(draftKey);}catch{}
+      setResult(response);requestAnimationFrame(()=>heading.current?.focus());
+    }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  }
+  return <PublicShell title="School registration" description="Apply for your school’s workspace." step={ready&&markets.length&&!result?step:undefined} onStep={move}>
+    <section className="apply-box wizard">
+      {result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>Check your email</h1><p>Use the verification link sent to {summary.email} to send your application for review.</p>
+        {result.verificationUrl&&<Link className="button primary" href={result.verificationUrl}>Verify demo application <ArrowRight size={16}/></Link>}
+        {result.statusUrl&&<Link href={result.statusUrl}>Track demo application</Link>}<Link href="/application-status">Request a new link</Link></div>:
+      !ready?<p className="loading" role="status">Loading available countries…</p>:!markets.length?<><Empty text={error||'School applications are currently closed.'}/>{draftToken&&<Link href="/apply">Start a new application</Link>}</>:
+      <form ref={form} onSubmit={advance} noValidate>
+        <div className="step-caption"><span>Step {step+1} of 4</span>{applicationSteps[step]}</div>
+        <div className="step-meter" aria-hidden="true">{applicationSteps.map((s,i)=><i key={s} className={i<=step?'complete':''}/>)}</div>
+        <div className="apply-heading"><h1 tabIndex={-1} ref={heading}>{headings[step]}</h1><p>{instructions[step]}</p></div>
+        <fieldset data-step hidden={step!==0}><legend className="entry-sr">School country</legend>
+          <div className="country-choices">{markets.map(m=><label className="country-choice" key={m.code}>
+            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!draftToken&&country!==m.code} onChange={()=>{setCountry(m.code);setError('');setSaved('');setEmailDraft('');}}/>
+            <span className="country-flag" aria-hidden="true">{flag(m.code)}</span>
+            <span className="choice-text"><strong>{m.name}</strong><small>{m.state==='pilot'?'By invitation':'Open for registration'}</small></span>
+            <span className="choice-radio" aria-hidden="true">{country===m.code&&<Check size={12}/>}</span>
+          </label>)}</div>
+          {draftToken&&<p className="entry-foot">Resuming your emailed draft. <Link href="/apply">Start a new application</Link></p>}
+        </fieldset>
+        <fieldset data-step hidden={step!==1}><legend className="entry-sr">School details</legend><div className="form-grid">
+          {schoolFields.map(field=>field.name==='email'&&draftToken?<label key="email" className="field"><span>Work email</span><input type="email" name="email" value={draft.email} readOnly required/></label>:<Control key={field.name} field={{...field,value:draft[field.name]}}/>)}
+          <label className="field"><span>Estimated enrolment *</span><input name="enrolment" type="number" min="0" max="1000000" step="1" defaultValue={draft.enrolment} required/></label>
+        </div></fieldset>
+        <fieldset data-step hidden={step!==2}><legend className="entry-sr">Campuses and modules</legend>
+          {Array.from({length:campusCount},(_,i)=><div className="campus-block" key={i}><h2>Campus {i+1}</h2><div className="form-grid">
+            <Control field={{name:'campusName'+i,label:'Campus name',value:draft['campusName'+i]||(i===0?'Main campus':''),required:i>0}}/>
+            <Control field={{name:'campusAddress'+i,label:'Campus address',value:draft['campusAddress'+i],required:i>0,hint:i===0?'Defaults to your school address.':undefined}}/>
+          </div></div>)}
+          <div className="campus-actions"><button className="button secondary small" type="button" disabled={campusCount>=30} onClick={()=>setCampusCount(c=>c+1)}><Plus size={14}/> Add campus</button>
+          {campusCount>1&&<button type="button" className="entry-link" onClick={()=>setCampusCount(c=>c-1)}>Remove last campus</button>}</div>
+          <h2>Modules of interest</h2><div className="module-choices">{moduleOptions.map(option=><label key={option}><input type="checkbox" name="modules" value={option} defaultChecked={draft.modules?.includes(option)}/>{option}</label>)}</div>
+        </fieldset>
+        <fieldset data-step hidden={step!==3}><legend className="entry-sr">Review and submit</legend>
+          <dl className="review-list">{[['Country',market?.name,0],['School',summary.name,1],['Contact',summary.email,1],['Campuses',campusCount,2],['Modules',summary.modules?.join(', '),2]].map(([label,value,i])=><div key={label}><dt>{label}</dt><dd>{value}</dd><button type="button" aria-label={'Edit '+label} className="entry-link" onClick={()=>move(Number(i))}>Edit</button></div>)}</dl>
+          <details className="review-details"><summary>View full school and campus details</summary>
+            <dl>{schoolFields.filter(field=>summary[field.name]).map(field=><div key={field.name}><dt>{field.label}</dt><dd>{summary[field.name]}</dd></div>)}
+              <div><dt>Estimated enrolment</dt><dd>{summary.enrolment}</dd></div>
+              {Array.from({length:campusCount},(_,i)=><div key={i}><dt>Campus {i+1}</dt><dd>{summary['campusName'+i]||'Main campus'} · {summary['campusAddress'+i]||summary.address}</dd></div>)}
+            </dl>
+          </details>
+          <div key={country} className="country-requirements">
+            {market?.verificationRequirements&&<p>{market.verificationRequirements}</p>}
+            {!!market?.requiredDocuments?.length&&<><h2>Required documents</h2><p>Upload PDF, PNG, or JPG files, up to 2 MB in total. Select them again when resuming a draft.</p>
+              {market.requiredDocuments.map((label:string,i:number)=><label className="field" key={label}><span>{label}</span><input name={'document'+i} type="file" accept=".pdf,.png,.jpg,.jpeg" required/></label>)}</>}
+            {market?.termsText&&<details><summary>Read application terms for {market.name}</summary><p className="preserve">{market.termsText}</p></details>}
+            <Control field={{type:'checkbox',name:'accepted',label:'I am authorized to apply for this school and accept the application terms.',required:true}}/>
+          </div>
+        </fieldset>
+        {error&&<p className="error" role="alert">{error}</p>}{saved&&<p className="notice" role="status">{saved}</p>}
+        {emailDraft&&<Link href={emailDraft}>Open emailed draft in demo</Link>}
+        <div className="wizard-actions">
+          {step>0&&<button type="button" className="entry-link back" disabled={busy} onClick={()=>move(step-1)}><ArrowLeft size={15}/> Back</button>}
+          <button type="submit" className="button primary" disabled={busy}>{step===3?(busy?'Submitting…':'Submit application'):'Continue'}<ArrowRight size={16}/></button>
+        </div>
+        {step>0&&<button type="button" className="entry-link draft-action" disabled={busy} onClick={persist}><Save size={15}/> Save draft</button>}
+      </form>}
+    </section>
+  </PublicShell>;
+}

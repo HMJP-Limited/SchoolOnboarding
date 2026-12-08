@@ -2,6 +2,7 @@
   "realm": "schoolops",
   "enabled": true,
   "displayName": "SchoolOps",
+  "loginTheme": "schoolops",
   "registrationAllowed": true,
   "registrationEmailAsUsername": true,
   "resetPasswordAllowed": true,

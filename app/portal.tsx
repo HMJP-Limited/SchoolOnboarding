@@ -87,7 +87,7 @@ export default function Portal() {
     try {await api('/auth/demo',{role});setCountry('');await reload('');setProfile(false);router.push('/');}
     catch(e){setToast((e as Error).message);}
   }
-  if(pathname==='/apply')return <Apply draftToken={query.get('draft')||''}/>;
+  if(pathname==='/apply')return <Apply key={query.get('draft')||''} draftToken={query.get('draft')||''}/>;
   if(pathname==='/application-status')return <ApplicationStatus token={query.get('token')||''}/>;
   if(pathname==='/sign-in')return <SignIn continuation={query.get('return')||'/'} problem={query.get('problem')||''}/>;
   if(pathname==='/checkout-interswitch')return <InterswitchCheckout route={query.get('route')||''} reference={query.get('reference')||''}/>;
