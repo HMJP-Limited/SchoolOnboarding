@@ -695,3 +695,10 @@ UPDATE jobs j SET webhook_destination=coalesce(d.webhook_url,'') FROM deployment
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS client_key text;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_outcome text;
 CREATE UNIQUE INDEX IF NOT EXISTS ticket_reply_client ON messages(ticket_id,client_key) WHERE client_key IS NOT NULL;
+
+ALTER TABLE support_drafts ADD COLUMN IF NOT EXISTS files jsonb;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS files_hash text;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS message_id text REFERENCES messages(id);
+ALTER TABLE application_messages ADD COLUMN IF NOT EXISTS reply_to text;
+ALTER TABLE application_messages ADD COLUMN IF NOT EXISTS reply_hash text;
+CREATE UNIQUE INDEX IF NOT EXISTS application_query_reply ON application_messages(application_id,reply_to) WHERE reply_to IS NOT NULL;

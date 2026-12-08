@@ -1,6 +1,6 @@
 'use client';
 import {Skeleton} from './skeleton';
-import Link from 'next/link';
+import Link from './workspace-link';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,type Item} from './components';
 import {encodeDocument} from './document-upload';

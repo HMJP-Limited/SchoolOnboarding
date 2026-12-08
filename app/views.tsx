@@ -1,8 +1,8 @@
 'use client';
 import {useLoad} from './management-ui';
 import {Skeleton} from './skeleton';
-import { useState,type ReactNode } from 'react';
-import Link from 'next/link';
+import { useEffect,useRef,useState,type ReactNode } from 'react';
+import Link,{useFilter} from './workspace-link';
 import {useSearchParams} from 'next/navigation';
 import { ArrowLeft, ArrowRight, ChevronRight, Plus, ReceiptText, ShieldCheck } from 'lucide-react';
 import { actions as actionFactory } from './actions';
@@ -25,7 +25,8 @@ function Name({label,children}:{label:string;children:ReactNode}) {
   return <div className="attribute"><small>{label}</small><strong>{children}</strong></div>;
 }
 export function SchoolDetails({tenant,data,actions,countryName}:{tenant:Item;data:Item;actions:Actions;countryName:MarketName}) {
-  const [tab,setTab]=useState('Profile');
+  const initial=useSearchParams().get('tab');
+  const [tab,setTab]=useState(initial==='agreements'?'Agreements':initial==='modules'?'Modules':'Profile');
   const [exportError,setExportError]=useState('');
   const agreements=data.agreements.filter((row:Item)=>row.tenant_id===tenant.id);
   const campuses=data.campuses.filter((row:Item)=>row.tenant_id===tenant.id);
@@ -106,12 +107,13 @@ export function Billing({data,country,countryName,actions,run,show}:{data:Item;c
   const [search,setSearch]=useState('');
   const operator=data.actor.operator;
   const tabs=operator?['Invoices','Payments','Approvals']:['Invoices'];
-  const {rows,pager,error,loading}=useDirectory('invoices',{country,search},data);
+  const [status,setStatus]=useFilter('status','');
+  const {rows,pager,error,loading}=useDirectory('invoices',{country,search,status},data);
   const [exportError,setExportError]=useState('');
   const school=(key:string)=>data.tenants.find((row:Item)=>row.id===key)||rows.filter(r=>r.tenant_id===key).map(r=>({name:r.school_name,id:key,country:r.country}))[0];
   async function exportInvoices(){
     try{
-      const invoices=await exportRows('invoices',{country,search});
+      const invoices=await exportRows('invoices',{country,search,status});
       download('school-invoices.csv',[['Invoice','School','Country','Currency','Total minor units','Paid minor units','Status'],...invoices.map(r=>[r.number,r.school_name,r.country,r.currency,r.amount,r.allocated,r.state])]);
       setExportError('');
     }catch(e){setExportError((e as Error).message);}
@@ -127,15 +129,22 @@ export function Billing({data,country,countryName,actions,run,show}:{data:Item;c
         <InvoiceDocuments row={row}/></div>
       </div>,cancel:'Close'});
   }
+  const requested=params.get('invoice');
+  const opened=useRef('');
+  useEffect(()=>{
+    const row=rows.find(r=>r.id===requested);
+    if(row&&opened.current!==row.id){opened.current=row.id;viewInvoice(row);}
+    if(!requested)opened.current='';
+  },[requested,rows]);
   return <><Heading name="Billing" sub="Manage agreements, invoices, and collections in their original currencies.">
     {operator&&data.actor.memberships.some((m:Item)=>!m.tenant_id&&['owner','finance'].includes(m.role))&&<Link className="button secondary" href="/settlements">Reconcile settlements</Link>}
     <Export onClick={exportInvoices}/>
   </Heading>{exportError&&<p role="alert">{exportError}</p>}<div className="currency-grid">{data.totals.balances.map(({currency:code,balance:amount}:Item)=><div key={code} className="card money-card"><span className="metric-icon mint"><ReceiptText size={18}/></span><span><small>{code} receivables</small><strong>{currency(amount,code)}</strong></span></div>)}</div>
     <div className="tabs">{tabs.map(name=><button key={name} className={'tab '+(tab===name?'selected':'')} onClick={()=>setTab(name)}>{name}</button>)}</div>
-    {tab==='Invoices'&&<section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search invoices…"/></div>
-      {rows.length?<Table head={['Invoice','Country','Due','Amount','Status','']}>{rows.map((row:Item)=><tr key={row.id}>
+    {tab==='Invoices'&&<section className="card"><div className="table-tools"><SearchField value={search} onChange={setSearch} placeholder="Search invoices…"/><select aria-label="Invoice status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All invoices</option><option value="overdue">Overdue with a balance</option></select></div>
+      {rows.length?<Table compact="invoices" head={['Invoice','Country','Due','Amount','Status','']}>{rows.map((row:Item)=><tr key={row.id}>
         <td><button className="record" onClick={()=>viewInvoice(row)}><span className="metric-icon mint"><ReceiptText size={16}/></span><span><strong>{row.number}</strong><small>{school(row.tenant_id)?.name||'School'}</small></span></button></td>
-        <td><Country code={row.country} name={countryName(row.country)}/></td><td>{date(row.due_on)}</td><td className="numeric">{currency(row.amount,row.currency)} <small>{row.currency}</small></td><td><Badge value={row.state}/></td>
+        <td><Country code={row.country} name={countryName(row.country)}/></td><td>{date(row.due_on)}</td><td className="numeric">{currency(row.amount,row.currency)} <small>{row.currency}</small><small className="mobile-balance">Balance {currency(Number(row.amount)-Number(row.allocated),row.currency)}</small></td><td><Badge value={row.state}/></td>
         <td><div className="inline-tools">{operator?<button className="button secondary small" disabled={!school(row.tenant_id)} onClick={()=>actions.approval(school(row.tenant_id),row)}>Finance action</button>:
           row.state!=='paid'&&<><button className="button secondary small" onClick={()=>actions.transfer(row)}>Report transfer</button><button className="button primary small" onClick={()=>actions.pay(row)}>Pay</button></>}
           <Go label={'Open invoice '+row.number} onClick={()=>viewInvoice(row)}/></div></td>

@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import Link from 'next/link';
+import Link,{marketHref} from './workspace-link';
 import {useRouter,useSearchParams} from 'next/navigation';
 import {Empty,type Item,type ModalData} from './components';
 import {Implementation,Success,SupportAccess} from './management-schools';
@@ -23,7 +23,7 @@ export function ManagementPage({area,data,country,show}:{area:string;data:Item;c
  const refresh=()=>setVersion(v=>v+1);
  useEffect(()=>{if(section?.id!=='work')return;const timer=setInterval(()=>{if(!document.hidden)refresh();},30_000);return ()=>clearInterval(timer);},[section?.id]);
  const ctx:Context={data,country,show,version,reload:refresh,school:query.get('school')||'',
-  chooseSchool:id=>router.replace('/management/'+section?.id+(id?'?school='+encodeURIComponent(id):''),{scroll:false})};
+  chooseSchool:id=>router.replace(marketHref('/management/'+section?.id+(id?'?school='+encodeURIComponent(id):''),country),{scroll:false})};
  return <div className="management-page"><div className="page-head"><div><h1>{section?.label||'Management'}</h1></div></div>
  <nav className="management-nav" aria-label="Management areas">{visible.map(a=><Link key={a.id} href={'/management/'+a.id} aria-current={section?.id===a.id?'page':undefined}>{a.label}</Link>)}</nav>
  {section?<section.view key={section.id+country} {...ctx}/>:<Empty text="This area is outside your access."/>}</div>;

@@ -8,17 +8,19 @@ import { can, anyOperator, requireRole, same, type Actor } from './policy';
 import { settings } from './settings';
 import { requireMailWebhook } from './communications';
 import type { Request } from './auth';
+import {writeAttachment,deleteObject,media} from './files';
 import { supportTeams } from './support-routing';
 
 export const supportRoles=['ops','support','school_owner','school_admin','school_support'];
 export const teams=supportTeams;
-export const replySchema=z.object({body:z.string().trim().min(1).max(6500),internal:z.boolean().default(false),draftId:z.string().uuid().optional(),clientId:z.uuid().optional(),outcome:z.enum(['in_progress','waiting_school','resolved']).optional(),format:z.enum(['plain','markdown']).optional()});
+const draftFiles=z.array(z.object({filename:z.string().trim().min(1).max(180),type:z.enum(media),data:z.string().min(1).max(2_800_000)})).max(5).refine(files=>files.reduce((n,f)=>n+Buffer.from(f.data,'base64').length,0)<=2*1024*1024,'Attachments must total 2 MB or less.');
+export const replySchema=z.object({files:draftFiles.optional(),body:z.string().trim().min(1).max(6500),internal:z.boolean().default(false),draftId:z.string().uuid().optional(),clientId:z.uuid().optional(),outcome:z.enum(['in_progress','waiting_school','resolved']).optional(),format:z.enum(['plain','markdown']).optional()});
 export const supportUpdate=z.object({state:z.enum(['open','in_progress','waiting_school','resolved']),owner:z.string().trim().max(180),revision:z.number().int().nonnegative().optional(),
   priority:z.enum(['normal','high','urgent']),team:z.enum(teams).default('General')});
 export const contentSchema=z.object({id:z.uuid().optional(),country:z.string().regex(/^([A-Z]{2})?$/),kind:z.enum(['article','template']),
   title:z.string().trim().min(1).max(160),body:z.string().trim().min(1).max(12000),published:z.boolean()});
 export const searchSchema=z.object({country:z.string().regex(/^[A-Z]{2}$/).optional(),q:z.string().max(180).default(''),
-  state:z.enum(['all','open','in_progress','waiting_school','resolved']).default('all'),team:z.enum(teams).optional(),
+  state:z.enum(['all','unresolved','priority','open','in_progress','waiting_school','resolved']).default('all'),team:z.enum(teams).optional(),
   participating:z.enum(['me']).optional(),owner:z.string().max(180).optional(),offset:z.coerce.number().int().min(0).max(1_000_000).default(0),
   limit:z.coerce.number().int().min(1).max(100).default(30)});
 
@@ -29,7 +31,7 @@ export async function searchTickets(db:Database,actor:Actor,input:z.infer<typeof
   if(input.country&&!global&&!countries.includes(input.country)&&!actor.memberships.some(m=>m.country===input.country&&tenants.includes(m.tenant_id)))throw new ForbiddenException('Country is outside your support scope.');
   const rows=await db.query(`SELECT t.*,s.name AS school_name FROM tickets t JOIN tenants s ON s.id=t.tenant_id AND s.country=t.country
     WHERE ($1::boolean OR t.country=ANY($2::text[]) OR t.tenant_id=ANY($3::text[]))
-    AND ($4::text IS NULL OR t.country=$4) AND ($5='all' OR t.state=$5)
+    AND ($4::text IS NULL OR t.country=$4) AND ($5='all' OR t.state=$5 OR t.state<>'resolved' AND ($5='unresolved' OR $5='priority' AND t.priority<>'normal'))
     AND ($6::text IS NULL OR t.team=$6) AND ($7::text IS NULL OR COALESCE(t.owner,'')=$7)
     AND ($8='' OR t.title ILIKE '%'||$8||'%' OR s.name ILIKE '%'||$8||'%' OR EXISTS
       (SELECT 1 FROM messages m WHERE m.ticket_id=t.id AND (NOT m.internal OR $1 OR t.country=ANY($2::text[])) AND m.body ILIKE '%'||$8||'%'))
@@ -45,8 +47,8 @@ export async function ticketDetails(db:Database,actor:Actor,key:string) {
   const staff=can(actor,['ops','support'],ticket.country);
   const [messages,attachments,drafts]=await Promise.all([
     db.query('SELECT id,author,body,internal,format,created_at FROM messages WHERE ticket_id=$1 AND (NOT internal OR $2) ORDER BY created_at,id',[key,staff]),
-    db.query('SELECT id,filename,content_type,internal FROM attachments WHERE ticket_id=$1 AND (NOT internal OR $2) ORDER BY filename',[key,staff]),
-    db.query('SELECT id,body,internal,format,created_at FROM support_drafts WHERE ticket_id=$1 AND subject=$2 AND (NOT internal OR $3) ORDER BY created_at DESC LIMIT 10',[key,actor.subject,staff]),
+    db.query('SELECT id,filename,content_type,internal,message_id FROM attachments WHERE ticket_id=$1 AND (NOT internal OR $2) ORDER BY filename',[key,staff]),
+    db.query('SELECT id,body,internal,format,created_at,jsonb_array_length(files) AS attachment_count FROM support_drafts WHERE ticket_id=$1 AND subject=$2 AND (NOT internal OR $3) ORDER BY created_at DESC LIMIT 10',[key,actor.subject,staff]),
   ]);
   const team=staff?{agents:await eligibleAgents(db,ticket.country),collaborators:(await db.query('SELECT email,added_at FROM ticket_collaborators WHERE ticket_id=$1 ORDER BY email',[key])).rows,
     activity:(await db.query('SELECT actor,action,detail,created_at FROM ticket_activity WHERE ticket_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100',[key])).rows}:undefined;
@@ -64,7 +66,9 @@ export async function tenantText(db:Database,tenant:Row,key:string,body:string) 
   if(general.textNotifications&&tenant.profile.textOptIn===true)await job(db,'text','text:'+key,{to:tenant.profile.phone,body},tenant.country);
 }
 export async function postReply(store:Store,actor:Actor,key:string,input:z.infer<typeof replySchema>) {
-  return store.transaction(async db=>{
+  const objects:string[]=[];
+  const filesHash=input.files?.length?createHash('sha256').update(JSON.stringify(input.files)).digest('hex'):null;
+  try{return await store.transaction(async db=>{
     const ticket=await one(db,'SELECT * FROM tickets WHERE id=$1 FOR UPDATE',[key]);
     if(!ticket)throw new NotFoundException('Ticket not found.');
     requireRole(actor,supportRoles,ticket.country,ticket.tenant_id);
@@ -75,17 +79,23 @@ export async function postReply(store:Store,actor:Actor,key:string,input:z.infer
     if(token){
       const prior=await one(db,'SELECT * FROM messages WHERE ticket_id=$1 AND client_key=$2',[key,token]);
       if(prior){
-        if(prior.body!==input.body||prior.internal!==input.internal||prior.format!==(input.format||'plain')||prior.reply_outcome!==(input.outcome||null))throw new ConflictException('This reply reference has already been used.');
+        if((prior.files_hash||null)!==filesHash||prior.body!==input.body||prior.internal!==input.internal||prior.format!==(input.format||'plain')||prior.reply_outcome!==(input.outcome||null))throw new ConflictException('This reply reference has already been used.');
         return {id:prior.id};
       }
     }
+    let files=input.files;
     if(input.draftId){
-      const draft=await one(db,'DELETE FROM support_drafts WHERE id=$1 AND ticket_id=$2 AND subject=$3 AND internal=$4 RETURNING id',[input.draftId,key,actor.subject,input.internal]);
+      const draft=await one(db,'DELETE FROM support_drafts WHERE id=$1 AND ticket_id=$2 AND subject=$3 AND internal=$4 RETURNING id,files',[input.draftId,key,actor.subject,input.internal]);
       if(!draft)throw new ConflictException('This draft is unavailable for the selected audience.');
+      files??=draft.files;
     }
     const message=id();
-    await db.query(`INSERT INTO messages(id,ticket_id,tenant_id,country,author,body,internal,format,client_key,reply_outcome)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[message,key,ticket.tenant_id,ticket.country,actor.email,input.body,input.internal,input.format||'plain',token,input.outcome||null]);
+    await db.query(`INSERT INTO messages(id,ticket_id,tenant_id,country,author,body,internal,format,client_key,reply_outcome,files_hash)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[message,key,ticket.tenant_id,ticket.country,actor.email,input.body,input.internal,input.format||'plain',token,input.outcome||null,filesHash]);
+    for(const file of files||[]){
+      const object=await writeAttachment(ticket.country,file.type,file.data);objects.push(object);
+      await db.query('INSERT INTO attachments(id,ticket_id,tenant_id,country,object_key,filename,content_type,internal,scanned_at,message_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now(),$9)',[id(),key,ticket.tenant_id,ticket.country,object,file.filename,file.type,input.internal,message]);
+    }
     await db.query(`UPDATE tickets SET last_activity_at=now(),first_response_at=CASE WHEN $2 AND NOT $3 THEN COALESCE(first_response_at,now()) ELSE first_response_at END,
       state=CASE WHEN $4::text IS NOT NULL THEN $4 WHEN NOT $2 AND state IN ('resolved','waiting_school') THEN 'open' WHEN $2 AND NOT $3 AND state='open' THEN 'in_progress' ELSE state END,
       resolved_at=CASE WHEN $4='resolved' THEN coalesce(resolved_at,now()) WHEN $4 IS NOT NULL OR NOT $2 THEN NULL ELSE resolved_at END,
@@ -102,7 +112,10 @@ export async function postReply(store:Store,actor:Actor,key:string,input:z.infer
     await alertTicketTeam(db,ticket,actor.email,message,input.internal?'Internal ticket note':'Ticket reply');
     await audit(db,actor.email,input.internal?'support.note':'support.reply',ticket.title,ticket.country,ticket.tenant_id);
     return {id:message};
-  });
+  });}catch(error){
+    for(const object of objects)if(!await one(store,'SELECT id FROM attachments WHERE object_key=$1',[object]))await deleteObject(object);
+    throw error;
+  }
 }
 export async function updateTicket(store:Store,actor:Actor,key:string,input:z.infer<typeof supportUpdate>) {
   return store.transaction(async db=>{
@@ -123,16 +136,16 @@ export async function updateTicket(store:Store,actor:Actor,key:string,input:z.in
     return {ok:true};
   });
 }
-export const draftInput=z.object({body:z.string().trim().min(1).max(6500),id:z.uuid().optional(),internal:z.boolean().optional(),format:z.enum(['plain','markdown']).optional()});
+export const draftInput=z.object({files:draftFiles.optional(),body:z.string().trim().min(1).max(6500),id:z.uuid().optional(),internal:z.boolean().optional(),format:z.enum(['plain','markdown']).optional()});
 export async function saveDraft(store:Store,actor:Actor,key:string,body:string,options:Omit<z.infer<typeof draftInput>,'body'>={}){
   return store.transaction(async db=>{
     const ticket=await one(db,'SELECT * FROM tickets WHERE id=$1 FOR UPDATE',[key]);if(!ticket)throw new NotFoundException();
     requireRole(actor,supportRoles,ticket.country,ticket.tenant_id);
     if(options.internal&&!can(actor,['ops','support'],ticket.country))throw new ForbiddenException();
     const draft=options.id||id();
-    const written=await one(db,`INSERT INTO support_drafts(id,ticket_id,tenant_id,country,subject,body,internal,format) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-      ON CONFLICT(id) DO UPDATE SET body=excluded.body,internal=excluded.internal,format=excluded.format,created_at=now()
-      WHERE support_drafts.subject=excluded.subject AND support_drafts.ticket_id=excluded.ticket_id AND support_drafts.internal=excluded.internal RETURNING id`,[draft,key,ticket.tenant_id,ticket.country,actor.subject,body,options.internal||false,options.format||'plain']);
+    const written=await one(db,`INSERT INTO support_drafts(id,ticket_id,tenant_id,country,subject,body,internal,format,files) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      ON CONFLICT(id) DO UPDATE SET body=excluded.body,files=coalesce(excluded.files,support_drafts.files),internal=excluded.internal,format=excluded.format,created_at=now()
+      WHERE support_drafts.subject=excluded.subject AND support_drafts.ticket_id=excluded.ticket_id AND support_drafts.internal=excluded.internal RETURNING id`,[draft,key,ticket.tenant_id,ticket.country,actor.subject,body,options.internal||false,options.format||'plain',options.files?JSON.stringify(options.files):null]);
     if(!written)throw new NotFoundException();
     await audit(db,actor.email,'support.reply_drafted',ticket.title,ticket.country,ticket.tenant_id);
     return {id:draft,ticketId:key};

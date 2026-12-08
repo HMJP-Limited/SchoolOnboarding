@@ -16,7 +16,7 @@ export function PublicShell({children, title='School portal', description, step,
   return <main className="entry" lang={lang}>
     <header className="entry-header">
       <Link href="/" aria-label="Portal home"><Brand/></Link>
-      <nav aria-label={t("School portal")}>{picker&&<LanguagePicker/>}<Link href="/onboarding">{t("My application")}</Link><Link className="entry-signin" href="/sign-in">{t("Sign in")} <ArrowUpRight size={15}/></Link></nav>
+      <nav aria-label={t("School portal")}>{picker&&<LanguagePicker/>}<Link href="/onboarding">{t("Continue my registration")}</Link><Link className="entry-signin" href="/sign-in">{t("Sign in")} <ArrowUpRight size={15}/></Link></nav>
     </header>
     <div className="entry-layout">
       <aside className="entry-cover"><div className="cover-content">

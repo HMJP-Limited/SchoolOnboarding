@@ -27,12 +27,12 @@ export function flag(code:string) {
 export function Country({code,name}:{code:string;name?:string}) {
   return <span className="country"><span aria-hidden="true">{flag(code)}</span>{name||code}</span>;
 }
-export function Badge({value}:{value:string}) {
+export function Badge({value,translate}:{value:string;translate?:(s:string)=>string}) {
   const color=['active','paid','allocated','ready','approved','open','resolved','applied','accepted','delivered'].includes(value)?'green':
     ['pending','partial','trialing','grace','needs_info','high','pilot','reported','offered','in_progress'].includes(value)?'amber':
     ['suspended','expired','failed','exception','urgent','rejected','reversed'].includes(value)?'red':'neutral';
   const label:Record<string,string>={needs_info:'Needs information',submitted:'Awaiting review',unverified:'Verification pending',trialing:'Trial',grace:'In grace period'};
-  return <span className={'badge '+color}><span/>{label[value]||title(value)}</span>;
+  return <span className={'badge '+color}><span/>{translate?translate(label[value]||title(value)):label[value]||title(value)}</span>;
 }
 export function Avatar({name,country}:{name:string;country?:string}) {
   return <span className={'avatar '+(country==='GH'?'lavender':'mint')}>{siteInitials(name)}</span>;
@@ -55,8 +55,8 @@ export function Empty({text='Nothing to show yet.'}:{text?:string}) {
 export function SearchField({value,onChange,placeholder='Search…'}:{value:string;onChange:(value:string)=>void;placeholder?:string}) {
   return <label className="search"><Search size={16}/><input aria-label={placeholder} value={value} onChange={event=>onChange(event.target.value)} placeholder={placeholder}/>{value&&<button className="icon-button" onClick={()=>onChange('')} aria-label="Clear search"><X size={15}/></button>}</label>;
 }
-export function Table({head,children}:{head:string[];children:ReactNode}) {
-  return <div className="table-wrap"><table><thead><tr>{head.map((value,index)=><th key={index}>{value}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
+export function Table({head,children,compact}:{head:string[];children:ReactNode;compact?:string}) {
+  return <div className={compact?'table-wrap compact-'+compact:'table-wrap'}><table><thead><tr>{head.map((value,index)=><th key={index}>{value}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 }
 export function Go({label,onClick}:{label:string;onClick:()=>void}) {
   return <button type="button" className="icon-button go" aria-label={label} onClick={onClick}><ChevronRight size={17}/></button>;
@@ -85,6 +85,7 @@ export function loadingDialog(title:string,read:()=>Promise<ModalData>):ModalDat
     ready:read().catch((e:Error)=>({title,cancel:'Close',detail:<p className="error" role="alert">{e.message}</p>}))};
 }
 export function Modal({data:initial,onClose}:{data:ModalData;onClose:()=>void}) {
+  const titleId=useId();
   const [resolved,setResolved]=useState<{source:ModalData;data:ModalData}>();
   useEffect(()=>{
     let current=true;
@@ -95,7 +96,7 @@ export function Modal({data:initial,onClose}:{data:ModalData;onClose:()=>void}) 
   const dialog=useRef<HTMLDialogElement>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  useEffect(()=>{dialog.current?.showModal();},[]);
+  useEffect(()=>{const trigger=document.activeElement;const node=dialog.current;node?.showModal();return ()=>{node?.close();if(trigger instanceof HTMLElement&&trigger.isConnected)trigger.focus();};},[]);
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if(!data.onSubmit) {onClose();return;}
@@ -109,8 +110,8 @@ export function Modal({data:initial,onClose}:{data:ModalData;onClose:()=>void}) 
     catch(e){setError(e instanceof Error?e.message:'Could not save your changes.');}
     finally{setBusy(false);}
   }
-  return <dialog ref={dialog} className="dialog" onCancel={onClose} onClick={event=>{if(event.target===dialog.current)onClose();}}>
-    <div className="dialog-inner"><div className="dialog-head"><div><h2>{data.title}</h2>{data.description&&<p>{data.description}</p>}</div><button className="icon-button" type="button" onClick={onClose} aria-label="Close"><X size={20}/></button></div>
+  return <dialog aria-labelledby={titleId} ref={dialog} className="dialog" onCancel={onClose} onClick={event=>{if(event.target===dialog.current)onClose();}}>
+    <div className="dialog-inner"><div className="dialog-head"><div><h2 id={titleId}>{data.title}</h2>{data.description&&<p>{data.description}</p>}</div><button className="icon-button" type="button" onClick={onClose} aria-label="Close"><X size={20}/></button></div>
       <form onSubmit={submit}>{data.detail}
         {!!data.fields?.length&&<div className="form-grid">{data.fields.map(field=><Control key={field.name} field={field}/>)}</div>}
         {error&&<p className="error" role="alert"><CircleAlert size={16}/>{error}</p>}

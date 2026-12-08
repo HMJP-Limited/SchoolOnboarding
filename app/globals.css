@@ -102,6 +102,7 @@ small,.subtle { color:var(--muted); }
 .stat strong { display:block;margin:4px 0 3px;font-size:31px;font-weight:770;letter-spacing:-.05em;line-height:1.15;font-variant-numeric:tabular-nums; }
 .stat small { font-size:11px; }
 .overview-grid,.overview-bottom { display:grid;grid-template-columns:minmax(0,1.42fr) minmax(0,1fr);gap:17px; }
+.overview-grid > :only-child,.overview-bottom > :only-child { grid-column:1 / -1; }
 .overview-bottom { grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);margin-top:18px; }
 .card-head { display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:17px 19px 13px; }
 .card-head h2,.country-card h2 { font-size:16px;font-weight:760;letter-spacing:-.027em;line-height:1.4; }
@@ -421,3 +422,18 @@ input[type=checkbox] {accent-color:var(--teal);}
 .mcp-matrix tbody th code,.mcp-matrix tbody th small{display:block;margin-top:4px;overflow-wrap:anywhere}
 .mcp-matrix tbody th small{color:var(--muted);font-size:12px;line-height:1.4}
 .mcp-matrix tbody td{vertical-align:top}
+
+.mobile-balance{display:none}
+@media(max-width:650px){
+ .table-wrap:is(.compact-schools,.compact-tickets,.compact-invoices){overflow:visible}
+ .table-wrap:is(.compact-schools,.compact-tickets,.compact-invoices) :is(table,tbody){display:block;min-width:0;width:100%}
+ .table-wrap:is(.compact-schools,.compact-tickets,.compact-invoices) thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .table-wrap:is(.compact-schools,.compact-tickets,.compact-invoices) tbody tr{display:grid;align-items:center;gap:7px 10px;grid-template-columns:minmax(0,1fr) auto;padding:12px;border-bottom:1px solid var(--border)}
+ .table-wrap:is(.compact-schools,.compact-tickets,.compact-invoices) td{display:block;min-width:0;padding:0;border:0;white-space:normal;overflow-wrap:anywhere}
+ .table-wrap:is(.compact-schools,.compact-tickets,.compact-invoices) td:first-child{grid-column:1/-1}
+ .compact-schools td:is(:nth-child(4),:nth-child(5),:last-child),.compact-tickets td:is(:nth-child(2),:nth-child(3),:last-child),.compact-invoices td:nth-child(2){display:none!important}
+ .compact-invoices td:last-child{grid-column:1/-1}
+ .compact-invoices td:nth-child(3)::before{content:"Due ";font-weight:600}
+ .compact-tickets td:nth-child(5)::before{content:"Next deadline ";font-weight:600}
+ .mobile-balance{display:block}
+}

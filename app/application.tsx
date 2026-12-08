@@ -52,6 +52,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
   const [draft,setDraft]=useState<Item>({});
   const [sector,setSector]=useState('');
   const [country,setCountry]=useState('');
+  const [choosing,choose]=useState(false),[receipt,setReceipt]=useState(''),[hasCode,setHasCode]=useState(false);
   const [step,setStep]=useState(0);
   const [ready,setReady]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -73,6 +74,8 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       else {try{restored=JSON.parse(localStorage.getItem(draftKey)||'{}')||{};}catch{}}
       if((resume||account)&&!list.some(m=>m.code===(resume?.country||account?.country)))throw new Error('Applications for this country are closed.');
       if(account&&resume&&(resume.email!==account.email||resume.country!==account.country))throw new Error('This draft belongs to a different applicant account.');
+      const preferred=new URLSearchParams(location.search).get('country');
+      if(!resume&&!account&&preferred&&list.some(m=>m.code===preferred)&&preferred!==restored.country)restored={country:preferred};
       if(account){restored.email=account.email;restored.country=account.country;}
       if(!resume&&restored.intake?.validUntil&&Date.parse(restored.intake.validUntil)<=Date.now()){
         delete restored.intake;delete restored.answers;setSaved('Your saved requirements expired. Review the current questions and documents.');
@@ -177,22 +180,23 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
     }catch(e){setError((e as Error).message);}finally{security.reset();setBusy(false);}
   }
   const content=<section className="apply-box wizard">
-      {result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>{t("Check your email")}</h1><p>{t("Your applicant account is ready. Open the link sent to")} {summary.email}, then verify your mobile number to send your application for review.</p>
+      {receipt?<div className="success-state" role="status"><CheckCircle2 className="entry-icon"/><h1>{t("Request received")}</h1><p>{t("Check your work inbox to continue.")} <strong>{receipt}</strong></p><p>{t("Open the private link to verify your address and follow your request.")}</p><Link className="button primary" href="/onboarding">{t("Continue my registration")}</Link><button type="button" className="button secondary" onClick={()=>{setHasCode(true);setReceipt('');}}>{t("I have an invitation code")}</button></div>:result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>{t("Check your email")}</h1><p>{t("Your applicant account is ready. Open the link sent to")} {summary.email}. {t('Then verify your mobile number to send your application for review.')}</p>
         {result.verificationUrl&&<Link className="button primary" href={result.verificationUrl}>Verify demo application <ArrowRight size={16}/></Link>}
         {result.statusUrl&&<Link href={result.statusUrl}>Track demo application</Link>}<Link href="/onboarding">{t("Sign in to my application")}</Link></div>:
       !ready?<Skeleton kind="form" label={t("Loading available countries…")}/>:!markets.length?<><Empty text={error||'School applications are currently closed.'}/>{draftToken&&<Link href={start}>{t("Start a new application")}</Link>}</>:
       <form ref={form} onSubmit={advance} noValidate>
-        <div className="step-caption"><span>{t("Step")} {step+1} of 4</span>{t(applicationSteps[step])}</div>
+        <div className="step-caption"><span>{t("Step")} {step+1} {lang==='fr'?'sur':'of'} 4</span>{t(applicationSteps[step])}</div>
         <div className="step-meter" aria-hidden="true">{applicationSteps.map((s,i)=><i key={s} className={i<=step?'complete':''}/>)}</div>
         <div className="apply-heading"><h1 tabIndex={-1} ref={heading}>{t(headings[step])}</h1><p>{t(instructions[step])}</p></div>
         <fieldset data-step hidden={step!==0}><legend className="entry-sr">{t("School country")}</legend>
-          <div className="country-choices">{markets.map(m=><label className="country-choice" key={m.code}>
-            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account||admission)&&country!==m.code} onChange={()=>{setCountry(m.code);setSector('');setDraft(d=>({...d,educationSector:'',type:'',typeCode:'',regionCode:'',districtCode:''}));setError('');setSaved('');setEmailDraft('');}}/>
+          <div className="country-choices">{markets.filter(m=>!market||choosing||m.code===country).map(m=><label className="country-choice" key={m.code}>
+            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account||admission)&&country!==m.code} onChange={()=>{choose(false);setCountry(m.code);setSector('');setDraft(d=>({...d,educationSector:'',type:'',typeCode:'',regionCode:'',districtCode:''}));setError('');setSaved('');setEmailDraft('');}}/>
             <span className="country-flag" aria-hidden="true">{flag(m.code)}</span>
             <span className="choice-text"><strong>{lang==='fr'?new Intl.DisplayNames(['fr'],{type:'region'}).of(m.code):m.name}</strong><small>{t(admissionModes[m.admission.mode as keyof typeof admissionModes])}</small></span>
             <span className="choice-radio" aria-hidden="true">{country===m.code&&<Check size={12}/>}</span>
           </label>)}</div>
-          {needsGate&&market&&<AdmissionGate key={market.code} market={market} record={admission} resume={pass} initialCode={inviteCode} onResume={resumeAdmission} storageKey={storageKey}/>}
+          {market&&!draftToken&&!admission&&!account&&<button type="button" className="entry-link" onClick={()=>choose(!choosing)}>{t(choosing?'Keep selected country':'Change country')}</button>}
+          {needsGate&&market&&<AdmissionGate key={market.code} market={market} record={admission} resume={pass} initialCode={inviteCode} showCode={hasCode} onRequested={setReceipt} onResume={resumeAdmission} storageKey={storageKey}/>}
           {admission&&!draftToken&&<button type="button" className="entry-link" onClick={()=>{sessionStorage.removeItem(storageKey);location.assign('/apply');}}>{t("Start a different registration")}</button>}
           {draftToken&&<p className="entry-foot">{t("Resuming your emailed draft.")} <Link href={start}>{t("Start a new application")}</Link></p>}
         </fieldset>
@@ -234,11 +238,11 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
         {emailDraft&&<Link href={emailDraft}>Open emailed draft in demo</Link>}
         <div className="wizard-actions">
           {step>0&&<button type="button" className="entry-link back" disabled={busy} onClick={()=>move(step-1)}><ArrowLeft size={15}/> {t("Back")}</button>}
-          <button type="submit" className="button primary" disabled={busy||step===0&&needsGate&&!cleared}>{t(step===3?(busy?'Submitting…':'Submit application'):'Continue')}<ArrowRight size={16}/></button>
+          {(step!==0||!needsGate||cleared)&&<button type="submit" className="button primary" disabled={busy}>{t(step===3?(busy?'Submitting…':'Submit application'):'Continue')}<ArrowRight size={16}/></button>}
         </div>
         {step>0&&<button type="button" className="entry-link draft-action" disabled={busy} onClick={persist}><Save size={15}/> {t("Save draft")}</button>}
       </form>}
     </section>;
   if(embedded)return <div lang={lang} className="entry embedded-wizard card"><LanguagePicker/>{content}</div>;
-  return <PublicShell title="School registration" description="Apply for your school’s workspace." step={ready&&markets.length&&!result?step:undefined} onStep={move}>{content}</PublicShell>;
+  return <PublicShell title="School registration" description="Apply for your school’s workspace." step={ready&&markets.length&&!result&&!receipt?step:undefined} onStep={move}>{content}</PublicShell>;
 }

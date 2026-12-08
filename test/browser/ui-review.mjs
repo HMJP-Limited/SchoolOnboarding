@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+
+export async function verifyUsability(browser,origin){
+  const page=await browser.newPage({viewport:{width:1280,height:800}});
+  page.setDefaultTimeout(9000);
+  const go=route=>page.goto(origin+route);
+  try{
+    await go('/');const picker=page.getByLabel('Filter by country');
+    await picker.selectOption('NG');
+    const activeTile=page.getByRole('link',{name:/Active schools/}).first();
+    await page.waitForFunction(()=>document.querySelector('a[href*="status=active"][href*="market=NG"]'));
+    await activeTile.click();await page.getByLabel('School status').waitFor();
+    assert.equal(await picker.inputValue(),'NG');assert.equal(await page.getByLabel('School status').inputValue(),'active');
+    await page.reload();await page.locator('tbody tr').first().waitFor();assert.equal(await picker.inputValue(),'NG');
+    await page.goBack();await page.getByRole('heading',{name:'Operations overview'}).waitFor();assert.equal(await picker.inputValue(),'NG');
+    await page.locator('nav').getByRole('link',{name:/Applications/}).click();
+    await page.getByRole('link',{name:'Registration requests'}).click();
+    await page.getByLabel('Invitation country').waitFor();assert.equal(await page.getByLabel('Invitation country').inputValue(),'NG');
+    assert.equal(await page.getByLabel(/^Filter country/).inputValue(),'NG');
+    await picker.selectOption('');await page.getByRole('button',{name:'Issue invitation',exact:true}).waitFor();
+    assert.equal(await page.getByLabel('Invitation country').inputValue(),'');assert.ok(await page.getByRole('button',{name:'Issue invitation',exact:true}).isDisabled());
+
+    for(const [name,query,value] of [['Overdue invoices','Invoice status','overdue'],['Failed webhooks','Delivery state','failed'],['Applications to review','Application status','review'],['Open support tickets','Ticket status','unresolved']]){
+      await go('/');await page.getByRole('link',{name:new RegExp(name)}).first().click();
+      await page.getByLabel(query,{exact:true}).waitFor();assert.equal(await page.getByLabel(query,{exact:true}).inputValue(),value);
+    }
+    await go('/reports');const exportButton=page.getByRole('button',{name:'Export report',exact:true});
+    await exportButton.click();await page.getByRole('dialog',{name:'Export report'}).waitFor();await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Export report');
+    await page.getByRole('button',{name:'Schedule report',exact:true}).click();
+    const schedule=page.getByRole('dialog',{name:'Schedule report'});await schedule.waitFor();
+    assert.equal(await schedule.getByLabel('Receiving phone number').count(),0);assert.equal(await schedule.getByLabel('Days per custom period').count(),0);
+    await schedule.getByLabel('Repeat').selectOption('custom');await schedule.getByLabel('Days per custom period').fill('9');
+    await schedule.getByLabel('Send WhatsApp').check();await schedule.getByLabel('Receiving phone number').fill('+233201234566');
+    await schedule.getByText(/…4566/).waitFor();await schedule.getByLabel('Send WhatsApp').uncheck();assert.equal(await schedule.getByLabel('Receiving phone number').count(),0);
+    await page.keyboard.press('Escape');
+    await go('/reports?market=GH');
+    await page.getByLabel('Date range').selectOption('last');
+    await page.getByRole('button',{name:'Schedule report',exact:true}).click();
+    await schedule.getByText('Ghana · All currencies').waitFor();
+    await schedule.getByText(/First delivery on the next scheduler run/).waitFor();
+    const created=page.waitForResponse(r=>r.url().endsWith('/reports/schedules')&&r.request().method()==='POST');
+    await schedule.getByRole('button',{name:'Create schedule'}).click();
+    const response=await created;assert.ok(response.ok());
+    await page.getByRole('row').filter({hasText:'GH'}).filter({hasText:'Monthly'}).first().waitFor();
+    await go('/management/implementation?market=GH');
+    const school=page.getByRole('combobox',{name:'School',exact:true});
+    const [selectedSchool]=await school.selectOption({label:'Ridgeview Preparatory · GH'});
+    await page.waitForURL(url=>url.searchParams.get('school')===selectedSchool&&url.searchParams.get('market')==='GH');
+    assert.equal(await picker.inputValue(),'GH');
+    await go('/settings/admission?market=GH');await page.getByLabel('Registration charge',{exact:true}).selectOption('fee');
+    await page.getByLabel('Currency',{exact:true}).fill('GHS');await page.getByLabel(/Registration charge amount/).fill('25.00');await page.getByRole('status').filter({hasText:/25\.00/}).waitFor();
+    await page.getByLabel('Currency',{exact:true}).fill('XAF');await page.getByLabel(/Registration charge amount/).fill('25.50');
+    assert.equal(await page.getByRole('status').filter({hasText:/25/}).count(),0);
+
+    await page.setViewportSize({width:320,height:760});await go('/schools');
+    await page.locator('tbody tr').first().waitFor();
+    for(const route of ['/schools','/billing','/support']){
+      await go(route);await page.locator('tbody tr').first().waitFor();
+      assert.ok(await page.locator('table').first().evaluate(n=>n.getBoundingClientRect().width<=innerWidth));
+    }
+    const menu=page.getByLabel('Open navigation');await menu.click();
+    for(let i=0;i<23;i++){await page.keyboard.press(i<20?'Tab':'Shift+Tab');assert.ok(await page.evaluate(()=>!!document.activeElement.closest('aside')));}
+    await page.keyboard.press('Escape');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Open navigation');
+    for(const width of [320,375]){
+      await page.setViewportSize({width,height:812});await go('/apply');await page.getByText('Ghana',{exact:true}).click();
+      for(const lang of ['en','fr']){
+        await page.getByLabel('Language / Langue').selectOption(lang);
+        const form=page.getByRole('button',{name:lang==='en'?'Request registration access':'Demander un accès',exact:true});await form.waitFor();
+        assert.equal(await page.locator('.country-choice:visible').count(),1);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }
+    }
+  }finally{await page.close();}
+}

@@ -1,6 +1,6 @@
 'use client';
 import {Skeleton} from './skeleton';
-import Link from 'next/link';
+import Link from './workspace-link';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {ChevronDown,UserRound,ShieldCheck,LogOut,BookOpen,Settings2} from 'lucide-react';
 import {api,Avatar,Badge,Table,title,type Item} from './components';

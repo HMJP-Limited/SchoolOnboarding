@@ -1,3 +1,4 @@
+import {applicationFrench} from './intake';
 import {BadRequestException,ConflictException,ForbiddenException,NotFoundException} from '@nestjs/common';
 import {z} from 'zod';
 import {id,one,type Database,type Row,type Store} from './db';
@@ -48,7 +49,8 @@ export async function decideFile(store:Store,user:Actor,key:string,file:string,i
         await db.query("UPDATE applications SET status='needs_info',updated_at=now() WHERE id=$1",[key]);
         await db.query("INSERT INTO application_messages(id,application_id,sender,body) VALUES($1,$2,'reviewer',$3)",[id(),key,message]);
       }
-      await notify(db,'document-replace:'+file,app.email,'Replace a school document',message+'\nOpen '+(app.status==='approved'?'Documents in your school portal.':'Documents in your applicant workspace.'),app.country);
+      const fr=await applicationFrench(db,key);
+      await notify(db,'document-replace:'+file,app.email,fr?'Remplacement d’un document scolaire':'Replace a school document',message+(fr?'\nOuvrez la rubrique Documents de votre espace.':'\nOpen '+(app.status==='approved'?'Documents in your school portal.':'Documents in your applicant workspace.')),app.country);
     }
     return {ok:true};
   });

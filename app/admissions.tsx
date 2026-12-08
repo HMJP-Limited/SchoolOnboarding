@@ -2,34 +2,41 @@
 import {Skeleton} from './skeleton';
 import {useLoad} from './management-ui';
 import {RegistrationMetrics} from './registration-case';
-import Link from 'next/link';
+import Link from './workspace-link';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,Table,type Item} from './components';
 import {admissionCharges,admissionModes,admissionPrice,freeAdmission,type AdmissionPolicy} from '../shared/admission';
 
-export function AdmissionSettings(){
-  const [desk,setDesk]=useState<Item>(),[scope,setScope]=useState('global'),[error,setError]=useState(''),[notice,setNotice]=useState('');
+export function AdmissionSettings({marketScope=''}:{marketScope?:string}){
+  const [desk,setDesk]=useState<Item>(),[scope,setScope]=useState(marketScope||'global'),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [amountText,setAmountText]=useState('');
   const [policy,setPolicy]=useState<AdmissionPolicy>(freeAdmission),[emails,setEmails]=useState(''),[busy,setBusy]=useState(false);
   async function load(){setDesk(await api('/v1/admissions/policy'));}
   useEffect(()=>{load().catch(e=>setError(e.message));},[]);
   const own=desk?.policies.find((p:Item)=>p.scope===scope),country=desk?.countries.find((c:Item)=>c.code===scope);
-  useEffect(()=>{setPolicy(own?.policy||desk?.policies.find((p:Item)=>p.scope==='global')?.policy||country?.configuredPolicy||desk?.defaultPolicy||freeAdmission);setEmails((country?.emails||[]).join('\n'));},[desk,scope]);
+  useEffect(()=>{const value=own?.policy||desk?.policies.find((p:Item)=>p.scope==='global')?.policy||country?.configuredPolicy||desk?.defaultPolicy||freeAdmission;
+    setPolicy(value);setAmountText(value.currency&&value.amount?String(value.amount/10**precision(value.currency)):'');setEmails((country?.emails||[]).join('\n'));},[desk,scope]);
+  function precision(code:string){return /^[A-Z]{3}$/.test(code)?new Intl.NumberFormat('en',{style:'currency',currency:code}).resolvedOptions().maximumFractionDigits??2:2;}
+  const scale=10**precision(policy.currency);
+  const validAmount=new RegExp('^\\d+(?:\\.\\d{1,'+Math.max(1,precision(policy.currency))+'})?$').test(amountText)&&(scale!==1||!amountText.includes('.'));
+  const amount=Math.round(Number(amountText)*scale);
   function field<K extends keyof AdmissionPolicy>(key:K,value:AdmissionPolicy[K]){setPolicy(p=>({...p,[key]:value}));}
   async function save(reset:boolean){
     setError('');setNotice('');setBusy(true);
-    try{await api('/v1/admissions/policy',{scope,revision:own?.revision||0,policy:reset?null:policy,...(country?{emails:emails.split(/[,;\n]/).map(e=>e.trim()).filter(Boolean)}:{})});
+    try{if(!reset&&policy.charge!=='none'&&(!validAmount||!Number.isSafeInteger(amount)||amount<=0))throw Error('Enter a valid positive amount in the selected currency.');
+      await api('/v1/admissions/policy',{scope,revision:own?.revision||0,policy:reset?null:{...policy,amount:policy.charge==='none'?0:amount},...(country?{emails:emails.split(/[,;\n]/).map(e=>e.trim()).filter(Boolean)}:{})});
       await load();setNotice('Admission policy saved.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
   return <div className="admin-stack"><div className="page-head"><div><h1>Admission policy</h1><p>Choose how schools start registration and whether payment is required. Existing admissions keep their agreed terms.</p></div><Link className="button secondary" href="/applications/admissions">Registration requests</Link></div>
     {error&&<p className="error" role="alert">{error}</p>}{notice&&<p className="notice" role="status">{notice}</p>}
     {!desk&&!error&&<Skeleton kind="form" label="Loading admission policy…"/>}{desk&&<><section className="card"><div className="card-head"><h2>Admission settings</h2></div>
       <form className="padded admin-stack" onSubmit={e=>{e.preventDefault();void save(false);}}>
-        <div className="form-grid"><label className="field">Policy scope<select value={scope} onChange={e=>{setScope(e.target.value);setNotice('');}}><option value="global">Company default</option>{desk.countries.map((c:Item)=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
+        <div className="form-grid"><label className="field">Policy scope<select value={scope} onChange={e=>{setScope(e.target.value);setNotice('');}}>{!marketScope&&<option value="global">Company default</option>}{desk.countries.filter((c:Item)=>!marketScope||c.code===marketScope).map((c:Item)=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
         <label className="field">Admission mode<select value={policy.mode} onChange={e=>field('mode',e.target.value as AdmissionPolicy['mode'])}>{Object.entries(admissionModes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-        <label className="field">Registration charge<select value={policy.charge} onChange={e=>field('charge',e.target.value as AdmissionPolicy['charge'])}>{Object.entries(admissionCharges).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-        {policy.charge!=='none'&&<><label className="field">Currency<input list="admission-currencies" value={policy.currency} required pattern="[A-Z]{3}" onChange={e=>field('currency',e.target.value.toUpperCase())}/><datalist id="admission-currencies">{[...new Set<string>(country?.currencies||desk.countries.flatMap((c:Item)=>c.currencies))].map(c=><option key={c}>{c}</option>)}</datalist></label>
-          <label className="field">Amount in minor units<input required type="number" min={1} step={1} value={policy.amount||''} onChange={e=>field('amount',Number(e.target.value))}/></label>
-          <label className="field">Payment and refund terms<textarea value={policy.terms} required maxLength={2000} onChange={e=>field('terms',e.target.value)}/></label></>}
+        <label className="field">Registration charge<select aria-label="Registration charge" value={policy.charge} onChange={e=>field('charge',e.target.value as AdmissionPolicy['charge'])}>{Object.entries(admissionCharges).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+        {policy.charge!=='none'&&<><label className="field">Currency<input aria-label="Currency" list="admission-currencies" value={policy.currency} required pattern="[A-Z]{3}" onChange={e=>field('currency',e.target.value.toUpperCase())}/><datalist id="admission-currencies">{[...new Set<string>(country?.currencies||desk.countries.flatMap((c:Item)=>c.currencies))].map(c=><option key={c}>{c}</option>)}</datalist></label>
+          <label className="field">Registration charge amount {policy.currency}<input required inputMode="decimal" value={amountText} onChange={e=>setAmountText(e.target.value)}/></label>
+          {validAmount&&amount>0&&/^[A-Z]{3}$/.test(policy.currency)&&<p role="status">{country?.name||'Company default'} · {admissionPrice({...policy,amount})}</p>}<label className="field">Payment and refund terms<textarea value={policy.terms} required maxLength={2000} onChange={e=>field('terms',e.target.value)}/></label></>}
         {country&&<label className="field">Approved email addresses<textarea rows={4} value={emails} onChange={e=>setEmails(e.target.value)} placeholder="One work email per line"/></label>}</div>
         <p>{own?.policy?'Saved '+new Date(own.changed_at).toLocaleString()+' by '+own.changed_by:scope==='global'?'The built-in default requires a reviewed access request and has no registration charge.':'This market currently inherits its admission policy.'}</p>
         <div className="inline-tools"><button className="button primary" disabled={busy}>Save admission policy</button>{own?.policy&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void save(true)}>{country?'Use company default':'Restore built-in default'}</button>}</div>
@@ -40,9 +47,9 @@ export function AdmissionSettings(){
   </div>;
 }
 
-export function AdmissionQueue({countries,memberships,owner}:{countries:Item[];memberships:Item[];owner:boolean}){
+export function AdmissionQueue({countries,memberships,owner,scope}:{scope:string;countries:Item[];memberships:Item[];owner:boolean}){
   const can=(role:string,country?:string)=>owner||memberships.some(m=>!m.tenant_id&&m.role===role&&(!country||!m.country||m.country===country));
-  const [country,select]=useState(''),[offset,page]=useState(0),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[version,refresh]=useState(0);
+  const [country,select]=useState(scope),[invitationCountry,setInvitationCountry]=useState(scope),[offset,page]=useState(0),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[version,refresh]=useState(0);
   const [decision,setDecision]=useState<{row:Item;action:string}>();
   const {value:rows,error:queueError}=useLoad<Item[]>('/v1/admissions/queue?'+new URLSearchParams({...country&&{country},offset:String(offset)}),version);
   async function perform(path:string,body:Item){
@@ -53,13 +60,13 @@ export function AdmissionQueue({countries,memberships,owner}:{countries:Item[];m
   function invite(e:FormEvent<HTMLFormElement>){e.preventDefault();void perform('/v1/admissions/invite',Object.fromEntries(new FormData(e.currentTarget)));}
   return <div className="admin-stack"><div className="page-head"><div><h1>Registration requests</h1><p>Review enquiries, issue invitations and reconcile registration charges.</p></div>{owner&&<Link className="button secondary" href="/settings/admission">Admission policy</Link>}</div>
     {error&&<p role="alert" className="error">{error}</p>}{message&&<p role="status" className="notice">{message}</p>}
-    {can('ops')&&<RegistrationMetrics/>}
+    {can('ops')&&<RegistrationMetrics country={country}/>}
     {can('ops')&&<section className="card"><div className="card-head"><h2>Invite an institution</h2></div><form className="padded admin-stack" onSubmit={invite}><div className="form-grid">
       <label className="field">Institution name<input name="institution" required maxLength={150}/></label><label className="field">Work email<input name="email" required type="email"/></label>
-      <label className="field">Invitation country<select name="country" required>{countries.filter(c=>can('ops',c.code)).map(c=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label></div>
-      <button className="button primary" disabled={busy}>Issue invitation</button></form></section>}
-    <section className="card"><div className="card-head"><h2>Admissions</h2><label className="field">Filter country<select value={country} onChange={e=>{select(e.target.value);page(0);}}><option value="">All assigned countries</option>{countries.filter(c=>can('ops',c.code)||can('finance',c.code)).map(c=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label></div>
-      {!rows?<Skeleton label="Loading registration requests…" error={queueError}/>:<div className="table-wrap"><Table head={['Institution','Country','Status','Payment','Actions']}>{rows.slice(0,50).map(row=><tr key={row.id}><td>{row.dossier&&can('ops',row.country)?<Link href={'/applications/admissions/'+row.id}>{row.institution}</Link>:<strong>{row.institution}</strong>}<br/>{row.email}</td><td>{row.country}</td><td>{row.state}{row.note&&<small> · {row.note}</small>}</td><td>{row.reference?<>{row.payment_state} · {admissionPrice(row.policy)}<br/>{row.reference}<br/>Credited {row.credited} · Refunded {row.refunded} (minor units){row.payment_state==='exception'&&<p>Gateway reported {row.reported_currency} {row.reported_amount} minor units. Reconcile this reference with the gateway.</p>}</>:'—'}</td><td><div className="inline-tools">
+      <label className="field">Invitation country<select name="country" required value={invitationCountry} onChange={e=>setInvitationCountry(e.target.value)}>{!scope&&<option value="">Choose a country</option>}{countries.filter(c=>!scope||c.code===scope).filter(c=>can('ops',c.code)).map(c=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label></div>
+      <button className="button primary" disabled={busy||!invitationCountry}>Issue invitation{invitationCountry&&' · '+(countries.find(c=>c.code===invitationCountry)?.name||invitationCountry)}</button></form></section>}
+    <section className="card"><div className="card-head"><h2>Admissions</h2><label className="field">Filter country<select aria-label="Filter country" value={country} onChange={e=>{select(e.target.value);page(0);}}>{!scope&&<option value="">All assigned countries</option>}{countries.filter(c=>(!scope||scope===c.code)&&(can('ops',c.code)||can('finance',c.code))).map(c=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label></div>
+      {!rows?<Skeleton label="Loading registration requests…" error={queueError}/>:<div className="table-wrap"><Table head={['Institution','Country','Status','Payment','Actions']}>{rows.slice(0,50).map(row=><tr key={row.id}><td>{row.dossier&&can('ops',row.country)?<Link href={'/applications/admissions/'+row.id}>{row.institution}</Link>:<strong>{row.institution}</strong>}<br/>{row.email}</td><td>{row.country}</td><td>{row.state}{row.note&&<small> · {row.note}</small>}</td><td>{row.reference?<>{row.payment_state} · {admissionPrice(row.policy)}<br/>{row.reference}<br/>Credited {admissionPrice({...row.policy,amount:row.credited})} · Refunded {admissionPrice({...row.policy,amount:row.refunded})}{row.payment_state==='exception'&&<p>Gateway reported {admissionPrice({...row.policy,currency:row.reported_currency,amount:row.reported_amount})}. Reconcile this reference with the gateway.</p>}</>:'—'}</td><td><div className="inline-tools">
         {can('ops',row.country)&&(row.state==='requested'?['approve','reject']:row.state==='invited'?['reissue','revoke']:[]).map(action=><button type="button" className="button secondary small" disabled={busy} key={action} onClick={()=>setDecision({row,action})}>{action}</button>)}
         {can('finance',row.country)&&['pending','exception'].includes(row.payment_state)&&<button className="button secondary small" disabled={busy} onClick={()=>void perform('/v1/admissions/payments/'+row.reference+'/verify',{})}>Verify payment</button>}
         {can('finance',row.country)&&(row.payment_state==='exception'||row.payment_state==='paid'&&!Number(row.refunded)&&Number(row.amount)>Number(row.credited))&&<button className="button secondary small" onClick={()=>setDecision({row,action:'refund'})}>Record refund</button>}</div></td></tr>)}</Table></div>}

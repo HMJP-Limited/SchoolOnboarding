@@ -1,7 +1,7 @@
 'use client';
 import {Skeleton} from './skeleton';
-import { useEffect,useState,type FormEvent } from 'react';
-import Link from 'next/link';
+import { useContext,useEffect,useState,type FormEvent } from 'react';
+import Link,{marketHref,MarketContext} from './workspace-link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Info } from 'lucide-react';
 import { api,Control,Empty,type Field,type Item } from './components';
@@ -49,10 +49,11 @@ export function ProviderEditor({data,identifier,channel,run}:{data:Item;identifi
 }
 function ProviderForm({data,profile,channel,run}:{data:Item;profile?:Item;channel:string;run:Run}){
   const router=useRouter();
+  const market=useContext(MarketContext);
   const selectedChannel=profile?.channel||channel;
   const drivers=selectedChannel==='whatsapp'?whatsappProviders:selectedChannel==='text'?textProviders:emailProviders;
   const [driver,setDriver]=useState(profile?.driver||Object.keys(drivers)[0]);
-  const [country,setCountry]=useState(profile?.country||'');
+  const [country,setCountry]=useState(profile?profile.country||'':market);
   const [mode,setMode]=useState(profile?.mode||'test');
   const [workload,setWorkload]=useState(Boolean(profile?.config?.workloadIdentity));
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -71,7 +72,7 @@ function ProviderForm({data,profile,channel,run}:{data:Item;profile?:Item;channe
     try{
       await run('/v1/providers',{...values,id:profile?.id,country,mode,driver,channel:selectedChannel,
         workloadIdentity:isAws&&workload,priority:Number(values.priority),enabled:Boolean(values.enabled)},'Messaging provider saved.');
-      router.push('/settings?tab=providers');
+      router.push(marketHref('/settings?tab=providers',market));
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
   return <>
@@ -85,7 +86,7 @@ function ProviderForm({data,profile,channel,run}:{data:Item;profile?:Item;channe
           <div className="form-grid padded">
             <label className="field"><span>Provider</span><select aria-label="Provider" value={driver} disabled={Boolean(profile)} onChange={e=>{setDriver(e.target.value);setWorkload(false);}}>{Object.entries(drivers).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
             <Control field={field('name','Profile name',profile?.name,{required:true})}/>
-            <label className="field"><span>Country scope</span><select aria-label="Country scope" value={country} disabled={Boolean(profile)} onChange={e=>setCountry(e.target.value)}><option value="">Company default</option>{data.countries.map((c:Item)=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
+            <label className="field"><span>Country scope</span><select aria-label="Country scope" value={country} disabled={Boolean(profile)||!!market} onChange={e=>setCountry(e.target.value)}><option value="">Company default</option>{data.countries.map((c:Item)=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
             <label className="field"><span>Environment</span><select aria-label="Environment" value={mode} disabled={Boolean(profile)} onChange={e=>setMode(e.target.value)}><option value="test">Sandbox</option><option value="live">Live</option></select></label>
             <Control field={field('priority','Routing priority',profile?.priority??10,{type:'number',required:true})}/>
             <Control field={field('enabled','Enable provider',profile?.enabled||false,{type:'checkbox'})}/>

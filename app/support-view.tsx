@@ -1,7 +1,7 @@
 'use client';
 import {Skeleton} from './skeleton';
 import { useEffect,useState,type FormEvent } from 'react';
-import Link from 'next/link';
+import Link,{useFilter} from './workspace-link';
 import {RichMessage,TicketComposer,MarkdownEditor} from './support-editor';
 import {TicketTeamPanel} from './ticket-team';
 import { ArrowLeft,ArrowRight,BookOpen,Clock,Headphones,MessageSquare,Paperclip,Plus,Send } from 'lucide-react';
@@ -19,9 +19,9 @@ const choices=(items:string[])=>items.map(value=>({value,label:title(value)}));
 export function Support({data,country,countryName,actions,ticketId,run,show}:{data:Item;country:string;countryName:(value:string)=>string;actions:Actions;ticketId?:string;run:Run;show:Show}) {
   const timestamp=(value:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:data.actor.timezone||undefined,timeZoneName:'short'}).format(new Date(value));
   const [search,setSearch]=useState('');
-  const [state,setState]=useState('all');
+  const [state,setState]=useFilter('status','all');
   const [team,setTeam]=useState('');
-  const [assignee,setAssignee]=useState('all');
+  const [assignee,setAssignee]=useFilter('assignment','all');
   const [page,setPage]=useState(0);
   const [mode,setMode]=useState('inbox');
   const [pageResult,setPageResult]=useState<{filter:string;value:Item}>();
@@ -73,7 +73,7 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
       <div className="ticket-layout"><section className="card"><div className="card-head"><div><h2>Conversation</h2><p>Replies and attachments for this ticket.</p></div><span className="metric-icon mint"><MessageSquare size={18}/></span></div>
         <div className="thread">{detail?.messages.map((message:Item)=><article className={message.internal?'private-note':''} key={message.id}>
           <div><strong>{message.author}</strong><small>{timestamp(message.created_at)}{message.internal?' · Internal note':''}</small></div><RichMessage body={message.body} format={message.format}/>
-        </article>)}{detail?.attachments.map((file:Item)=><a key={file.id} href={'/api/v1/attachments/'+file.id}><Paperclip size={14}/> {file.filename}</a>)}</div>
+        {detail?.attachments.filter((f:Item)=>f.message_id===message.id).map((f:Item)=><a key={f.id} href={'/api/v1/attachments/'+f.id}><Paperclip size={14}/> {f.filename}</a>)}</article>)}{detail?.attachments.filter((f:Item)=>!f.message_id).map((file:Item)=><a key={file.id} href={'/api/v1/attachments/'+file.id}><Paperclip size={14}/> {file.filename}</a>)}</div>
         <TicketComposer key={item.id} ticket={item} staff={!!canAssign} drafts={detail?.drafts||[]} entries={entries||[]} refresh={()=>refresh(x=>x+1)}/>
       </section><section className="card ticket-meta"><div className="card-head"><h2>Ticket details</h2><Clock size={18}/></div>
         <dl>{[['Team',item.team],['Assigned to',item.owner||'Unassigned'],['Priority',title(item.priority)],
@@ -96,11 +96,11 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
         {staff&&(e.country||data.actor.owner)&&<button className="button secondary small" onClick={()=>createContent(e)}>Edit</button>}</div>
     </section>):<Empty text="No help articles published yet."/>}</div>:<section className="card">
       <div className="table-tools inbox-tools"><SearchField value={search} onChange={value=>{setSearch(value);setPage(0);}} placeholder="Search tickets and replies…"/>
-        <select aria-label="Ticket status" value={state} onChange={event=>{setState(event.target.value);setPage(0);}}><option value="all">All statuses</option>{choices(states).map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        <select aria-label="Ticket status" value={state} onChange={event=>{setState(event.target.value);setPage(0);}}><option value="all">All statuses</option><option value="unresolved">All open tickets</option><option value="priority">High priority open tickets</option>{choices(states).map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>
         {staff&&<><select aria-label="Team" value={team} onChange={event=>{setTeam(event.target.value);setPage(0);}}><option value="">All teams</option>{teams.map(value=><option key={value}>{value}</option>)}</select>
           <select aria-label="Ticket assignment" value={assignee} onChange={event=>{setAssignee(event.target.value);setPage(0);}}><option value="all">All assignments</option><option value="mine">Assigned to me</option><option value="participating">My ticket team</option><option value="unassigned">Unassigned</option></select></>}
       </div>
-      {!queue?(!error&&<Skeleton label="Loading support inbox…"/>):queue.items.length?<Table head={['Ticket','Country','Team','Priority','Next deadline','Status','']}>{queue.items.map((row:Item)=><tr key={row.id}><td><Link className="record" href={'/support/'+row.id}>
+      {!queue?(!error&&<Skeleton label="Loading support inbox…"/>):queue.items.length?<Table compact="tickets" head={['Ticket','Country','Team','Priority','Next deadline','Status','']}>{queue.items.map((row:Item)=><tr key={row.id}><td><Link className="record" href={'/support/'+row.id}>
         <span className="metric-icon mint"><Headphones size={16}/></span><span><strong>{row.title}</strong><small>{row.school_name}</small></span>
       </Link></td><td><Country code={row.country} name={countryName(row.country)}/></td><td>{row.team}<small className="block">{row.owner||'Unassigned'}</small></td><td><Badge value={row.priority}/></td>
         <td>{row.state==='resolved'?'—':date(row.first_response_at?row.resolution_due_at:row.due_at)}{row.escalated_at&&row.state!=='resolved'&&<small className="block">Escalated</small>}</td><td><Badge value={row.state}/></td><td><Link href={'/support/'+row.id} className="icon-button" aria-label={'Open '+row.title}><ArrowRight size={16}/></Link></td></tr>)}</Table>:<Empty text="No tickets match your filters."/>}

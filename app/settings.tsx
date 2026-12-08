@@ -6,7 +6,7 @@ import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import { Building2, CheckCircle2, ChevronRight, CircleDollarSign, ImagePlus, Plug2, Plus, ReceiptText, Settings2, ShieldCheck, Upload } from 'lucide-react';
 import { api,Badge,Control,Country,currency,date,Empty,Table,title,toMinor,today,type Field,type Item,type ModalData } from './components';
 import { useBrand } from './branding';
-import Link from 'next/link';
+import Link from './workspace-link';
 import { emailProviders,textProviders,whatsappProviders } from './provider-editor';
 type Run=(path:string,body:unknown,message?:string)=>Promise<Item>;
 type Show=(modal:ModalData)=>void;
@@ -44,9 +44,9 @@ const starterRules:Rule[]=[
   {code:'exempt',label:'Exempt',treatment:'exempt',pricing:'exclusive',components:[]},
 ];
 
-export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show;initialTab?:string}) {
+export function Settings({data,run,show,initialTab,marketScope}:{marketScope:string;data:Item;run:Run;show:Show;initialTab?:string}) {
   const [tab,setTab]=useState(labels.find(item=>item.id===initialTab)?.id||'general');
-  const [scope,setScope]=useState('global');
+  const [scope,setScope]=useState(marketScope||'global');
   const [config,setConfig]=useState<Item>();
   const [providers,setProviders]=useState<Item>();
   const [error,setError]=useState('');
@@ -88,7 +88,7 @@ export function Settings({data,run,show,initialTab}:{data:Item;run:Run;show:Show
   return <>
     <div className="page-head"><div><h1>Settings</h1><p>Manage company defaults, country overrides, and connected services.</p></div>
       {owner&&<div className="page-actions"><label className="scope-control"><span>Configuration scope</span><select aria-label="Configuration scope" value={scope} onChange={event=>{setScope(event.target.value);setError('');setSuccess('');}}>
-        <option value="global">Company defaults</option>{data.countries.map((country:Item)=><option key={country.code} value={country.code}>{country.name}</option>)}
+        {!marketScope&&<option value="global">Company defaults</option>}{data.countries.map((country:Item)=><option key={country.code} value={country.code}>{country.name}</option>)}
       </select></label></div>}</div>
     <div className="settings-layout">
       <nav className="card settings-nav" aria-label="Settings sections">{labels.filter(item=>owner||item.id==='policies').map(item=><button key={item.id} type="button" className={'nav-link '+(tab===item.id||!owner&&item.id==='policies'?'selected':'')} onClick={()=>change(item.id)}>

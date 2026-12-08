@@ -7,8 +7,8 @@ void bootstrap(async()=>{
   const db=await Store.open();
   const timer=setInterval(async()=>{
     try{
-      const rows=(await db.query("SELECT payload FROM jobs WHERE key LIKE 'registration-access:%' ORDER BY available_at")).rows;
-      const links=Object.fromEntries(rows.map(r=>[r.payload.to,r.payload.body.split('\n').at(-1)]));
+      const rows=(await db.query("SELECT key,payload FROM jobs WHERE key LIKE 'registration-access:%' OR key LIKE 'applicant-login:%' ORDER BY available_at")).rows;
+      const links=Object.fromEntries(rows.map(r=>[r.key.startsWith('applicant-login:')?'signin:'+r.payload.to:r.payload.to,r.payload.body.trim().split(/\s+/).at(-1)]));
       await writeFile('test-mail.tmp',JSON.stringify(links),{mode:0o600});await rename('test-mail.tmp','test-mail.json');
     }catch{/* The database may be starting or stopping. */}
   },200);

@@ -94,7 +94,7 @@ export function ApplicantWorkspace({access,initial,page}:{access:string;initial:
   const feedback=<><LanguagePicker/>{error&&<p role="alert" className="error">{t(error)}</p>}{notice&&<p role="status" className="notice">{t(notice)}</p>}</>;
   if(access||login)return <ApplicantSignIn access={access} busy={busy} run={act} feedback={feedback} notify={setNotice}/>;
   if(!data&&!error)return <RouteSkeleton pathname={'/onboarding/'+page} label={t('Loading your workspace…')}/>;
-  if(!data)return <AuthLayout>
+  if(!data)return <AuthLayout picker={false}>
     {feedback}<a className="button secondary" href="/onboarding">{t("Return to overview")}</a>
   </AuthLayout>;
   const account=data.account;
@@ -106,34 +106,34 @@ export function ApplicantWorkspace({access,initial,page}:{access:string;initial:
   const logout=()=>act(async()=>{const result=await api('/auth/logout',{});window.location.assign(result.logoutUrl||'/onboarding');});
   const name=account?.display_name||account?.email||'Applicant';
   const next=detail?.status==='needs_info'?'messages':detail&&!detail.mobileVerified?'verification':'details';
-  const noApp=<section className="card applicant-card"><h2>{t("No submitted application")}</h2><p>{data.drafts.length?'Resume a saved draft to finish registration.':'Start a registration to add a school to this workspace.'}</p><Link className="button primary" href={data.drafts.length?href('drafts'):href('register')}>{data.drafts.length?'View saved drafts':'Register a school'} <ArrowRight size={15}/></Link></section>;
+  const noApp=<section className="card applicant-card"><h2>{t("No submitted application")}</h2><p>{t(data.drafts.length?'Resume a saved draft to finish registration.':'Start a registration to add a school to this workspace.')}</p><Link className="button primary" href={data.drafts.length?href('drafts'):href('register')}>{t(data.drafts.length?'View saved drafts':'Register a school')} <ArrowRight size={15}/></Link></section>;
   let view;
   if(!current)view=<Link href={href('')} className="button secondary">{t("Return to overview")}</Link>;
-  else if(!page)view=<>{detail?.registrationCase&&<Link className="button secondary" href={'/registration?case='+detail.registrationCase}>{t("Registration case and collaborators")}</Link>}{detail?.handoff&&<LaunchStatus record={detail.handoff} fr={lang==='fr'}/>} {detail?.receipt&&<AcceptanceReceipt record={detail.receipt}/>} {detail?<section className="app-summary card"><div><Badge value={detail.status}/><h2>{detail.name}</h2><p>{t(hints[detail.status])}</p>
-          <Link className="button primary" href={detail.status==='approved'?'/sign-in':href(next)}>{detail.status==='approved'?'School portal sign-in':next==='messages'?'Read reviewer message':next==='verification'?'Open verification':'View school details'} <ArrowRight size={15}/></Link></div><div className="app-summary-image" aria-hidden="true"/></section>:noApp}
-          <div className="app-shortcuts">{[{key:'documents',icon:FolderOpen,label:'Documents',value:detail?.files.length||0},{key:'messages',icon:MessageSquare,label:'Reviewer messages',value:detail?.messages.filter((m:Item)=>m.sender==='reviewer').length||0},{key:'drafts',icon:FilePenLine,label:'Saved drafts',value:data.drafts.length}].map(s=><Link href={href(s.key)} key={s.key} className="stat card"><div className="stat-top"><span className="metric-icon mint"><s.icon size={18}/></span><ArrowUpRight size={15}/></div><p>{s.label}</p><strong>{s.value}</strong></Link>)}</div></>;
+  else if(!page)view=<>{!detail&&data.cases?.map((c:Item)=><Link className="button primary" key={c.id} href={'/registration?case='+c.id}>{t('Open registration case')} · {c.institution}</Link>)}{detail?.registrationCase&&<Link className="button secondary" href={'/registration?case='+detail.registrationCase}>{t("Registration case and collaborators")}</Link>}{detail?.handoff&&<LaunchStatus record={detail.handoff} fr={lang==='fr'}/>} {detail?.receipt&&<AcceptanceReceipt record={detail.receipt} label={t("Download acceptance receipt")}/>} {detail?<section className="app-summary card"><div><Badge value={detail.status} translate={t}/><h2>{detail.name}</h2><p>{t(hints[detail.status])}</p>
+          <Link className="button primary" href={detail.status==='approved'?'/sign-in':href(next)}>{t(detail.status==='approved'?'School portal sign-in':next==='messages'?'Read reviewer message':next==='verification'?'Open verification':'View school details')} <ArrowRight size={15}/></Link></div><div className="app-summary-image" aria-hidden="true"/></section>:noApp}
+          <div className="app-shortcuts">{[{key:'documents',icon:FolderOpen,label:'Documents',value:detail?.files.length||0},{key:'messages',icon:MessageSquare,label:'Reviewer messages',value:detail?.messages.filter((m:Item)=>m.sender==='reviewer').length||0},{key:'drafts',icon:FilePenLine,label:'Saved drafts',value:data.drafts.length}].map(s=><Link href={href(s.key)} key={s.key} className="stat card"><div className="stat-top"><span className="metric-icon mint"><s.icon size={18}/></span><ArrowUpRight size={15}/></div><p>{t(s.label)}</p><strong>{s.value}</strong></Link>)}</div></>;
   else if(page==='guide'&&lang==='fr')view=<a className="button primary" href="/registration/guide?lang=fr">Consulter le guide d’inscription</a>;
   else if(page==='guide')view=<PortalGuide audience="applicant" applicantHref={href}/>;
   else if(page==='register')view=<Apply embedded draftToken={query.get('draft')||''} account={account}/>;
-  else if(page==='drafts')view=<section className="card applicant-card"><h2>{t("Registrations in progress")}</h2>{data.drafts.length?data.drafts.map((d:Item)=><div className="applicant-check" key={d.id}><div><strong>{d.name||'School registration'}</strong><p>{t("Available until")} {new Date(d.expires_at).toLocaleDateString()}</p></div><button className="button secondary" disabled={busy} onClick={()=>act(async()=>{const r=await api('/v1/applicant/drafts/'+d.id,{});router.push(href('register')+(params.size?'&':'?')+'draft='+encodeURIComponent(new URL(r.url,location.origin).searchParams.get('draft')!));})}>{t("Resume draft")}</button></div>):<><p>{t("You have no saved drafts in this country.")}</p><Link href={href('register')} className="button secondary">{t("Start registration")}</Link></>}</section>;
+  else if(page==='drafts')view=<section className="card applicant-card"><h2>{t("Registrations in progress")}</h2>{data.drafts.length?data.drafts.map((d:Item)=><div className="applicant-check" key={d.id}><div><strong>{d.name||t('School registration')}</strong><p>{t("Available until")} {new Date(d.expires_at).toLocaleDateString(lang==='fr'?'fr':'en-GB',{day:'numeric',month:'long',year:'numeric'})}</p></div><button className="button secondary" disabled={busy} onClick={()=>act(async()=>{const r=await api('/v1/applicant/drafts/'+d.id,{});router.push(href('register')+(params.size?'&':'?')+'draft='+encodeURIComponent(new URL(r.url,location.origin).searchParams.get('draft')!));})}>{t("Resume draft")}</button></div>):<><p>{t("You have no saved drafts in this country.")}</p><Link href={href('register')} className="button secondary">{t("Start registration")}</Link></>}</section>;
   else if((page==='account'||page==='security')&&!account)view=<p>{t("No applicant account is associated with this sign-in.")}</p>;
   else if(page==='account')view=<section className="card applicant-card"><h2>{t("Account profile")}</h2>
           <form key={account.id} className="form-grid" onSubmit={e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.currentTarget));void act(async()=>{await api('/v1/applicant/accounts/'+account.id+'/profile',fields);await refresh();setNotice('Profile saved.');});}}>
-            <Control field={{name:'displayName',label:'Display name',value:account.display_name,required:true}}/><Control field={{name:'jobTitle',label:'Job title',value:account.job_title}}/>
+            <Control field={{name:'displayName',label:t('Display name'),value:account.display_name,required:true}}/><Control field={{name:'jobTitle',label:t('Job title'),value:account.job_title}}/>
             <div className="full"><button className="button primary" disabled={busy}>{t("Save profile")}</button></div>
           </form><dl className="application-facts"><div><dt>{t("Verified sign-in email")}</dt><dd>{account.email}</dd></div><div><dt>{t("Registered country")}</dt><dd>{flag(account.country)} {account.country}</dd></div></dl></section>;
   else if(page==='security')view=<section className="card applicant-card"><h2>{t("Account access")}</h2><p>{t("Sign-in links are sent to")} <strong>{account.email}</strong>{t(". Each link can be used once and expires after 15 minutes.")}</p>
             <div className="applicant-security"><button className="button secondary" disabled={busy} onClick={logout}><LogOut size={15}/> {t("Sign out on this device")}</button></div>
-            <h2>{t("Sign out all applicant sessions")}</h2><p>{t("This ends email-link sessions for your")} {account.country} applicant account and cancels unused sign-in links.</p>
+            <h2>{t("Sign out all applicant sessions")}</h2><p>{t('This will end active sessions and cancel unused sign-in links.')} · {account.country}</p>
             {confirmEnd?<div className="applicant-security"><button className="button primary" disabled={busy} onClick={()=>act(async()=>{const r=await api('/v1/applicant/accounts/'+account.id+'/end-sessions',{});if(r.endedCurrent)window.location.assign('/onboarding');else{setConfirmEnd(false);setNotice('All applicant email-link sessions ended.');}})}>{t("Confirm sign-out")}</button><button className="button secondary" onClick={()=>setConfirmEnd(false)}>{t("Cancel")}</button></div>:<button className="button secondary" onClick={()=>setConfirmEnd(true)}>{t("Sign out all sessions")}</button>}</section>;
   else view=detail?<ApplicationPanel key={detail.id} page={page} app={detail} busy={busy} run={act} refresh={refresh} notify={setNotice}/>:noApp;
-  return <WorkspaceShell home={href('')} label="SCHOOL ONBOARDING" links={links} current={href(page)} title={current?.label||'Page unavailable'}
+  return <WorkspaceShell home={href('')} label={t("School onboarding")} links={links} current={href(page)} title={t(current?.label||'Page unavailable')}
     actions={<>{data.accounts.length>1?<label className="market-select"><Globe2 size={15}/><select aria-label="Applicant country" value={account?.id} onChange={e=>router.push('/onboarding'+(page?'/'+page:'')+'?account='+encodeURIComponent(e.target.value))}>{data.accounts.map((c:Item)=><option key={c.id} value={c.id}>{flag(c.country)} {c.country}</option>)}</select></label>:account&&<span className="app-market">{flag(account.country)} {account.country}</span>}
       {data.apps.length>1&&<select className="app-switcher" aria-label="Choose application" value={detail?.id} onChange={e=>{params.set('application',e.target.value);router.push('/onboarding'+(page?'/'+page:'')+'?'+params);}}>{data.apps.map((a:Item)=><option key={a.id} value={a.id}>{a.name}</option>)}</select>}
       <div className="account-pop" ref={accountMenu} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setMenu(false);}}><button className="account-trigger" aria-label={t("Account menu")} aria-expanded={menu} onClick={()=>setMenu(!menu)}><span className="user-avatar">{name.slice(0,2).toUpperCase()}</span><ChevronDown size={14}/></button>
         {menu&&<div className="account-panel"><strong>{name}</strong><small>{account?.email}</small><Link href={href('account')}>{t("Manage profile")}</Link><Link href={href('security')}>{t("Sign-in & security")}</Link><button onClick={logout}>{t("Sign out")}</button></div>}</div></>}>
     <div className="app-work">
-      <div className="page-head"><div><h1>{current?(page===''?'Application overview':current.label):'Page unavailable'}</h1>{page&&detail&&<p>{detail.name}</p>}</div>{page===''&&<Link className="button secondary" href={href('register')}>{t("Register a school")} <ArrowUpRight size={15}/></Link>}</div>
+      <div className="page-head"><div><h1>{t(current?(page===''?'Application overview':current.label):'Page unavailable')}</h1>{page&&detail&&<p>{detail.name}</p>}</div>{page===''&&<Link className="button secondary" href={href('register')}>{t("Register a school")} <ArrowUpRight size={15}/></Link>}</div>
       {feedback}
       {view}
     </div>
@@ -155,47 +155,49 @@ function ApplicationPanel({app,page,busy,run,refresh,notify}:PanelProps){
   }
   if(page==='verification')return (
     <section className="applicant-card"><h2><Smartphone size={19}/> {t("Email and mobile number")}</h2>
-      <div className="applicant-check"><span>{t("Email ·")} {app.email}</span><strong>{app.emailVerified?'Verified':'Pending'}</strong></div>
-      <div className="applicant-check"><span>{t("Mobile ·")} {app.profile.phone||'Add number'}</span><strong>{app.mobileVerified?'Verified':'Pending'}</strong></div>
-      {open&&app.mobileVerified&&<button type="button" className="entry-link" onClick={()=>setChangePhone(!changePhone)}>{changePhone?'Cancel change':'Change mobile number'}</button>}
+      <div className="applicant-check"><span>{t("Email ·")} {app.email}</span><strong>{t(app.emailVerified?'Verified':'Pending')}</strong></div>
+      <div className="applicant-check"><span>{t("Mobile ·")} {app.profile.phone||'Add number'}</span><strong>{t(app.mobileVerified?'Verified':'Pending')}</strong></div>
+      {open&&app.mobileVerified&&<button type="button" className="entry-link" onClick={()=>setChangePhone(!changePhone)}>{t(changePhone?'Cancel change':'Change mobile number')}</button>}
       {open&&app.emailVerified&&(!app.mobileVerified||changePhone)&&<>
         <form className="applicant-inline" onSubmit={e=>submit(e,async d=>{
           const phone=String(d.get('phone'));const result=await api(base+'/mobile',{phone});
           setChallenge(phone);setDemoCode(result.demoCode||'');notify('Code requested. Enter it within 10 minutes.');
-        })}><label className="field"><span>{t("Mobile number with country code")}</span><input name="phone" type="tel" autoComplete="tel" defaultValue={app.profile.phone||''} pattern={'\\+[1-9][0-9]{6,14}'} placeholder="+233201234567" required/></label><button className="button secondary" disabled={busy}>{challenge?'Resend code':'Send SMS code'}</button></form>
+        })}><label className="field"><span>{t("Mobile number with country code")}</span><input name="phone" type="tel" autoComplete="tel" defaultValue={app.profile.phone||''} pattern={'\\+[1-9][0-9]{6,14}'} placeholder="+233201234567" required/></label><button className="button secondary" disabled={busy}>{t(challenge?'Resend code':'Send SMS code')}</button></form>
         <form className="applicant-inline" onSubmit={e=>submit(e,async d=>{
           await api(base+'/verify-mobile',{code:d.get('code')});setChallenge('');setDemoCode('');setChangePhone(false);await refresh();notify('Mobile number verified.');
-        })}><label className="field"><span>{challenge?'Code for '+challenge:'SMS verification code'}</span><input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required placeholder="6-digit code"/></label>
+        })}><label className="field"><span>{challenge?t('Code for')+' '+challenge:t('SMS verification code')}</span><input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required placeholder="6-digit code"/></label>
           <button className="button primary" disabled={busy}>{t("Verify number")}</button></form>{demoCode&&<p className="notice">Demo SMS code · {demoCode}</p>}
       </>}
     </section>);
   if(page==='messages')return <section className="applicant-card"><h2><MessageSquare size={19}/> {t("Review correspondence")}</h2>
       {!app.messages.length&&<p>{t("Questions from your reviewer will appear here.")}</p>}
-      {app.messages.map((message:Item)=><article className="applicant-message" key={message.id}><strong>{message.sender==='reviewer'?'Review team':'Your school'}</strong><small>{new Date(message.created_at).toLocaleDateString()}</small><p className="preserve">{message.body}</p></article>)}
+      {app.messages.map((message:Item)=><article className="applicant-message" key={message.id}><strong>{t(message.sender==='reviewer'?'Review team':'Your school')}</strong><small>{new Date(message.created_at).toLocaleDateString(lang==='fr'?'fr':'en-GB',{day:'numeric',month:'long',year:'numeric'})}</small><p className="preserve">{message.body}</p></article>)}
       {app.status==='needs_info'&&query&&<form onSubmit={e=>submit(e,async d=>{await api(base+'/reply',{body:d.get('body'),queryId:query.id});await refresh();notify('Reply sent. Your application is back in review.');})}>
-        <Control field={{name:'body',label:'Reply to the reviewer',type:'textarea',required:true}}/><button disabled={busy} className="button primary">{t("Send reply for review")}</button></form>}
+        <Control field={{name:'body',label:t('Reply to the reviewer'),type:'textarea',required:true}}/><button disabled={busy} className="button primary">{t("Send reply for review")}</button></form>}
     </section>;
   if(page==='documents')return <section className="applicant-card"><h2><FileText size={19}/> {t("Application files")}</h2>
-      {app.files.length?app.files.map((f:Item)=><div className="applicant-check" key={f.id}><span>{f.document_label||'Supporting document'} · {f.decision==='replace'?'Replacement requested':f.decision||'Awaiting review'}{f.reason&&<small>{f.reason}</small>}{f.expires_on&&<small>{t("Expires")} {f.expires_on}</small>}</span><a href={base.replace('/v1','/api/v1')+'/documents/'+f.id}>{f.filename}</a></div>):<p>{t("No documents uploaded yet.")}</p>}
-      {open&&<DocumentForm files={app.files} missing={(app.profile.intake?.rules.documents||[]).map((d:Item)=>d.label).filter((label:string)=>!app.files.some((f:Item)=>f.document_label===label))} busy={busy} send={async(data,replace)=>{const file=data.get('file') as File;if(file.size>2*1024*1024)throw Error('Choose a file of up to 2 MB.');
-        await api(base+'/documents',{label:replace?'Replacement':data.get('label'),replace:replace||undefined,filename:file.name,type:file.type,data:await encodeDocument(file)});await refresh();notify('Document received.');}} run={run}/>}
+      {app.files.length?app.files.map((f:Item)=><div className="applicant-check" key={f.id}><span>{f.document_label||t('Supporting document')} · {t(f.decision==='replace'?'Replacement requested':f.decision||'Awaiting review')}{f.reason&&<small>{f.reason}</small>}{f.expires_on&&<small>{t("Expires")} {f.expires_on}</small>}</span><a href={base.replace('/v1','/api/v1')+'/documents/'+f.id}>{f.filename}</a></div>):<p>{t("No documents uploaded yet.")}</p>}
+      {app.status==='needs_info'&&query&&<section className="notice"><strong>{t("Reviewer request")}</strong><p>{query.body}</p>{!app.files.some((f:Item)=>f.decision==='replace')&&<form onSubmit={e=>submit(e,async d=>{await api(base+'/reply',{body:String(d.get('body')||t('Requested documents supplied.')),queryId:query.id});await refresh();notify('Your application is back in review.');})}><label className="field">{t("Explanation (optional)")}<textarea name="body" maxLength={4000}/></label><button className="button primary" disabled={busy}>{t("Send correction for review")}</button></form>}</section>}
+      {open&&<DocumentForm query={app.status==='needs_info'?query:undefined} files={app.files} missing={(app.profile.intake?.rules.documents||[]).map((d:Item)=>d.label).filter((label:string)=>!app.files.some((f:Item)=>f.document_label===label))} busy={busy} send={async(data,replace)=>{const file=data.get('file') as File;if(file.size>2*1024*1024)throw Error('Choose a file of up to 2 MB.');
+        const submitting=data.get('submitReview')==='yes';
+        await api(base+'/documents',{queryId:submitting?query?.id:undefined,explanation:submitting?data.get('explanation'):undefined,label:replace?'Replacement':data.get('label'),replace:replace||undefined,filename:file.name,type:file.type,data:await encodeDocument(file)});await refresh();notify(submitting?'Your application is back in review.':query&&app.status==='needs_info'?'File saved. Send the correction to return your application to review.':'Document received.');}} run={run}/>}
     </section>;
   if(open)return <section className="applicant-card"><h2>{t("Registration details")}</h2><CorrectionForm key={app.revision} app={app} busy={busy} save={async(fields)=>{await api(base+'/details',fields);await refresh();notify('School details saved.');}} run={run}/></section>;
   return <section className="applicant-card"><h2>{t("Submitted details")}</h2><dl className="application-facts">
     {app.schoolCode&&<div><dt>{t("School ID")}</dt><dd>{app.schoolCode}</dd></div>}
-    <div><dt>{t("Education system")}</dt><dd>{sectorName(app.profile.educationSector||knownSector(app.profile.type||''))}</dd></div>{schoolFields.map(f=><div key={f.name}><dt>{f.label}</dt><dd>{(f.name==='name'?app.name:f.name==='email'?app.email:app.profile[f.name])||'—'}</dd></div>)}
-    <div><dt>Registered location</dt><dd>{[app.profile.regionName,app.profile.districtName].filter(Boolean).join(', ')||'Unrecorded'}</dd></div><div><dt>{t("Estimated enrolment")}</dt><dd>{app.profile.enrolment}</dd></div><div><dt>Modules</dt><dd>{app.profile.modules?.join(', ')}</dd></div>
+    <div><dt>{t("Education system")}</dt><dd>{sectorName(app.profile.educationSector||knownSector(app.profile.type||''))}</dd></div>{schoolFields.map(f=><div key={f.name}><dt>{t(f.label)}</dt><dd>{(f.name==='name'?app.name:f.name==='email'?app.email:app.profile[f.name])||'—'}</dd></div>)}
+    <div><dt>{t("Registered location")}</dt><dd>{[app.profile.regionName,app.profile.districtName].filter(Boolean).join(', ')||'Unrecorded'}</dd></div><div><dt>{t("Estimated enrolment")}</dt><dd>{app.profile.enrolment}</dd></div><div><dt>{t("Modules")}</dt><dd>{app.profile.modules?.join(', ')}</dd></div>
     {app.profile.campuses?.map((c:Item,i:number)=><div key={i}><dt>Campus {i+1}</dt><dd>{c.name} · {c.address}</dd></div>)}</dl></section>;
 }
-function DocumentForm({files,missing,busy,send,run}:{files:Item[];missing:string[];busy:boolean;send:(d:FormData,replace:string)=>Promise<void>;run:PanelProps['run']}){
+function DocumentForm({files,missing,busy,send,run,query}:{query?:Item;files:Item[];missing:string[];busy:boolean;send:(d:FormData,replace:string)=>Promise<void>;run:PanelProps['run']}){
   const {lang,t}=useRegistrationLanguage();
-  const [replace,setReplace]=useState('');
-  return <form className="form-grid" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const d=new FormData(form);void run(async()=>{await send(d,replace);form.reset();setReplace('');});}}>
+  const [replace,setReplace]=useState(files.find(f=>f.decision==='replace')?.id||'');
+  return <form className="form-grid" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const d=new FormData(form);const button=(e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;if(button?.value==='yes')d.set('submitReview','yes');void run(async()=>{await send(d,replace);form.reset();setReplace('');});}}>
     <label className="field"><span>{t("Upload action")}</span><select value={replace} onChange={e=>setReplace(e.target.value)}><option value="">{t("Add another document")}</option>{files.map(f=><option key={f.id} value={f.id}>{t("Replace")} {f.filename}</option>)}</select></label>
     {!!missing.length&&<p className="notice full">{t("Still required:")} {missing.join(', ')}</p>}
     {!replace&&<label className="field"><span>{t("Document description")}</span><input name="label" list="missing-documents" defaultValue={missing[0]} maxLength={100} required/><datalist id="missing-documents">{missing.map(label=><option key={label}>{label}</option>)}</datalist></label>}
     <label className="field full"><span>{t("PDF, PNG, or JPG up to 2 MB")}</span><input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg" required/></label>
-    <button className="button secondary" disabled={busy}>{replace?'Submit replacement':'Upload document'}</button>
+    {query&&replace&&!files.some(f=>f.decision==='replace'&&f.id!==replace)&&<><label className="field full">{t("Explanation (optional)")}<textarea name="explanation" maxLength={4000}/></label><button type="submit" value="yes" className="button primary" disabled={busy}>{t("Send correction for review")}</button></>}<button className="button secondary" disabled={busy}>{t(query?'Save file for later':replace?'Submit replacement':'Upload document')}</button>
   </form>;
 }
 function CorrectionForm({app,busy,save,run}:{app:Item;busy:boolean;save:(fields:Item)=>Promise<void>;run:PanelProps['run']}){
@@ -210,7 +212,7 @@ function CorrectionForm({app,busy,save,run}:{app:Item;busy:boolean;save:(fields:
     await save({...Object.fromEntries(d),modules,answers:intakeAnswers(d,intake),intakeTicket:changed?intake?.ticket:undefined,confirmSector:d.has('confirmSector'),enrolment:Number(d.get('enrolment')),revision:app.revision,
       campuses:Array.from({length:count},(_,i)=>({name:d.get('campusName'+i),address:d.get('campusAddress'+i)}))});
   });}}>
-    {schoolFields.filter(f=>!['phone','email'].includes(f.name)).map(f=>f.name==='type'?<InstitutionFields preserveHistorical types={app.types} initialCode={p.typeCode} key={f.name} onSector={setSector} initialSector={p.educationSector} initialType={p.type}/>:<Control key={f.name} field={{...f,value:f.name==='name'?app.name:p[f.name]}}/>)}
+    {schoolFields.filter(f=>!['phone','email'].includes(f.name)).map(f=>f.name==='type'?<InstitutionFields preserveHistorical types={app.types} initialCode={p.typeCode} key={f.name} onSector={setSector} initialSector={p.educationSector} initialType={p.type}/>:<Control key={f.name} field={{...f,label:t(f.label),value:f.name==='name'?app.name:p[f.name]}}/>)}
     <LocationFields key={app.id} country={app.country} initialRegion={p.regionCode} initialDistrict={p.districtCode}/>
     <Control field={{name:'enrolment',label:'Estimated enrolment',type:'number',required:true,value:p.enrolment}}/>
     <IntakeQuestions key={sector} intake={intake} answers={changed?[]:p.answers}/>
@@ -239,22 +241,22 @@ function ApplicantSignIn({access,busy,run,feedback,notify}:{access:string;busy:b
     void run(async()=>{
       setDemoLink('');
       const result=await api('/v1/applicant/access',{locale:lang,captchaToken:security.token,country:country==='other'||!countries?.length?String(fields.get('code')).trim().toUpperCase():country,email:fields.get('email'),next}).finally(security.reset);
-      setDemoLink(result.demoLink||'');notify('If these details match an applicant account, a single-use sign-in link will arrive by email. It is valid for 15 minutes.');
+      setDemoLink(result.demoLink||'');notify('Check your work inbox for a private link to your registration.');
     });
   }
-  return <AuthLayout>
-      <h1>{t(access?'Open your workspace':'Applicant sign-in')}</h1><p>{t(access?'Continue to use this one-time email link.':'Use your registered country and email address to manage your school’s application.')}</p>
+  return <AuthLayout picker={false}>
+      <h1>{t(access?'Open your workspace':'Continue my registration')}</h1><p>{t(access?'Continue to use this one-time email link.':'Use your registered country and email address to manage your school’s application.')}</p>
       {access?<><button className="button primary" disabled={busy} onClick={()=>run(async()=>{
-        await api('/v1/applicant/access/redeem',{token:access});
+        const result=await api('/v1/applicant/access/redeem',{token:access});
         const next=query.get('next')||'';
-        router.replace(/^\/onboarding(?:\/[a-z-]+)?(?:\?application=[\w-]+)?$/.test(next)?next:'/onboarding');
+        router.replace(/^\/onboarding(?:\/[a-z-]+)?(?:\?application=[\w-]+)?$/.test(next)?next:result.destination||'/onboarding');
       })}>{t("Continue")} <ArrowRight size={15}/></button><p><Link href="/onboarding">{t("Request another link")}</Link></p></>:
-        !countries?<Skeleton kind="form" label={t('Loading available countries…')}/>:<form onSubmit={request}>{security.widget}{!!countries.length&&<label className="field"><span>{t("School country")}</span><select value={country} onChange={e=>setCountry(e.target.value)} required><option value="">{t("Select a country")}</option>{countries.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}<option value="other">{t("Another country")}</option></select></label>}
+        !countries?<Skeleton kind="form" label={t('Loading available countries…')}/>:<form onSubmit={request}>{security.widget}{!!countries.length&&<label className="field"><span>{t("School country")}</span><select value={country} onChange={e=>setCountry(e.target.value)} required><option value="">{t("Select a country")}</option>{countries.map(c=><option key={c.code} value={c.code}>{lang==='fr'?new Intl.DisplayNames([lang],{type:'region'}).of(c.code):c.name}</option>)}<option value="other">{t("Another country")}</option></select></label>}
           {(!countries.length||country==='other')&&<label className="field"><span>{t("School country code")}</span><input name="code" maxLength={2} pattern="[A-Za-z]{2}" required placeholder="GH"/></label>}
           <Control field={{name:'email',label:t('Application email'),type:'email',required:true}}/><button className="button primary" disabled={busy}>{t("Email sign-in link")} <ArrowRight size={15}/></button>
         </form>}{feedback}{demoLink&&<Link className="button secondary" href={demoLink}>Open demo sign-in email</Link>}<div className="auth-links">
       <p>{t("New school?")} <Link href="/apply">{t("Start registration")}</Link></p>
-      <p><Link href="/application-status">{t("Track an application")}</Link></p>
+
       <p>{t("Already approved?")} <Link href="/sign-in">{t("School portal sign-in")}</Link></p>
     </div>
   </AuthLayout>;

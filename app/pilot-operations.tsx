@@ -2,7 +2,7 @@
 
 import {Skeleton} from './skeleton';
 import { useEffect,useState,type FormEvent } from 'react';
-import Link from 'next/link';
+import Link from './workspace-link';
 import { api,Badge,Control,currency,date,Empty,Table,type Item,type ModalData } from './components';
 
 const groups=['General','Billing','Onboarding','Technical'];
@@ -23,10 +23,10 @@ function statement(value:string) {
   });
 }
 
-export function Settlements({data,show}:{data:Item;show:(modal:ModalData)=>void}) {
+export function Settlements({data,show,scope}:{scope:string;data:Item;show:(modal:ModalData)=>void}) {
   const markets:Item[]=data.countries.filter((market:Item)=>data.actor.memberships.some((m:Item)=>!m.tenant_id&&['owner','finance'].includes(m.role)&&(!m.country||m.country===market.code)));
   const defaults=markets[0]?.code||'';
-  const [country,setCountry]=useState('');
+  const [country,setCountry]=useState(scope);
   const [source,setSource]=useState('bank');
   const [selectedCurrency,setSelectedCurrency]=useState('');
   const [items,setItems]=useState<Item>();

@@ -1,7 +1,7 @@
 'use client';
 import {Skeleton} from './skeleton';
 import {useEffect,useState,type ReactNode} from 'react';
-import Link from 'next/link';
+import Link from './workspace-link';
 import {api,Empty,type Item,type ModalData,type Field} from './components';
 
 export type Context={data:Item;country:string;reload:()=>void;version:number;show:(dialog:ModalData)=>void;school:string;chooseSchool:(id:string)=>void};

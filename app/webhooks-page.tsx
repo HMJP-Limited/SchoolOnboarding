@@ -1,6 +1,6 @@
 'use client';
 import {Skeleton} from './skeleton';
-import Link from 'next/link';
+import Link,{useFilter} from './workspace-link';
 import {useState} from 'react';
 import {Webhook,Plus,RefreshCw,Copy} from 'lucide-react';
 import {api,Badge,Empty,SearchField,Table,title,type Item} from './components';
@@ -33,7 +33,7 @@ export function WebhooksPage({parts,country,actor}:{parts:string[];country:strin
 }
 
 function DeliveryList({country,endpoints}:{country:string;endpoints:Item[]}){
-  const [state,setState]=useState(''),[endpoint,setEndpoint]=useState(''),[q,setQ]=useState(''),[page,setPage]=useState(0);
+  const [state,setState]=useFilter('status',''),[endpoint,setEndpoint]=useState(''),[q,setQ]=useState(''),[page,setPage]=useState(0);
   const params=new URLSearchParams({offset:String(page*25),...(country?{country}:{}),...(state?{state}:{}),...(endpoint?{endpoint}:{}),...(q?{q}:{})});
   const list=useApi('/v1/integration-ops?'+params,6000);
   return <Panel name="Delivery log" tools={<button className="button secondary small" onClick={list.refresh}><RefreshCw size={15}/>Refresh</button>}>

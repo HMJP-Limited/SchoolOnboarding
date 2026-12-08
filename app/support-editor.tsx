@@ -42,7 +42,8 @@ export function MarkdownEditor({label,value,onChange,max=6500}:{label:string;val
   return <div><label htmlFor={uid}><strong>{label}</strong></label><div className="ops-editor"><div className="ops-toolbar" role="group" aria-label="Text formatting">{tools.map(x=><button type="button" key={x.label} title={x.label} aria-label={x.label} disabled={preview} onClick={x.run}><x.icon size={16}/></button>)}<button type="button" aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview?<Pencil size={15}/>:<Eye size={15}/>} {preview?'Write':'Preview'}</button></div>
     {preview?<div className="ops-preview">{value?<RichMessage body={value}/>:<p className="ops-muted">Nothing to preview.</p>}</div>:<textarea ref={ref} id={uid} value={value} maxLength={max} rows={5} onChange={e=>onChange(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&['b','i'].includes(e.key)){e.preventDefault();const tag=e.key==='b'?'**':'*';insert(tag,tag);}}}/>}</div></div>;
 }
-type BufferState={body:string;id?:string;request?:string;format?:string};
+type PendingFile={filename:string;type:string;data:string};
+type BufferState={body:string;files?:PendingFile[];id?:string;request?:string;format?:string};
 export function TicketComposer({ticket,staff,drafts,entries,refresh}:{ticket:Item;staff:boolean;drafts:Item[];entries:Item[];refresh:()=>void}){
   const [internal,setInternal]=useState(false),[buffers,setBuffers]=useState<Record<string,BufferState>>({}),[outcome,setOutcome]=useState('');
   const [busy,wait]=useState(false),[error,fail]=useState(''),[notice,note]=useState('');
@@ -51,26 +52,27 @@ export function TicketComposer({ticket,staff,drafts,entries,refresh}:{ticket:Ite
   function change(body:string){setBuffers({...buffers,[key]:{...buffer,body,format:'markdown',request:undefined}});note('');}
   async function perform(fn:()=>Promise<void>){wait(true);fail('');note('');try{await fn();refresh();}catch(e){fail((e as Error).message);}finally{wait(false);}}
   async function saveDraft(){
-    const d=await api(path+'/drafts',{id:buffer.id,body:buffer.body,internal,format:buffer.format||'markdown'});
+    const d=await api(path+'/drafts',{id:buffer.id,body:buffer.body,files:buffer.files||[],internal,format:buffer.format||'markdown'});
     setBuffers({...buffers,[key]:{...buffer,id:d.id}});note('Private draft saved.');
   }
   async function send(){
     const request=buffer.request||crypto.randomUUID();
     setBuffers({...buffers,[key]:{...buffer,request}});
-    await api(path+'/reply',{body:buffer.body,internal,draftId:buffer.id,format:buffer.format||'markdown',clientId:request,outcome:!internal&&outcome||undefined});
+    await api(path+'/reply',{body:buffer.body,files:buffer.files||[],internal,draftId:buffer.id,format:buffer.format||'markdown',clientId:request,outcome:!internal&&outcome||undefined});
     setBuffers({...buffers,[key]:{body:''}});setOutcome('');note(internal?'Internal note added.':'Reply sent.');
   }
   async function upload(file:File){
-    if(file.size>2097152)throw new Error('Files must be 2 MB or smaller.');
+    const files=buffer.files||[];
+    if(files.length>=5||files.reduce((n,f)=>n+atob(f.data).length,0)+file.size>2097152)throw new Error('Choose up to five attachments totalling 2 MB or less.');
     const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
-    await api(path+'/attachment',{filename:file.name,type:file.type,data:encoded,internal});note(internal?'Staff-only attachment uploaded.':'Attachment shared with the school.');
+    setBuffers({...buffers,[key]:{...buffer,request:undefined,files:[...files,{filename:file.name,type:file.type,data:encoded}]}});note('File added to draft.');
   }
   return <form className="reply-composer admin-stack" onSubmit={e=>{e.preventDefault();if(buffer.body.trim())void perform(send);}}>
     {staff&&<div className="tabs"><button type="button" disabled={busy} className={'tab '+(!internal?'selected':'')} onClick={()=>setInternal(false)}>Public reply</button><button type="button" disabled={busy} className={'tab '+(internal?'selected':'')} onClick={()=>setInternal(true)}>Internal note</button></div>}
     <fieldset className="plain-fieldset admin-stack" disabled={busy}><MarkdownEditor key={key} label={internal?'Staff-only note':'Reply to conversation'} value={buffer.body} onChange={change}/>
     <div className="inline-tools">{staff&&<select aria-label="Insert canned response" value="" onChange={e=>{const entry=entries.find(v=>v.id===e.target.value);if(entry)change(buffer.body+(buffer.body?'\n\n':'')+entry.body);}}><option value="">Insert saved response</option>{entries.filter(e=>e.kind==='template'&&e.published&&(!e.country||e.country===ticket.country)).map(e=><option key={e.id} value={e.id}>{e.title}</option>)}</select>}
-    {!!drafts.length&&<select aria-label="Load saved draft" value="" onChange={e=>{const d=drafts.find(v=>v.id===e.target.value);if(d){setInternal(!!d.internal);setBuffers({...buffers,[d.internal?'note':'reply']:{body:d.body,id:d.id,format:d.format}});}}}><option value="">Load private draft</option>{drafts.map(d=><option key={d.id} value={d.id}>{d.internal?'Note':'Reply'} · {d.body.slice(0,48)}</option>)}</select>}
+    {!!drafts.length&&<select aria-label="Load saved draft" value="" onChange={e=>{const id=e.target.value;if(id)void perform(async()=>{const d=await api(path+'/drafts/'+encodeURIComponent(id));setInternal(!!d.internal);setBuffers({...buffers,[d.internal?'note':'reply']:{body:d.body,id:d.id,format:d.format,files:d.files||[]}});});}}><option value="">Load private draft</option>{drafts.map(d=><option key={d.id} value={d.id}>{d.internal?'Note':'Reply'} · {d.body.slice(0,48)}</option>)}</select>}
     {staff&&!internal&&<select aria-label="Status after reply" value={outcome} onChange={e=>{setOutcome(e.target.value);setBuffers({...buffers,[key]:{...buffer,request:undefined}});}}><option value="">Normal reply workflow</option><option value="waiting_school">Wait for school</option><option value="resolved">Resolve after reply</option></select>}</div>
-    <div className="inline-tools"><label className="button secondary upload"><Paperclip size={15}/>{internal?'Attach staff-only file':'Share file with school'}<input type="file" aria-label="Attach file" accept=".pdf,.png,.jpg,.jpeg" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)void perform(()=>upload(f));}}/></label><button type="button" className="button secondary" disabled={!buffer.body.trim()} onClick={()=>void perform(saveDraft)}><Save size={15}/>Save draft</button><button className="button primary" disabled={!buffer.body.trim()}><Send size={15}/>{internal?'Add internal note':'Send reply'}</button></div></fieldset>
+    {!!buffer.files?.length&&<ul>{buffer.files.map((f,i)=><li key={i}>{f.filename} · {internal?'Staff only':'Visible to the school when sent'} <button className="button secondary small" type="button" onClick={()=>setBuffers({...buffers,[key]:{...buffer,request:undefined,files:buffer.files?.filter((_,index)=>i!==index)}})}>Remove</button></li>)}</ul>}<div className="inline-tools"><label className="button secondary upload"><Paperclip size={15}/>Attach file<input type="file" aria-label="Attach file" accept=".pdf,.png,.jpg,.jpeg" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)void perform(()=>upload(f));}}/></label><button type="button" className="button secondary" disabled={!buffer.body.trim()} onClick={()=>void perform(saveDraft)}><Save size={15}/>Save draft</button><button className="button primary" disabled={!buffer.body.trim()}><Send size={15}/>{internal?'Add internal note':'Send reply'}</button></div></fieldset>
     {error&&<p role="alert" className="error">{error}</p>}{notice&&<p className="notice" role="status">{notice}</p>}</form>;
 }

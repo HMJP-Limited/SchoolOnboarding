@@ -132,3 +132,9 @@ body:has(.entry:not(.embedded-wizard)){background:var(--panel)}
 
 .entry.embedded-wizard{min-height:0;max-width:840px;margin:0;padding:clamp(16px,3vw,30px)}
 .wizard-guide-link {display:inline-block;margin:10px 0;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+
+@media(max-width:530px){
+ .entry .entry-header{height:auto;display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px}
+ .entry .entry-header nav{display:flex;flex-wrap:wrap;max-width:100%;min-width:0;gap:8px}
+ .entry-header nav a,.entry-header nav select{min-height:32px}
+}

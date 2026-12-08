@@ -1,7 +1,7 @@
 'use client';
 import {Skeleton} from './skeleton';
 import { educationSectors, sectorName, type EducationSector } from '../shared/education';
-import Link from 'next/link';
+import Link,{marketHref} from './workspace-link';
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft,ArrowRight,CheckCircle2,CircleAlert,Copy,CreditCard,ExternalLink,KeyRound,Link2,Plus,RefreshCw,Server,Webhook } from 'lucide-react';
@@ -108,7 +108,7 @@ function CountryEditor({data,code,run}:{data:Item;code:string;run:Run}){
         taxBps:Math.round(Number(values.taxRate)*100),graceDays:Number(values.graceDays),retentionDays:Number(values.retentionDays),registrationRetention:{rejected:Number(values.rejected),withdrawn:Number(values.withdrawn),abandoned:Number(values.abandoned)},
         pilotEmails:split(values.pilotEmails),requiredDocuments:String(values.requiredDocuments||'').split(/\r?\n/).map(label=>label.trim()).filter(Boolean),
       },creating?'Country added.':'Country settings saved.');
-      if(creating)router.push('/countries/'+slug(key));
+      if(creating)router.push(marketHref('/countries/'+slug(key),new URLSearchParams(location.search).get('market')||''));
       else refresh();
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
@@ -281,7 +281,7 @@ function AccountEditor({data,routing,identifier,adapter,country,run,refresh}:{da
         {...values,country:market,provider,mode,enabled:Boolean(values.enabled),...(bridge?{}:{bridgeUrl:''})},
         creating?'Merchant account created.':'Merchant account saved.');
       refresh();
-      if(creating)router.push('/payment-routing/accounts/'+slug(result.id));
+      if(creating)router.push(marketHref('/payment-routing/accounts/'+slug(result.id),new URLSearchParams(location.search).get('market')||''));
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
   const activeRules=routing.rules.filter((r:Item)=>r.account_id===identifier);
@@ -348,7 +348,7 @@ function RuleEditor({data,routing,identifier,country,preferredAccount,run,refres
       await run('/v1/payment-routing/rules'+(creating?'':'/'+slug(identifier)),
         {country:market,currency,mode,method,accountId:account,priority:Number(values.priority),enabled:Boolean(values.enabled)},
         'Routing rule saved.');
-      refresh();router.push('/payment-routing?tab=rules');
+      refresh();router.push(marketHref('/payment-routing?tab=rules',new URLSearchParams(location.search).get('market')||''));
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
   return <>
@@ -423,7 +423,7 @@ function RegionEditor({id,catalog,run,refresh}:{id:string;catalog:Item;run:Run;r
     setBusy(true);setError('');
     try{
       const response=await run('/v1/hosting/regions'+(creating?'':'/'+slug(id)),{...form,code:region?.code||String(form.code).trim().toLowerCase()},'Hosting region saved.');
-      refresh();if(creating)router.push('/hosting/regions/'+slug(response.id));
+      refresh();if(creating)router.push(marketHref('/hosting/regions/'+slug(response.id),new URLSearchParams(location.search).get('market')||''));
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
   return <><Header name={creating?'Add hosting region':region.name} description="Register the infrastructure provider and approved deployment location."

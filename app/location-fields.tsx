@@ -21,7 +21,7 @@ export function LocationFields({country,initialRegion='',initialDistrict=''}:{co
   if(!labels)return null;
   return <>
     <label className="field"><span>{t(labels[0])} *</span><select aria-busy={parents.loading} className={parents.loading?'sk-loading-select':undefined} name="regionCode" required value={region} onChange={e=>{setRegion(e.target.value);setDistrict('');}}>
-      <option value="">{parents.loading?(lang==='fr'?'Chargement…':'Loading…'):t('Select')+' '+labels[0].toLowerCase()}</option>{parents.rows.map(r=><option value={r.code} key={r.code}>{r.name}</option>)}</select></label>
+      <option value="">{parents.loading?(lang==='fr'?'Chargement…':'Loading…'):t('Select')+' '+t(labels[0]).toLowerCase()}</option>{parents.rows.map(r=><option value={r.code} key={r.code}>{r.name}</option>)}</select></label>
     <label className="field"><span>{t(labels[1])} *</span><select aria-busy={children.loading} className={children.loading?'sk-loading-select':undefined} name="districtCode" required disabled={!region} value={district} onChange={e=>setDistrict(e.target.value)}>
       <option value="">{children.loading?(lang==='fr'?'Chargement…':'Loading…'):region?t('Select an area'):lang==='fr'?'Choisissez d’abord '+t(labels[0]):'Choose '+labels[0].toLowerCase()+' first'}</option>{children.rows.map(r=><option value={r.code} key={r.code}>{r.name}</option>)}</select></label>
     {(parents.error||children.error)&&<p className="error full" role="alert">{t("Location directory could not load.")} <button type="button" onClick={parents.error?parents.retry:children.retry}>{t("Retry")}</button></p>}

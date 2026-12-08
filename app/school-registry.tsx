@@ -1,6 +1,6 @@
 'use client';
 import {Skeleton} from './skeleton';
-import Link from 'next/link';
+import Link from './workspace-link';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,Table,type Item,currency,Empty} from './components';
 import {educationSectors,sectorName,type EducationSector} from '../shared/education';

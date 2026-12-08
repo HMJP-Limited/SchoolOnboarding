@@ -1,7 +1,8 @@
 import {BadRequestException, ForbiddenException, NotFoundException} from '@nestjs/common';
 import {z} from 'zod';
 import {id,json,type Store} from './db';
-import {addDays,anyOperator,today,type Actor} from './policy';
+import {nextBoundary,addDays} from '../shared/report-period';
+import {anyOperator,today,type Actor} from './policy';
 import {audit,job} from './events';
 import {reportFilters,reports} from './reports';
 
@@ -14,19 +15,12 @@ export const scheduleInput=z.object({
   phone:z.string().regex(/^\+[1-9]\d{6,14}$/).optional(),phoneConsent:z.boolean().default(false),
 }).refine(s=>!s.channels.some(c=>c!=='email')||(s.phone&&s.phoneConsent),'Confirm consent and enter the receiving phone number.');
 
-export function nextBoundary(start:string,frequency:z.infer<typeof cadence>,days:number,anchor:number){
-  if(frequency==='daily'||frequency==='weekly'||frequency==='custom')return addDays(start,frequency==='daily'?1:frequency==='weekly'?7:days);
-  const date=new Date(start+'T00:00:00Z');
-  const month=date.getUTCMonth()+{monthly:1,quarterly:3,semiannual:6,annual:12}[frequency];
-  const end=new Date(Date.UTC(date.getUTCFullYear(),month+1,0));
-  end.setUTCDate(Math.min(anchor,end.getUTCDate()));
-  return end.toISOString().slice(0,10);
-}
+export {nextBoundary} from '../shared/report-period';
 export async function createSchedule(store:Store,actor:Actor,input:z.infer<typeof scheduleInput>){
   await reports(store,actor,{country:input.country,currency:input.currency});
   const anchor=Number(input.periodStart.slice(-2));
   const next=nextBoundary(input.periodStart,input.cadence,input.intervalDays,anchor);
-  if(next<today())throw new BadRequestException('Choose a first reporting period that ends today or later.');
+  if(nextBoundary(next,input.cadence,input.intervalDays,anchor)<today())throw new BadRequestException('Choose the current reporting period or the most recently completed period.');
   const key=id();
   await store.transaction(async db=>{
     await db.query(`INSERT INTO report_schedules(id,subject,country,report,format,currency,cadence,interval_days,anchor_day,period_start,next_run,channels,phone)

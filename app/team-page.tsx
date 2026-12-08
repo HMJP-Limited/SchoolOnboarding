@@ -1,8 +1,8 @@
 'use client';
 import {Skeleton} from './skeleton';
-import { useEffect,useState,type FormEvent } from 'react';
+import { useContext,useEffect,useState,type FormEvent } from 'react';
 import {AccessGroups} from './access-groups';
-import Link from 'next/link';
+import Link,{MarketContext} from './workspace-link';
 import { ArrowLeft,KeyRound,Mail,Plus,ShieldCheck,Users } from 'lucide-react';
 import { api,Avatar,Badge,Control,Country,date,Empty,SearchField,Table,type Item,type ModalData } from './components';
 
@@ -18,6 +18,7 @@ const roles:Record<string,[string,string]>={
 };
 type Run=(path:string,body:unknown,message?:string)=>Promise<Item>;
 export function TeamPage({data,tenant,run,show}:{data:Item;tenant?:string;run:Run;show:(value:ModalData)=>void}){
+  const market=useContext(MarketContext);
   const [result,setResult]=useState<Item>();
   const [department,setDepartment]=useState(''),[roleFilter,setRoleFilter]=useState('');
   const [search,setSearch]=useState(''),[status,setStatus]=useState('all');
@@ -27,13 +28,13 @@ export function TeamPage({data,tenant,run,show}:{data:Item;tenant?:string;run:Ru
   const [role,setRole]=useState(tenant?'school_admin':'ops');
   const [links,setLinks]=useState<{email:string;invitationUrl:string}[]>([]);
   const root='/v1/team'+(tenant?'/schools/'+encodeURIComponent(tenant):'');
-  const roleList=Object.entries(roles).filter(([key])=>key.startsWith('school_')===Boolean(tenant));
+  const roleList=Object.entries(roles).filter(([key])=>key.startsWith('school_')===Boolean(tenant)&&(!market||key!=='owner'));
   useEffect(()=>{
     let alive=true;
     api(root).then(value=>{if(alive){setResult(value);setError('');}}).catch(e=>{if(alive)setError(e.message);});
     return ()=>{alive=false;};
   },[root,revision]);
-  const available=(result?.members||[]).filter((m:Item)=>(status==='all'||m.status===status)&&(!department||m.department===department)&&(!roleFilter||m.role===roleFilter)&&[m.email,m.display_name,m.employee_code,m.department].some(v=>v?.toLowerCase().includes(search.toLowerCase())));
+  const available=(result?.members||[]).filter((m:Item)=>(tenant||!market||m.country===market)&&(status==='all'||m.status===status)&&(!department||m.department===department)&&(!roleFilter||m.role===roleFilter)&&[m.email,m.display_name,m.employee_code,m.department].some(v=>v?.toLowerCase().includes(search.toLowerCase())));
   async function invite(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=new FormData(e.currentTarget);
     setBusy(true);setError('');setNotice('');setLinks([]);
@@ -82,7 +83,7 @@ export function TeamPage({data,tenant,run,show}:{data:Item;tenant?:string;run:Ru
             <div className="form-grid">
               <Control field={{name:'emails',label:'Email addresses',type:'textarea',required:true,full:true,hint:'Separate addresses with commas or new lines.'}}/>
               <label className="field"><span>Access level</span><select aria-label="Access level" value={role} onChange={e=>setRole(e.target.value)}>{roleList.map(([value,[label]])=><option key={value} value={value}>{label}</option>)}</select></label>
-              {!tenant&&role!=='owner'&&<Control field={{name:'country',label:'Country scope',options:[{value:'',label:'Company-wide'},...data.countries.map((c:Item)=>({value:c.code,label:c.name}))]}}/>}
+              {!tenant&&role!=='owner'&&<Control field={{name:'country',label:'Country scope',value:market,options:[...(!market?[{value:'',label:'Company-wide'}]:[]),...data.countries.map((c:Item)=>({value:c.code,label:c.name}))]}}/>}
             </div>
             <div className="dialog-actions"><button type="button" className="button secondary" onClick={()=>setInviting(false)}>Cancel</button><button className="button primary" disabled={busy}><Mail size={15}/>Send invitations</button></div>
           </form></section>}

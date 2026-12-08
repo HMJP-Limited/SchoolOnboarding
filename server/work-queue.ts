@@ -38,13 +38,13 @@ export async function workMetrics(db:Database,actor:Actor,country?:string){
     round(avg(extract(epoch from closed_at-opened_at)/3600) FILTER(WHERE closed_at IS NOT NULL),1) AS resolution_hours
     FROM management_tasks t WHERE ${workScope}`,workParams(actor,country));
 }
-export const workFilters=z.object({status:z.enum(['open','closed','all']).default('all'),q:z.string().trim().max(160).default(''),
+export const workFilters=z.object({status:z.enum(['open','overdue','closed','all']).default('all'),q:z.string().trim().max(160).default(''),
   offset:z.coerce.number().int().nonnegative().max(1000000).default(0)});
 export async function workQueue(db:Database,actor:Actor,country?:string,selection=workFilters.parse({})){
   markets(actor,['owner','ops','finance','support'],country);
   const [records,metrics]=await Promise.all([
     db.query(`SELECT t.*,m.email AS owner_email FROM management_tasks t LEFT JOIN memberships m ON m.id=t.assignee WHERE ${workScope}
-      AND ($3='all' OR $3='open' AND closed_at IS NULL OR $3='closed' AND closed_at IS NOT NULL)
+      AND ($3='all' OR $3='open' AND closed_at IS NULL OR $3='overdue' AND closed_at IS NULL AND due_on<CURRENT_DATE OR $3='closed' AND closed_at IS NOT NULL)
       AND strpos(lower(concat_ws(' ',t.title,t.country,t.source,m.email)),lower($4))>0
       ORDER BY (closed_at IS NULL) DESC,CASE WHEN closed_at IS NULL THEN due_on END,closed_at DESC,t.id LIMIT 51 OFFSET $5`,
       [...workParams(actor,country),selection.status,selection.q,selection.offset]),

@@ -1,4 +1,5 @@
 import {pathToFileURL} from 'node:url';
+import {applicantCases,applicantDestination,openApplicantCase} from './applicant';
 import {digest} from './policy';
 import {schoolCase,stage} from './registration';
 import {networkSchool,recoverCase} from './registration-lifecycle';
@@ -114,6 +115,12 @@ async function handle(req:Request,res:Response) {
     if(key==='check-payment')return checkAdmissionPayment(store,paymentCheck.parse(req.body));
   }
   if(area==='markets' && method==='GET') return publicMarkets(store);
+  if(area==='invite'&&key==='preview'&&method==='POST'){
+    const {token}=linkSchema.parse(req.body);
+    const invitation=await one(store,`SELECT m.role,m.country,t.name AS school FROM memberships m LEFT JOIN tenants t ON t.id=m.tenant_id
+      WHERE m.invite_hash=$1 AND m.invite_expires>now() AND m.subject IS NULL AND m.revoked_at IS NULL`,[digest(token)]);
+    return {invitation};
+  }
   if(area==='apply' && method==='POST' && !key){
     const {mailbox,...result}=await submitApplication(store,applicationSchema.parse(req.body),demoMailbox(req));
     if(mailbox)rememberDemoMailbox(res,mailbox);
@@ -137,8 +144,8 @@ async function handle(req:Request,res:Response) {
   }
   if(area==='applicant'&&key==='access'&&method==='POST'){
     if(action==='redeem'){
-      applicantSession(res,await useAccess(store,linkSchema.parse(req.body).token));
-      return {ok:true};
+      const account=await useAccess(store,linkSchema.parse(req.body).token);
+      applicantSession(res,account);return {ok:true,destination:await applicantDestination(store,account.id)};
     }
     if(!action)return requestAccess(store,applicantLogin.parse(req.body),demoMailbox(req));
   }
@@ -172,7 +179,7 @@ async function handle(req:Request,res:Response) {
   if(area==='communications'&&key==='inbound'&&action&&method==='POST')return inboundReply(store,action,req);
   const user=await actor(req,store);
   if(area==='applicant'){
-    if(!key&&method==='GET')return {accounts:await applicantAccounts(store,user),applications:await applicantList(store,user),drafts:await workspaceDrafts(store,user)};
+    if(!key&&method==='GET')return {accounts:await applicantAccounts(store,user),applications:await applicantList(store,user),drafts:await workspaceDrafts(store,user),cases:await applicantCases(store,user)};
     if(key==='accounts'&&action&&method==='POST'){
       if(next==='profile')return saveApplicantProfile(store,user,action,applicantProfile.parse(req.body));
       if(next==='end-sessions'){
@@ -181,6 +188,7 @@ async function handle(req:Request,res:Response) {
         return result;
       }
     }
+    if(key==='cases'&&action&&method==='POST')return openApplicantCase(store,user,action);
     if(key==='drafts'&&action&&method==='POST')return resumeDraft(store,user,action);
     if(key&&!action&&method==='GET')return applicantDetail(store,user,key);
     if(key&&method==='POST'){

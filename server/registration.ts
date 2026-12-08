@@ -20,13 +20,14 @@ export const reviewSettings=z.object({assignee:email,deadline:z.iso.date()});
 export const retentionHold=z.object({reason:z.string().trim().max(1000).describe('A reason places a hold. An empty string releases it.')});
 export const caseNote=z.object({message:text(3000)});
 const normalize=(v:string)=>v.normalize('NFKC').toUpperCase().replace(/[\s.-]/g,'');
-const privateKey=(v:string)=>digest('registration-workspace:'+v);
+export const newCaseToken=()=>randomBytes(32).toString('hex');
+export const caseKeyHash=(value:string)=>digest('registration-workspace:'+value);
 const language=(r:Row,en:string,fr:string)=>r.locale==='fr'?fr:en;
 
 export async function inviteCaseMember(db:Database,r:Row,address:string,level:string){
-  const token=randomBytes(32).toString('hex');
+  const token=newCaseToken();
   await db.query(`INSERT INTO registration_members(case_id,email,role,secret,expires_at) VALUES($1,$2,$3,$4,now()+interval '14 days')
-    ON CONFLICT(case_id,email) DO UPDATE SET secret=excluded.secret,expires_at=excluded.expires_at,role=excluded.role,confirmed_at=NULL`,[r.id,address,level,privateKey(token)]);
+    ON CONFLICT(case_id,email) DO UPDATE SET secret=excluded.secret,expires_at=excluded.expires_at,role=excluded.role,confirmed_at=NULL`,[r.id,address,level,caseKeyHash(token)]);
   await notify(db,'registration-access:'+id(),address,language(r,'Your private registration workspace','Votre espace privé d’inscription'),
     r.institution+' · '+r.id+'\n'+language(r,'Confirm your email and open your case within 14 days.','Confirmez votre adresse et ouvrez votre dossier sous 14 jours.')+'\n'+publicLink('/registration'+(r.locale==='fr'?'?lang=fr':'')+'#key='+token),r.country,{registrationCaseId:r.id});
 }
@@ -39,7 +40,7 @@ export async function openDossier(db:Database,row:Row,lang='en',refresh=false){
 export async function caseAccess(db:Database,key:string){
   const r=await one(db,`SELECT c.*,d.locale,d.verified_at,d.assignee,d.prepared,d.evidence,d.authority,d.registry_number,d.due_at,d.hold_reason,d.network_id,d.claimed_school,d.signed_agreements,
     m.email AS visitor,m.role,m.confirmed_at FROM registration_members m JOIN admission_cases c ON c.id=m.case_id
-    JOIN registration_dossiers d ON d.case_id=c.id WHERE m.secret=$1 AND m.expires_at>now() AND d.erased_at IS NULL FOR UPDATE OF c,m,d`,[privateKey(key)]);
+    JOIN registration_dossiers d ON d.case_id=c.id WHERE m.secret=$1 AND m.expires_at>now() AND d.erased_at IS NULL FOR UPDATE OF c,m,d`,[caseKeyHash(key)]);
   if(!r)throw new ForbiddenException('This private link has expired. / Ce lien privé a expiré.');
   return r;
 }
@@ -114,7 +115,7 @@ export async function schoolCase(store:Store,action:string,raw:unknown):Promise<
     const r=await caseAccess(db,token);
     if(action==='open'){
       if(!r.confirmed_at){
-        await db.query('UPDATE registration_members SET confirmed_at=now() WHERE secret=$1',[privateKey(token)]);
+        await db.query('UPDATE registration_members SET confirmed_at=now() WHERE secret=$1',[caseKeyHash(token)]);
         if(r.role==='lead'){await db.query('UPDATE registration_dossiers SET verified_at=coalesce(verified_at,now()) WHERE case_id=$1',[r.id]);r.verified_at=true;}
       }
       return view(db,r);

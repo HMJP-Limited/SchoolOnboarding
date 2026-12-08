@@ -1,3 +1,4 @@
+import {applicationFrench} from './intake';
 import {registerOfficialId,openDossier,schoolHandoff,agreementSnapshot} from './registration';
 import {registrationPolicy} from './registration-lifecycle';
 import {admit,effectivePolicy,resumeKey,findStart} from './admission';
@@ -216,10 +217,12 @@ export async function schoolInvite(db: Database, tenant: Row, address: string, r
     ON CONFLICT(email,country,tenant_id,role) DO UPDATE SET invite_hash=EXCLUDED.invite_hash,invite_expires=EXCLUDED.invite_expires
     WHERE memberships.subject IS NULL AND memberships.revoked_at IS NULL RETURNING id`,[key,address,tenant.country,tenant.id,role,digest(invite)]);
   if (!result.rows.length) throw new ConflictException('This account already has that role.');
-  await notify(db,'invite:'+key,address,'Your school portal invitation',
-    tenant.name+' · School ID '+(tenant.school_code||tenant.id)+'\nSign in with this email to accept. '+(process.env.PUBLIC_URL||'http://localhost:3000')+'/invite?token='+encodeURIComponent(invite),tenant.country);
+  const fr=tenant.application_id&&await applicationFrench(db,tenant.application_id);
+  const inviteUrl='/invite?token='+encodeURIComponent(invite)+(fr?'&lang=fr':'');
+  await notify(db,'invite:'+key,address,fr?'Votre invitation au portail scolaire':'Your school portal invitation',
+    tenant.name+' · School ID '+(tenant.school_code||tenant.id)+(fr?'\nConnectez-vous avec cette adresse pour accepter. ':'\nSign in with this email to accept. ')+(process.env.PUBLIC_URL||'http://localhost:3000')+inviteUrl,tenant.country);
   if(tenant.application_id && role==='school_owner')await db.query("INSERT INTO onboarding_messages VALUES($1,$2,'invitation')",['invite:'+key,tenant.application_id]);
-  return {ok:true,...(demo?{invitationUrl:'/invite?token='+invite}:{})};
+  return {ok:true,...(demo?{invitationUrl:inviteUrl}:{})};
 }
 
 export async function reviewApplication(store: Store, actor: Actor, key: string, input: z.infer<typeof reviewSchema>) {
@@ -257,12 +260,13 @@ export async function reviewApplication(store: Store, actor: Actor, key: string,
     }
     const next: Record<string,string>={approve:'approved',reject:'rejected',needs_info:'needs_info',withdraw:'withdrawn',assign:application.status};
     await db.query('UPDATE applications SET status=$2,owner=COALESCE(NULLIF($3,\'\'),owner),note=$4,updated_at=now() WHERE id=$1',[key,next[input.action],input.owner||actor.email,input.note||null]);
+    const fr=await applicationFrench(db,key);
     if (input.action==='needs_info') {
       await db.query("INSERT INTO application_messages(id,application_id,sender,body) VALUES($1,$2,'reviewer',$3)",[id(),key,input.note]);
-      await notify(db,'review:'+id(),application.email,'School application details requested',input.note+'\n\nSign in to reply or upload documents. '+
+      await notify(db,'review:'+id(),application.email,fr?'Précisions requises sur votre demande':'School application details requested',input.note+(fr?'\n\nConnectez-vous pour répondre ou déposer des documents. ':'\n\nSign in to reply or upload documents. ')+
         (process.env.PUBLIC_URL||'http://localhost:3000')+'/onboarding',application.country);
     } else if (input.action==='reject') {
-      await notify(db,'review:'+id(),application.email,'School application decision',input.note,application.country);
+      await notify(db,'review:'+id(),application.email,fr?'Décision sur votre demande':'School application decision',input.note,application.country);
     }
     await audit(db,actor.email,'application.'+input.action,application.name+(input.note?' · '+input.note:''),application.country,tenantId);
     return {ok:true,tenantId,schoolCode};
@@ -323,6 +327,7 @@ export async function snapshot(store: Store, actor: Actor, country?: string, sch
   const visibleTickets=tickets.rows.filter(canSeeSupport);
   const visiblePayments=payments.rows.filter(p=>can(actor,['finance'],p.country));
   return {
+    marketOptions:country?(await store.query('SELECT code,name FROM countries WHERE '+marketVisible+' ORDER BY name',scope(actor))).rows:markets.rows.map(m=>({code:m.code,name:m.name})),
     institutionTypes:operator?await schoolTypes(store):[],totals,reviewQueue:reviewQueue.rows,actor:{ ...(await one(store,'SELECT display_name AS "displayName",timezone FROM portal_user_profiles WHERE subject=$1',[actor.subject])),email:actor.email,owner:globalOwner(actor),operator,memberships:actor.memberships,demo },
     countries:markets.rows.map(m=>globalOwner(actor)?m:{...m,config:{...m.config,pilotEmails:undefined}}),
     deployments:deployments.rows.map(d=>globalOwner(actor)?d:{id:d.id,country:d.country,education_sector:d.education_sector,label:d.label,region:d.region,

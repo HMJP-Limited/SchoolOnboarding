@@ -1,6 +1,6 @@
 'use client';
 import {Skeleton} from './skeleton';
-import Link from 'next/link';
+import Link from './workspace-link';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,Table,type Item} from './components';
 import {setRegistrationLanguage} from './registration-language';
@@ -13,17 +13,17 @@ const states:Record<string,string>={requested:'Demande reçue',invited:'Invitati
 export function AcceptanceReceipt({record,label='Download acceptance receipt'}:{record:Item;label?:string}){
   const receipt=record.receipt;
   function download(){
-    const body=[receipt.reference||'',receipt.institution,receipt.country,receipt.signer+' <'+receipt.email+'>',new Date(record.accepted_at).toISOString(),
-      'Terms / Conditions · '+receipt.termsVersion,receipt.termsText,...(receipt.dpaVersion?['Data processing agreement / Accord de traitement · '+receipt.dpaVersion,receipt.dpaText]:[])].join('\n\n');
+    const body=[receipt.reference||'',receipt.institution,receipt.country,receipt.signer+' <'+receipt.email+'>',new Intl.DateTimeFormat(receipt.locale==='fr'?'fr':'en-GB',{dateStyle:'long',timeStyle:'short',timeZone:'UTC'}).format(new Date(record.accepted_at))+' UTC',
+      (receipt.locale==='fr'?'Conditions · ':'Terms · ')+receipt.termsVersion,receipt.termsText,...(receipt.dpaVersion?[(receipt.locale==='fr'?'Accord de traitement · ':'Data processing agreement · ')+receipt.dpaVersion,receipt.dpaText]:[])].join('\n\n');
     const url=URL.createObjectURL(new Blob([body],{type:'text/plain;charset=utf-8'}));
-    const a=document.createElement('a');a.href=url;a.download='registration-receipt.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const a=document.createElement('a');a.href=url;a.download=receipt.locale==='fr'?'recu-inscription.txt':'registration-receipt.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   return <button className="button secondary" type="button" onClick={download}>{label}</button>;
 }
 const handoffLabels:Record<string,[string,string]>={awaiting_route:['Waiting for country and sector routing','En attente du routage du pays et du secteur'],awaiting_entitlement:['Waiting for SIS entitlement','En attente des droits SIS'],provisioning:['Provisioning your SIS','Configuration du SIS en cours'],failed:['Provisioning needs attention','Une intervention est nécessaire'],awaiting_activation:['Waiting for account activation','En attente de l’activation du compte'],ready:['Your SIS is ready','Votre SIS est prêt']};
 export function LaunchStatus({record,fr=false,school}:{record:Item;fr?:boolean;school?:string}){
   const t=language(fr);
-  return <section className="card padded"><h2>{school?school+' · ':''}{t('School platform','Plateforme scolaire')}</h2><strong>{handoffLabels[record.state]?.[fr?1:0]||record.state}</strong><p>{record.country} · {record.sector==='higher'?t('Higher education','Enseignement supérieur'):t('K–12','Primaire et secondaire')}{record.region&&' · '+record.region}</p>{record.launch&&<a className="button primary" href={record.launch}>{t('Open SIS','Ouvrir le SIS')}</a>}</section>;
+  return <section className="card padded"><h2>{school?school+' · ':''}{t('School platform','Plateforme scolaire')}</h2><strong>{handoffLabels[record.state]?.[fr?1:0]||record.state}</strong><p>{record.country} · {record.sector==='higher'?t('Higher education','Enseignement supérieur'):t('K–12','Primaire et secondaire')}{record.region&&' · '+record.region}</p>{['awaiting_route','awaiting_entitlement','provisioning','failed'].includes(record.state)&&<p>{t('SchoolOps is preparing your SIS access. Your school can continue its implementation checklist.','SchoolOps prépare votre accès au SIS. Vous pouvez poursuivre les étapes de mise en service.')}</p>}{record.state==='awaiting_activation'&&<p>{t('SchoolOps will enable launch when your school account is active. Check agreements and billing for outstanding steps.','SchoolOps ouvrira le SIS après activation du compte. Consultez les accords et la facturation.')}</p>}{record.launch&&<a className="button primary" href={record.launch}>{t('Open SIS','Ouvrir le SIS')}</a>}</section>;
 }
 export async function uploadChunks(file:File,label:string,current:Item|undefined,send:(body:Item)=>Promise<Item>,progress:(n:number)=>void){
   if(!file.size||file.size>2097152)throw new Error('Maximum 2 MB / 2 Mo maximum.');
@@ -53,8 +53,16 @@ export function RegistrationWorkspace({page}:{page:string}){
   const t=language(fr),security=useSecurityCheck();
   useEffect(()=>{
     const fragment=new URLSearchParams(location.hash.slice(1)).get('key'),requested=new URLSearchParams(location.search).get('case'),saved=fragment||(!requested&&sessionStorage.getItem('schoolops-case'))||'';
-    if(fragment){sessionStorage.setItem('schoolops-case',saved);history.replaceState(null,'',location.pathname);}
-    setFr(new URLSearchParams(location.search).get('lang')==='fr'||localStorage.getItem('registration-language')==='fr');setKey(saved);setMounted(true);
+    if(fragment){sessionStorage.setItem('schoolops-case',saved);history.replaceState(null,'',location.pathname+location.search);}
+    if(new URLSearchParams(location.search).get('lang')==='fr')setRegistrationLanguage('fr');
+    setFr(localStorage.getItem('registration-language')==='fr');setKey(saved);setMounted(true);
+    if(requested&&!fragment){
+      setRestoring(true);
+      api('/v1/applicant/cases/'+encodeURIComponent(requested),{}).then(async r=>{
+        const dossier=await api('/v1/registration/open',{token:r.token});
+        sessionStorage.setItem('schoolops-case',r.token);setKey(r.token);setRecord(dossier);setFr(dossier.locale==='fr');history.replaceState(null,'',location.pathname);
+      }).catch(e=>setError(e.message)).finally(()=>setRestoring(false));
+    }
     if(saved&&!fragment){setRestoring(true);api('/v1/registration/status',{token:saved}).then(r=>{setRecord(r);setFr(r.locale==='fr');}).catch(e=>setError(e.message)).finally(()=>setRestoring(false));}
     api<Item[]>('/v1/markets').then(setMarkets).catch(()=>{});
   },[]);
@@ -65,7 +73,7 @@ export function RegistrationWorkspace({page}:{page:string}){
   }
   const lead=record?.role==='lead',editable=record&&!['approved','withdrawn','rejected','revoked'].includes(record.state);
   const tabs=[['','Progress','Suivi'],['messages','Messages','Messages'],['verification','Verification','Vérification'],['details','School details','Établissement'],['documents','Documents','Documents'],...(lead?[['team','Collaborators','Collaborateurs'],['network','School network','Réseau scolaire']]:[])];
-  const status=(state:string)=>fr?states[state]||state:state;
+  const status=(state:string)=>fr?states[state]||state:({requested:'Request received',invited:'Invitation sent',started:'Registration in progress',needs_info:'Information requested'} as Record<string,string>)[state]||state;
   return <PublicShell picker={false} title={t('Registration workspace','Espace d’inscription')}><section className="apply-box admin-stack" lang={fr?'fr':'en'}>
     <label className="field">{t('Language','Langue')}<select value={fr?'fr':'en'} onChange={e=>{const v=e.target.value;setFr(v==='fr');setRegistrationLanguage(v);if(record)void act('language',{locale:v});}}><option value="en">English</option><option value="fr">Français</option></select></label>
     <h1>{record?.institution||t('Track a registration request','Suivre une demande d’inscription')}</h1>
@@ -74,10 +82,10 @@ export function RegistrationWorkspace({page}:{page:string}){
       <details open={!key}><summary>{t('Request a new private link','Demander un nouveau lien privé')}</summary><Form busy={busy} button={t('Email a link','Envoyer le lien')} submit={v=>void run(async()=>{await api('/v1/registration/recover',{...v,captchaToken:security.token});security.reset();setNotice(t('If the details match, check your inbox.','Si les informations correspondent, consultez votre messagerie.'));})}>
         <Field name="caseId" initial={mounted?new URLSearchParams(location.search).get('case')||'':''} label={t('Case reference from your email','Référence figurant dans le courriel')}/><Field name="email" type="email" label={t('Email','Adresse électronique')}/>{security.widget}</Form></details></>:
     <><nav aria-label={t('Case pages','Rubriques du dossier')} className="inline-tools">{tabs.map(([slug,en,french])=><Link key={slug} aria-current={page===slug?'page':undefined} href={'/registration'+(slug?'/'+slug:'')}>{t(en,french)}</Link>)}</nav>
-      {!page&&<><p><strong>{status(record.state)}</strong> · {record.country}</p><p>{t('Case reference','Référence')} · {record.id}</p><p>{t('Review target','Échéance indicative')} · {new Date(record.due).toLocaleDateString(fr?'fr':'en')}</p>
+      {!page&&<><p><strong>{status(record.state)}</strong> · {record.country}</p><p>{t('Case reference','Référence')} · {record.id}</p><p>{t('Review target','Échéance indicative')} · {new Date(record.due).toLocaleDateString(fr?'fr':'en-GB',{day:'numeric',month:'long',year:'numeric'})}</p>
         {record.handoff&&<LaunchStatus record={record.handoff} fr={fr}/>} {record.receipt&&<AcceptanceReceipt record={record.receipt} label={t('Download acceptance receipt','Télécharger le reçu d’acceptation')}/>}
         <p>{t('Use Verification to identify the register and official school number. Use Messages to answer a reviewer. Once invited, continue with the code in your email.','Indiquez le registre et le numéro officiel dans Vérification. Répondez à l’agent dans Messages. À réception de l’invitation, poursuivez avec le code envoyé par courriel.')}</p><Link href="/apply">{t('Continue registration','Poursuivre l’inscription')}</Link></>}
-      {page==='messages'&&<><h2>Messages</h2>{record.messages.map((m:Item)=><p key={m.created_at+m.sender}><strong>{m.sender}</strong> · {new Date(m.created_at).toLocaleDateString()}<br/>{m.body}</p>)}{editable&&<Form busy={busy} button={t('Send message','Envoyer')} submit={v=>void act('message',v)}><label className="field">{t('Message to reviewer','Message pour l’agent')}<textarea name="message" required maxLength={3000}/></label></Form>}</>}
+      {page==='messages'&&<><h2>Messages</h2>{record.messages.map((m:Item)=><p key={m.created_at+m.sender}><strong>{m.sender}</strong> · {new Date(m.created_at).toLocaleDateString(fr?'fr':'en-GB',{day:'numeric',month:'long',year:'numeric'})}<br/>{m.body}</p>)}{editable&&<Form busy={busy} button={t('Send message','Envoyer')} submit={v=>void act('message',v)}><label className="field">{t('Message to reviewer','Message pour l’agent')}<textarea name="message" required maxLength={3000}/></label></Form>}</>}
       {page==='verification'&&<><h2>{t('Official registration','Enregistrement officiel')}</h2><p>{record.reviewed?t('Verified by operations','Vérifié par les opérations'):t('Awaiting an independent check','En attente d’une vérification indépendante')}</p>
       {editable&&!record.reviewed&&(lead||record.role==='authorize')?<Form busy={busy} button={t('Save declaration','Enregistrer la déclaration')} submit={v=>void act('declare',v)}><Field name="authority" initial={record.authority} label={t('Issuing authority','Autorité émettrice')}/><Field name="number" initial={record.number} label={t('Official registration or accreditation number','Numéro officiel d’enregistrement ou d’accréditation')}/></Form>:<p>{record.authority} · {record.number}</p>}</>}
       {page==='verification'&&editable&&!record.receipt&&(lead||record.role==='authorize')&&record.agreements&&<section className="admin-stack"><h2>{t('Authorize the application','Autoriser la demande')}</h2>
@@ -120,8 +128,8 @@ export function RegistrationReview({caseId,owner}:{caseId:string;owner:boolean})
     {r.receipt&&<AcceptanceReceipt record={r.receipt}/>}</>}
   </div>;
 }
-export function RegistrationMetrics(){
+export function RegistrationMetrics({country=''}:{country?:string}){
   const [rows,set]=useState<Item[]>(),[error,setError]=useState('');
   useEffect(()=>{api<Item[]>('/v1/registrations/metrics').then(set).catch(e=>setError(e.message));},[]);
-  return <section className="card"><div className="card-head"><h2>Registration conversion</h2></div>{error&&<p role="alert">{error}</p>}{!rows?(!error&&<Skeleton label="Loading registration metrics…"/>):<div className="table-wrap"><Table head={['Country','Requests','Email confirmed','Invited or started','Submitted','Approved','Overdue']}>{rows.map(r=><tr key={r.country}>{['country','requests','verified','invited','submitted','approved','overdue'].map(k=><td key={k}>{r[k]}</td>)}</tr>)}</Table></div>}</section>;
+  return <section className="card"><div className="card-head"><h2>Registration conversion</h2></div>{error&&<p role="alert">{error}</p>}{!rows?(!error&&<Skeleton label="Loading registration metrics…"/>):<div className="table-wrap"><Table head={['Country','Requests','Email confirmed','Invited or started','Submitted','Approved','Overdue']}>{rows.filter(r=>!country||r.country===country).map(r=><tr key={r.country}>{['country','requests','verified','invited','submitted','approved','overdue'].map(k=><td key={k}>{r[k]}</td>)}</tr>)}</Table></div>}</section>;
 }

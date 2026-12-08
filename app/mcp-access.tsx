@@ -1,6 +1,6 @@
 'use client';
 import {Skeleton} from './skeleton';
-import Link from 'next/link';
+import Link from './workspace-link';
 import {useEffect, useState} from 'react';
 import {api} from './components';
 import type {McpAccessCatalog, McpFeature} from '../shared/mcp-access';

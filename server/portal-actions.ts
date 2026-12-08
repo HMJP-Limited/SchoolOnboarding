@@ -427,6 +427,11 @@ export async function portalAction(store:Store,user:Actor,method:string,path:str
     if(!ticket) throw new NotFoundException();
     requireRole(user,['ops','support','school_owner','school_admin','school_support'],ticket.country,ticket.tenant_id);
     const staff=can(user,['ops','support'],ticket.country);
+    if(method==='GET'&&action==='drafts'&&next){
+      const draft=await one(store,'SELECT id,body,internal,format,files FROM support_drafts WHERE id=$1 AND ticket_id=$2 AND subject=$3 AND (NOT internal OR $4)',[next,key,user.subject,staff]);
+      if(!draft)throw new NotFoundException('Draft not found.');
+      return draft;
+    }
     if(method==='GET' && !action)return ticketDetails(store,user,key);
     if(method==='POST' && action==='reply')return postReply(store,user,key,replySchema.parse(body));
     if(method==='POST' && action==='update')return updateTicket(store,user,key,supportUpdate.parse(body));

@@ -1,12 +1,13 @@
 'use client';
 import {Skeleton} from './skeleton';
-import Link from 'next/link';
+import Link from './workspace-link';
+import {addDays,nextBoundary,type ReportCadence} from '../shared/report-period';
 import { sectorName } from '../shared/education';
 import { useEffect,useState } from 'react';
 import { ArrowDownToLine, FileSpreadsheet, FolderDown, RefreshCw } from 'lucide-react';
 import { api,Badge,Control,Country,currency,date,Empty,Modal,Table,title,type Item,type ModalData } from './components';
 
-export function Reports({country,countryName}:{country:string;countryName:(value:string)=>string}) {
+export function Reports({country,countryName,email}:{email:string;country:string;countryName:(value:string)=>string}) {
   const [report,setReport]=useState<Item>();
   const [exports,setExports]=useState<Item[]>(),[exportError,setExportError]=useState('');
   const [filters,setFilters]=useState({from:'',to:'',currency:''});
@@ -51,23 +52,13 @@ export function Reports({country,countryName}:{country:string;countryName:(value
     fields:[{name:'report',label:'Report',value:tab,options:['all','operations','finance','support'].map(value=>({value,label:value==='all'?'All reports':title(value)}))},
       {name:'format',label:'File format',value:'pdf',options:[{value:'pdf',label:'PDF document'},{value:'xlsx',label:'Excel workbook'},{value:'csv',label:'CSV data'},{value:'json',label:'JSON data'}]}],
     onSubmit:async values=>{await api('/v1/reports/exports',{...values,filters:cleaned});setExports(await api<Item[]>('/v1/reports/exports'));}});
-  const choices=(entries:string[])=>entries.map(value=>({value,label:title(value)}));
   const scheduleReport=()=>setModal({title:'Schedule report',submit:'Create schedule',
-    description:'The first report is generated after the selected period closes, at midnight UTC. Recipients receive a private download link.',
-    fields:[
-      {name:'report',label:'Report',value:tab,options:choices(['all','operations','finance','support'])},
-      {name:'format',label:'Format',value:'pdf',options:['pdf','xlsx','csv','json'].map(value=>({value,label:value.toUpperCase()}))},
-      {name:'periodStart',label:'First period starts (UTC)',type:'date',value:new Date().toISOString().slice(0,10),required:true},
-      {name:'cadence',label:'Repeat',value:'monthly',options:choices(['daily','weekly','monthly','quarterly','semiannual','annual','custom'])},
-      {name:'intervalDays',label:'Days per custom period',type:'number',value:7},
-      {name:'email',label:'Email my account',type:'checkbox',value:true},
-      {name:'text',label:'Send SMS',type:'checkbox'},{name:'whatsapp',label:'Send WhatsApp',type:'checkbox'},
-      {name:'phone',label:'Receiving phone number',hint:'Include the country code, e.g. +233…'},
-      {name:'phoneConsent',label:'I consent to receiving these reports on my phone',type:'checkbox'}],
-    onSubmit:async values=>{
-      const {email,text,whatsapp,phone,...input}=values;
-      await api('/v1/reports/schedules',{...input,country:country||undefined,currency:filters.currency||undefined,phone:phone||undefined,
-        channels:Object.entries({email,text,whatsapp}).filter(([,on])=>on).map(([name])=>name)});
+    detail:<ScheduleForm firstPeriod={filters.from} report={tab} market={country?countryName(country):'All assigned countries'} currency={filters.currency} email={email}/>,
+    detailFields:['report','format','cadence','periodStart','intervalDays','email','text','whatsapp','phone','consent'],
+    onSubmit:async v=>{
+      const channels=['email','text','whatsapp'].filter(k=>v[k]==='on');
+      await api('/v1/reports/schedules',{report:v.report,format:v.format,cadence:v.cadence,periodStart:v.periodStart,intervalDays:v.cadence==='custom'?Number(v.intervalDays):7,
+        country:country||undefined,currency:filters.currency||undefined,channels,phone:v.phone||undefined,phoneConsent:v.consent==='on'});
       setSchedules(await api<Item[]>('/v1/reports/schedules'));
     }});
   const totals:Record<string,number>={};
@@ -81,6 +72,14 @@ export function Reports({country,countryName}:{country:string;countryName:(value
       setLoading(true);setError('');setReport(undefined);setVersion(v=>v+1);
       setFilters({from:String(form.get('from')||''),to:String(form.get('to')||''),currency:String(form.get('currency')||'').toUpperCase()});
     }}>
+      <label className="field">Date range<select defaultValue="" onChange={e=>{
+        const form=e.currentTarget.form!,now=new Date(),year=now.getUTCFullYear(),month=now.getUTCMonth(),preset=e.target.value;
+        const iso=(d:Date)=>d.toISOString().slice(0,10),today=iso(now);
+        const first=preset==='last'?iso(new Date(Date.UTC(year,month-1,1))):preset==='month'?iso(new Date(Date.UTC(year,month,1))):preset==='week'?addDays(today,-6):'';
+        (form.elements.namedItem('from') as HTMLInputElement).value=first;
+        (form.elements.namedItem('to') as HTMLInputElement).value=preset==='last'?iso(new Date(Date.UTC(year,month,0))):first?today:'';
+        form.requestSubmit();
+      }}><option value="">All dates</option><option value="week">Last seven days</option><option value="month">This month</option><option value="last">Last month</option></select></label>
       <Control field={{name:'from',label:'From date',type:'date'}}/><Control field={{name:'to',label:'To date',type:'date'}}/>
       <Control field={{name:'currency',label:'Currency code',hint:'Leave blank for all currencies.'}}/>
       <button className="button secondary">Apply filters</button></form>
@@ -126,4 +125,23 @@ export function Reports({country,countryName}:{country:string;countryName:(value
         })}>Stop</button>}</td></tr>)}</Table>:<Empty text="No scheduled reports."/>}</section>
     {modal&&<Modal data={modal} onClose={()=>setModal(undefined)}/>}
   </>;
+}
+
+function ScheduleForm({report,market,currency,email,firstPeriod}:{firstPeriod:string;report:string;market:string;currency:string;email:string}){
+  const [cadence,setCadence]=useState<ReportCadence>('monthly'),[start,setStart]=useState(firstPeriod||new Date().toISOString().slice(0,7)+'-01'),[days,setDays]=useState(7);
+  const [channels,setChannels]=useState(['email']),[phone,setPhone]=useState('');
+  const mobile=channels.some(c=>c!=='email');
+  const end=start&&(cadence!=='custom'||days>0&&days<=3660)?nextBoundary(start,cadence,days,Number(start.slice(-2))):'';
+  const destinations=channels.map(c=>c==='email'?email.replace(/^(.).*(@.*)$/,'$1…$2'):(c==='text'?'SMS':'WhatsApp')+' · '+(phone?'…'+phone.slice(-4):'enter a phone number'));
+  const options=(values:string[])=>values.map(v=><option key={v} value={v}>{title(v)}</option>);
+  return <div className="form-grid">
+    <label className="field">Report<select name="report" defaultValue={report}>{options(['all','operations','finance','support'])}</select></label>
+    <label className="field">Format<select name="format">{['pdf','xlsx','csv','json'].map(v=><option key={v} value={v}>{v.toUpperCase()}</option>)}</select></label>
+    <label className="field">First period starts (UTC)<input type="date" name="periodStart" required value={start} onChange={e=>setStart(e.target.value)}/></label>
+    <label className="field">Repeat<select name="cadence" value={cadence} onChange={e=>setCadence(e.target.value as ReportCadence)}>{options(['daily','weekly','monthly','quarterly','semiannual','annual','custom'])}</select></label>
+    {cadence==='custom'&&<label className="field">Days per custom period<input type="number" name="intervalDays" min={1} max={3660} required value={days||''} onChange={e=>setDays(Number(e.target.value))}/></label>}
+    <fieldset className="full"><legend>Delivery channels</legend>{[['email','Email my account'],['text','Send SMS'],['whatsapp','Send WhatsApp']].map(([k,label])=><label key={k} className="check-line"><input name={k} type="checkbox" checked={channels.includes(k)} onChange={e=>setChannels(e.target.checked?[...channels,k]:channels.filter(c=>c!==k))}/>{label}</label>)}</fieldset>
+    {mobile&&<><label className="field">Receiving phone number<input name="phone" type="tel" required placeholder="+233…" value={phone} onChange={e=>setPhone(e.target.value)}/></label><label className="check-line full"><input name="consent" type="checkbox" required/>I consent to receiving these reports on my phone</label></>}
+    <section className="notice full" aria-live="polite"><strong>Delivery preview</strong><p>{market} · {currency||'All currencies'}</p>{end&&<p>{start} through {addDays(end,-1)} · {end<=new Date().toISOString().slice(0,10)?'First delivery on the next scheduler run. Following boundary '+nextBoundary(end,cadence,days,Number(start.slice(-2)))+' at 00:00 UTC':'First scheduled delivery '+end+' at 00:00 UTC'}</p>}<p>{destinations.join(' · ')||'Choose a delivery channel.'}</p></section>
+  </div>;
 }

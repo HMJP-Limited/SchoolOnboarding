@@ -6,7 +6,7 @@ import { anyOperator, type Actor } from './policy';
 
 import {workMetrics} from './work-queue';
 
-export const directoryKinds=['schools','applications','invoices'] as const;
+export const directoryKinds=['schools','applications','invoices','readiness','notifications'] as const;
 export const directoryFilter=z.object({
   country:z.string().regex(/^[A-Z]{2}$/).optional(),search:z.string().max(160).default(''),status:z.string().max(40).default(''),
   sector:z.enum([...educationSectors,'unclassified']).optional(),offset:z.coerce.number().int().min(0).default(0),
@@ -42,9 +42,15 @@ export async function dashboardTotals(db:Database,actor:Actor,country?:string){
 
 export async function directory(db:Database,actor:Actor,kind:typeof directoryKinds[number],input:z.infer<typeof directoryFilter>){
   if(kind==='applications'&&!anyOperator(actor))throw new ForbiddenException('Operations access required.');
-  const roles=kind==='invoices'?billingRoles:kind==='applications'?['owner','ops']:undefined;
+  if(['readiness','notifications'].includes(kind)&&!actor.memberships.some(m=>!m.tenant_id&&['owner','ops'].includes(m.role)))throw new ForbiddenException('Operations access required.');
+  const roles=['readiness','notifications'].includes(kind)?['owner','ops']:kind==='invoices'?billingRoles:kind==='applications'?['owner','ops']:undefined;
   const operator=anyOperator(actor);
   const queries={
+    readiness:`SELECT g.tenant_id AS id,t.name,g.country,g.module,g.readiness,t.created_at FROM grants g JOIN tenants t ON t.id=g.tenant_id
+      WHERE g.enabled AND g.readiness<>'ready' AND ${scope('t.country','t.id')} AND $5='' AND $6='' AND $7=''
+      ORDER BY t.name,t.id,g.module LIMIT $8 OFFSET $9`,
+    notifications:`SELECT id,country,kind,state,attempts,available_at AS created_at FROM jobs WHERE kind IN ('email','text','whatsapp') AND state='failed'
+      AND ${scope('country','NULL::text')} AND $5='' AND $6='' AND $7='' ORDER BY available_at DESC,id LIMIT $8 OFFSET $9`,
     schools:`SELECT t.id,t.school_code,t.name,t.country,t.group_id,t.created_at,t.education_sector,${effectiveStatus} AS "effectiveStatus",
       jsonb_build_object('city',t.profile->>'city') AS profile FROM tenants t WHERE ${scope('t.country','t.id')}
       AND strpos(lower(t.school_code||' '||t.name||' '||COALESCE(t.profile->>'city','')),lower($5))>0 AND ($6='' OR ${effectiveStatus}=$6)
@@ -56,10 +62,10 @@ export async function directory(db:Database,actor:Actor,kind:typeof directoryKin
       FROM applications a WHERE ${scope('a.country','NULL::text')} AND strpos(lower(a.name||' '||a.email),lower($5))>0
       AND ($6='' OR a.status=$6 OR $6='review' AND a.status IN ('submitted','needs_info')) AND $7::text=''`,
     invoices:`SELECT i.*,t.name AS school_name FROM invoices i JOIN tenants t ON t.id=i.tenant_id WHERE ${scope('i.country','i.tenant_id')}
-      AND strpos(lower(i.number||' '||t.name),lower($5))>0 AND ($6='' OR i.state=$6) AND $7::text=''`,
+      AND strpos(lower(i.number||' '||t.name),lower($5))>0 AND ($6='' OR i.state=$6 OR $6='overdue' AND i.amount>i.allocated AND i.due_on<CURRENT_DATE) AND $7::text=''`,
   };
   const values=[...visibility(actor,roles,input.country),input.search,input.status,input.sector||'',input.limit+1,input.offset];
-  const result=await db.query(queries[kind]+' ORDER BY created_at DESC,id LIMIT $8 OFFSET $9',values);
+  const result=await db.query(queries[kind]+(['readiness','notifications'].includes(kind)?'':' ORDER BY created_at DESC,id LIMIT $8 OFFSET $9'),values);
   return {rows:result.rows.slice(0,input.limit).map(row=>kind==='schools'&&!operator&&!actor.memberships.some(m=>m.tenant_id===row.id&&['school_owner','school_admin'].includes(m.role))?{...row,profile:undefined}:row),
     hasMore:result.rows.length>input.limit};
 }

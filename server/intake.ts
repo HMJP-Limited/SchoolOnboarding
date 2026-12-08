@@ -68,14 +68,18 @@ export async function readIntakeDraft(db:Database,secret:string):Promise<Row> {
   return {...draft,tracked:!!draft.admission_id&&!!await one(db,'SELECT case_id FROM registration_dossiers WHERE case_id=$1',[draft.admission_id]),files:draft.admission_id?await stagedFiles(db,draft.admission_id):[]};
 }
 
+export async function applicationFrench(db:Database,key:string){
+  const record=await one(db,`SELECT coalesce(d.locale,r.receipt->>'locale','en') AS locale FROM applications a LEFT JOIN admission_cases c ON c.application_id=a.id LEFT JOIN registration_dossiers d ON d.case_id=c.id LEFT JOIN registration_receipts r ON r.application_id=a.id WHERE a.id=$1`,[key]);
+  return record?.locale==='fr';
+}
 export async function sendApplicationLink(db:Database,application:Row,verification?:string,initial=false) {
-  const status=token(),statusUrl='/application-status?token='+encodeURIComponent(status);
+  const fr=await applicationFrench(db,application.id),language=fr?'&lang=fr':'';
+  const status=token(),statusUrl='/application-status?token='+encodeURIComponent(status)+language;
   await db.query("UPDATE applications SET status_hash=$2,status_expires=now()+interval '90 days' WHERE id=$1",[application.id,digest(status)]);
-  const verificationUrl=verification?'/verify?token='+encodeURIComponent(verification):undefined;
+  const verificationUrl=verification?'/verify?token='+encodeURIComponent(verification)+language:undefined;
   const kind=verification?'verification':'status';
   const key=(verification?'verify:':'application-status:')+application.id+(initial?'':':'+id());
-  const fr=(await one(db,'SELECT d.locale FROM registration_dossiers d JOIN admission_cases c ON c.id=d.case_id WHERE c.application_id=$1',[application.id]))?.locale==='fr';
-  const additional=fr?'\n\nGérer votre demande : '+publicLink('/onboarding'):'\n\nManage your application: '+publicLink('/onboarding');
+  const additional=fr?'\n\nGérer votre demande : '+publicLink('/onboarding?lang=fr'):'\n\nManage your application: '+publicLink('/onboarding');
   const body=verificationUrl&&fr?'\n\nConfirmez votre adresse puis votre numéro de téléphone : '+publicLink(verificationUrl):verificationUrl?'\n\nVerify your email to access your applicant account and confirm your mobile number. '+publicLink(verificationUrl):'';
   await notify(db,key,application.email,fr?'Votre demande d’inscription':verification?'Verify your school application':'Your school application status',
     (fr?'Suivre votre demande : ':'Track your application: ')+publicLink(statusUrl)+body+additional,application.country);

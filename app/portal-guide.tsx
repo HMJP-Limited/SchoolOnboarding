@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import Link from 'next/link';
+import Link from './workspace-link';
 import { ArrowRight, Search } from 'lucide-react';
 import './portal-guide.css';
 
@@ -56,7 +56,7 @@ const topics: Record<GuideAudience, Topic[]> = {
     {
       title: 'Sign in and verify both contacts',
       steps: [
-        'Open the email verification link and follow the confirmation on screen. To return later, choose Applicant sign-in with the original country and work email. Open the single-use sign-in link within 15 minutes and choose Continue.',
+        'Open the email verification link and follow the confirmation on screen. To return later, choose Continue my registration with the original country and work email. Open the single-use sign-in link within 15 minutes and choose Continue.',
         'Open Contact verification for the correct school. Check the international number, choose Send SMS code and enter the six digits within 10 minutes. Choose Verify number.',
         'Check that both contacts show Verified. If the code expires, request a new one and use the latest message. If the country is missing on applicant sign-in, choose Another country and enter its two-letter code.'
       ],
@@ -68,7 +68,7 @@ const topics: Record<GuideAudience, Topic[]> = {
         'Select the application in your workspace and open School details. While it is open for changes, correct the fields and save.',
         'If you change education systems, review the new questions and document list, confirm the change and save. Open Documents to upload any missing required files.',
         'Open Documents to read a review note, add a labelled file or replace the current version. Submit the updated document and check the filename now listed.',
-        'If a reviewer requested the change, open Reviewer messages and reply so the reviewer knows the correction is ready.'
+        'For a reviewer request, select the replacement, add an optional explanation and choose Send correction for review. If several files are needed, save each earlier file and send the final correction together.'
       ],
       action: 'Open documents', href: '/onboarding/documents'
     },
@@ -172,7 +172,7 @@ const topics: Record<GuideAudience, Topic[]> = {
   operator: [
     {title:'Collaborate on a support ticket and hand it over',roles:['owner','ops','support'],action:'Open the support inbox',href:'/support',steps:[
       'Open a ticket and find Ticket team. Claim an unassigned ticket, add a collaborator, or assign it to an eligible operator. Include a handoff note when transferring ownership or releasing a ticket to the queue.',
-      'Switch between Public reply and Internal note before writing or attaching a file. Files become visible to the selected audience immediately. Preview formatted text, save a private draft, or resolve the ticket when you send a public reply.',
+      'Switch between Public reply and Internal note before writing or attaching a file. Files stay in your private draft. Check their audience and send the reply or internal note to publish them. Preview formatted text, save a private draft, or resolve the ticket when you send a public reply.',
       'Filter the inbox by My ticket team to see your shared work. Open the header account menu to manage profile details, time zone and ticket email notifications.'
     ]},
     {title:'Configure webhook subscriptions and investigate a delivery',roles:['owner','ops','support','finance'],action:'Open Webhooks',href:'/webhooks',steps:[
@@ -183,7 +183,7 @@ const topics: Record<GuideAudience, Topic[]> = {
     {
       title: 'Set a country’s admission policy',
       steps: ['In Settings, open Admission policy. Choose the company default or a country and select its admission mode.',
-        'Choose a registration charge. Enter the amount in minor units, a supported currency and the payment and refund terms. Check the effective policy table after saving.',
+        'Choose a registration charge. Select a supported currency, enter the amount the school should pay and check the formatted preview and refund terms. Check the effective policy table after saving.',
         'Use the country override to adapt an individual market. Existing invitations and registration starts retain their original terms.'],
       action: 'Open admission policy', href: '/settings/admission', roles: ['owner']
     },
