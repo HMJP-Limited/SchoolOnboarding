@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useSyncExternalStore} from 'react';
+import {useEffect,useState,useSyncExternalStore} from 'react';
 const translations:Record<string,string>={
   "Welcome back": "Bienvenue",
   "Use your work email to sign in.": "Connectez-vous avec votre adresse professionnelle.",
@@ -245,8 +245,12 @@ export function useRegistrationLanguage(){
 }
 export function LanguagePicker(){
   const {lang}=useRegistrationLanguage();
-  useEffect(()=>{if(new URLSearchParams(location.search).get('lang')==='fr')setRegistrationLanguage('fr');},[]);
+  const [ready,setReady]=useState(false);
+  useEffect(()=>{
+    if(new URLSearchParams(location.search).get('lang')==='fr')setRegistrationLanguage('fr');
+    setReady(true);
+  },[]);
   useEffect(()=>{document.documentElement.lang=lang;return ()=>{document.documentElement.lang='en';};},[lang]);
-  return <label className="entry-language"><span className="entry-sr">Language / Langue</span><select aria-label="Language / Langue" value={lang} onChange={e=>setRegistrationLanguage(e.target.value)}><option value="en">English</option><option value="fr">Français</option></select></label>;
+  return <label className="entry-language"><span className="entry-sr">Language / Langue</span><select aria-label="Language / Langue" disabled={!ready} value={lang} onChange={e=>setRegistrationLanguage(e.target.value)}><option value="en">English</option><option value="fr">Français</option></select></label>;
 }
 
