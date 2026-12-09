@@ -92,6 +92,7 @@ async function register(page,operator,origin,market,sector,question){
   await page.getByRole('button',{name:'Verify school email'}).click();await page.getByRole('link',{name:'Open my application'}).click();
   if(interrupt)await verifyReflow(page,origin+'/onboarding',{en:'Application overview',fr:'Vue d’ensemble de la demande'});
   await page.getByRole('link',{name:'Verify mobile number'}).click();
+  await page.waitForURL(url=>url.pathname==='/onboarding/verification'&&url.searchParams.has('application'));
   const key=new URL(page.url()).searchParams.get('application');assert.ok(key);
   await api(origin,page,'/dashboard',undefined,403);
   await api(origin,page,'/mcp-access',undefined,403);
@@ -112,8 +113,9 @@ async function review(page,operator,origin,id){
   await operator.getByRole('button',{name:'Save decision'}).click();await operator.getByText('Document decision saved.').waitFor();
   await page.goto(origin+'/onboarding?application='+id);
   const replace=page.getByRole('link',{name:'Replace document'});
-  await replace.click();await page.getByText('Supply the signed copy.').first().waitFor();
-  assert.equal(new URL(page.url()).hash,'#application-file');
+  await replace.click();
+  await page.waitForURL(url=>url.pathname==='/onboarding/documents'&&url.hash==='#application-file');
+  await page.getByLabel('Upload action').waitFor();await page.getByText('Supply the signed copy.').first().waitFor();
   assert.equal(await page.getByLabel('Upload action').locator('option:checked').textContent(),'Replace certificate.pdf');
   await page.getByLabel('Upload action').selectOption({label:'Replace certificate.pdf'});
   await page.locator('input[type=file]').setInputFiles(pdf('signed.pdf'));

@@ -208,7 +208,14 @@ function ApplicationPanel({app,page,busy,run,refresh,notify}:PanelProps){
 function DocumentForm({files,missing,busy,send,run,query}:{query?:Item;files:Item[];missing:string[];busy:boolean;send:(d:FormData,replace:string)=>Promise<void>;run:PanelProps['run']}){
   const {lang,t}=useRegistrationLanguage();
   const [replace,setReplace]=useState(files.find(f=>f.decision==='replace')?.id||'');
-  return <form id="application-file" tabIndex={-1} className="form-grid" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const d=new FormData(form);const button=(e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;if(button?.value==='yes')d.set('submitReview','yes');void run(async()=>{await send(d,replace);form.reset();setReplace('');});}}>
+  const formRef=useRef<HTMLFormElement>(null);
+  useEffect(()=>{
+    if(location.hash==='#application-file'){
+      formRef.current?.focus({preventScroll:true});
+      formRef.current?.scrollIntoView({block:'start'});
+    }
+  },[]);
+  return <form ref={formRef} id="application-file" tabIndex={-1} className="form-grid" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const d=new FormData(form);const button=(e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;if(button?.value==='yes')d.set('submitReview','yes');void run(async()=>{await send(d,replace);form.reset();setReplace('');});}}>
     <label className="field"><span>{t("Upload action")}</span><select value={replace} onChange={e=>setReplace(e.target.value)}><option value="">{t("Add another document")}</option>{files.map(f=><option key={f.id} value={f.id}>{t("Replace")} {f.filename}</option>)}</select></label>
     {!!missing.length&&<p className="notice full">{t("Still required:")} {missing.join(', ')}</p>}
     {!replace&&<label className="field"><span>{t("Document description")}</span><input name="label" list="missing-documents" defaultValue={missing[0]} maxLength={100} required/><datalist id="missing-documents">{missing.map(label=><option key={label}>{label}</option>)}</datalist></label>}
