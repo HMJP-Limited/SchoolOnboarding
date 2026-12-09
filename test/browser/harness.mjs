@@ -19,7 +19,7 @@ async function port(){
   await new Promise(resolve=>s.close(resolve));return new URL(url).port;
 }
 
-// A loopback-only issuer for the four fixture identities. Exercise the portal's
+// A loopback-only issuer for the synthetic school and staff identities. Exercise the portal's
 // authorization-code callback, PKCE, signature verification and invite binding.
 async function localIdentity(origin){
   const {publicKey,privateKey}=await generateKeyPair('RS256');
@@ -31,7 +31,7 @@ async function localIdentity(origin){
       if(url.pathname.endsWith('/certs'))return res.end(JSON.stringify({keys:[jwk]}));
       if(url.pathname.endsWith('/auth')){
         const email=p.get('login_hint');
-        if(p.get('redirect_uri')!==origin+'/api/auth/callback'||!/^journey-(gh|ng)-(higher|k12|staff)@example\.test$/.test(email))throw Error();
+        if(p.get('redirect_uri')!==origin+'/api/auth/callback'||!/^journey-([a-z]{2})-(higher|k12|staff)@example\.test$/.test(email))throw Error();
         const broker=p.get('kc_idp_hint')||undefined;
         if(broker&&!['google','microsoft'].includes(broker))throw Error();
         const code=randomUUID();codes.set(code,{email,broker,nonce:p.get('nonce'),challenge:p.get('code_challenge')});

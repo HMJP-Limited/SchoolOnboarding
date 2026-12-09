@@ -52,7 +52,7 @@ export function AdmissionGate({market,record,resume,initialCode,onResume,storage
       })}>{t("Check payment status")}</button>}</>:
       <>{policy.mode==='paused'&&<p>{t("New registrations are paused. Use a valid existing invitation or your private resume link.")}</p>}{!redeeming&&!['invite','paused'].includes(policy.mode)&&<><label className="field">{t("Institution name")}<input value={institution} onChange={e=>setInstitution(e.target.value)}/></label>
         <label className="field">{t("Institution work email")}<input type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>
-        <button type="button" className="button secondary" disabled={busy||!email||!institution.trim()} onClick={()=>void run(async()=>{
+        <button type="button" className="button primary" disabled={busy||!email||!institution.trim()} onClick={()=>void run(async()=>{
           await api('/v1/admission/request',{country:market.code,institution,email,locale:lang,captchaToken:security.token});
           if(policy.mode==='request')onRequested(email);else setMessage('If eligible, your registration invitation will arrive by email.');
         })}>{t(policy.mode==='request'?'Request registration access':'Email my invitation')}</button></>}

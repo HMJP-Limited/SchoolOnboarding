@@ -1,5 +1,5 @@
 import {verifyDesignSystem} from './astryx.mjs';
-import {verifyUsability} from './ui-review.mjs';
+import {verifyReflow,verifyUsability} from './ui-review.mjs';
 import {verifySkeletons} from './skeleton-loading.mjs';
 import {deliverReferenceHandoff} from './reference-handoff.mjs';
 import assert from 'node:assert/strict';
@@ -30,12 +30,14 @@ async function configure(operator,origin,country,sector){
   const placement=await api(origin,operator,'/hosting/placements/'+country,{educationSector:sector,regionId:'demo-region',
     label:country+' '+sector,portalUrl:'https://'+sector+'.example.test',confirmSwitch:true});
   const {token}=await api(origin,operator,'/integration-ops/deployments/'+placement.id+'/credentials',{
-    label:'Journey reference consumer',scopes:['tenant:read','readiness:write'],expiresInDays:1});
+    label:'Journey reference consumer',scopes:['tenant:read','readiness:write','events:write'],expiresInDays:1});
   return {question,token,deployment:placement.id};
 }
-async function register(page,operator,origin,country,sector,question){
+const dial={GH:'233',NG:'234',KE:'254',ZA:'27',CM:'237',SL:'232',LR:'231',GM:'220',MW:'265'};
+async function register(page,operator,origin,market,sector,question){
+  const country=market.code;
   const name='Journey '+country+' '+sector, email='journey-'+country.toLowerCase()+'-'+sector+'@example.test';
-  await page.goto(origin+'/apply');await page.getByText(country==='GH'?'Ghana':'Nigeria',{exact:true}).click();
+  await page.goto(origin+'/apply');await page.getByText(market.name,{exact:true}).click();
   const {code:invitation}=await api(origin,operator,'/admissions/invite',{country,institution:name+' Ltd',email});
   await page.getByRole('button',{name:'I have an invitation code'}).click();
   await page.getByLabel('Registration code').fill(invitation);
@@ -43,30 +45,60 @@ async function register(page,operator,origin,country,sector,question){
   await page.getByText('Registration cleared for '+name+' Ltd.').waitFor();
   await next(page);
   for(const [field,value] of Object.entries({name,city:'Test city',address:'1 School Road',contactName:'Registrar',
-    phone:(country==='GH'?'+23320123450':'+23480123450')+(sector==='higher'?'3':'4'),enrolment:'200'})){
+    phone:('+'+dial[country]+'20123450')+(sector==='higher'?'3':'4'),enrolment:'200'})){
     await page.locator('input[name="'+field+'"]').fill(value);
   }
   const parents=page.locator('[name=regionCode]'),children=page.locator('[name=districtCode]');
-  await parents.selectOption(country==='GH'?'OT':'FC');await children.selectOption(country==='GH'?'GH-D261':'NGA.015.002');
-  await parents.selectOption(country==='GH'?'AA':'LA');
-  assert.equal(await children.inputValue(),'');
-  await page.locator('[name=districtCode]').selectOption(country==='GH'?'GH-D104':'NGA.025.014');
+  const geography='/geography/'+country;
+  const regions=await api(origin,operator,geography);
+  const [first,second]=country==='GH'?['OT','AA']:country==='NG'?['FC','LA']:regions.slice(0,2).map(r=>r.code);
+  await parents.selectOption(first);
+  const prior=await api(origin,operator,geography+'/'+first);
+  await children.selectOption(prior[0].code);
+  await parents.selectOption(second);assert.equal(await children.inputValue(),'');
+  const districts=await api(origin,operator,geography+'/'+second);
+  const district=country==='GH'?'GH-D104':country==='NG'?'NGA.025.014':districts[0].code;
+  await children.selectOption(district);
+  assert.deepEqual(await children.locator('option').evaluateAll(opts=>opts.map(o=>o.value).filter(Boolean)),districts.map(d=>d.code));
   await page.getByLabel('Education system *').selectOption(sector);
   await page.getByLabel('Institution type *').selectOption(sector==='higher'?'University':country==='NG'?'Science academy':'Primary school');
   await page.getByLabel(question).fill('National registrar');
   await next(page);await page.getByRole('checkbox',{name:'SIS',exact:true}).check();await next(page);
-  await page.getByLabel('Registration certificate').setInputFiles(pdf('certificate.pdf'));
+  const certificate=pdf('certificate.pdf'),interrupt=country==='GH'&&sector==='k12';
+  if(interrupt){
+    certificate.buffer=Buffer.concat([certificate.buffer,Buffer.alloc(90000,32)]);
+    await page.getByRole('button',{name:'Save draft'}).click();
+    await page.getByRole('button',{name:'Submit application',exact:true}).waitFor();
+    let failOnce=true;
+    await page.route('**/api/v1/admission/upload',async route=>{
+      if(failOnce&&route.request().postDataJSON().offset>0){failOnce=false;return route.abort();}
+      return route.continue();
+    });
+  }
+  await page.getByLabel('Registration certificate').setInputFiles(certificate);
   await page.getByLabel(/authorized to apply/).check();await page.getByRole('button',{name:'Submit application'}).click();
+  if(interrupt){
+    await page.getByText(/Select the same file to resume/).waitFor();
+    await page.reload();
+    await next(page);await next(page);await next(page);
+    await page.getByText(/Select the same file to resume/).waitFor();
+    await page.getByLabel('Registration certificate').setInputFiles(certificate);
+    await page.getByLabel(/authorized to apply/).check();
+    const resumed=page.waitForRequest(r=>r.url().endsWith('/admission/upload')&&r.method()==='POST');
+    await page.getByRole('button',{name:'Submit application'}).click();
+    assert.equal((await resumed).postDataJSON().offset,65536);
+  }
   await page.getByRole('link',{name:'Verify demo application'}).click();
   await page.getByRole('button',{name:'Verify school email'}).click();await page.getByRole('link',{name:'Open my application'}).click();
-  await page.getByRole('link',{name:'Open verification'}).click();
+  if(interrupt)await verifyReflow(page,origin+'/onboarding',{en:'Application overview',fr:'Vue d’ensemble de la demande'});
+  await page.getByRole('link',{name:'Verify mobile number'}).click();
   const key=new URL(page.url()).searchParams.get('application');assert.ok(key);
   await api(origin,page,'/dashboard',undefined,403);
   await api(origin,page,'/mcp-access',undefined,403);
   await page.getByRole('button',{name:'Send SMS code'}).click();
   const code=(await page.getByText(/Demo SMS code/).innerText()).match(/\d{6}/)[0];
   await page.locator('input[name=code]').fill(code);await page.getByRole('button',{name:'Verify number'}).click();
-  await page.getByText('Mobile number verified.').waitFor();return key;
+  await page.getByText('Mobile number verified.').waitFor();return {key,region:second,district};
 }
 async function review(page,operator,origin,id){
   const cases=await api(origin,operator,'/admissions/queue');
@@ -78,7 +110,11 @@ async function review(page,operator,origin,id){
   await operator.getByRole('combobox',{name:/Decision/}).selectOption('replace',{timeout:6000}).catch(async e=>{throw Error((await operator.locator('main').innerText())+' · '+e.message);});
   await operator.getByLabel(/Review note/).fill('Supply the signed copy.');
   await operator.getByRole('button',{name:'Save decision'}).click();await operator.getByText('Document decision saved.').waitFor();
-  await page.goto(origin+'/onboarding/documents?application='+id);
+  await page.goto(origin+'/onboarding?application='+id);
+  const replace=page.getByRole('link',{name:'Replace document'});
+  await replace.click();await page.getByText('Supply the signed copy.').first().waitFor();
+  assert.equal(new URL(page.url()).hash,'#application-file');
+  assert.equal(await page.getByLabel('Upload action').locator('option:checked').textContent(),'Replace certificate.pdf');
   await page.getByLabel('Upload action').selectOption({label:'Replace certificate.pdf'});
   await page.locator('input[type=file]').setInputFiles(pdf('signed.pdf'));
   await page.getByLabel('Explanation (optional)').fill('The signed copy is attached.');
@@ -87,6 +123,7 @@ async function review(page,operator,origin,id){
   const correction=(await sending).postDataJSON();
   await page.getByText('Your application is back in review.',{exact:true}).waitFor();
   await page.getByRole('link',{name:'signed.pdf'}).waitFor();
+  assert.ok(await page.getByText(/^Received ·/).count()>0);
   await api(origin,page,'/applicant/'+id+'/documents',correction);
   await api(origin,page,'/applicant/'+id+'/documents',{...correction,filename:'different.pdf'},409);
   const updated=await api(origin,page,'/applicant/'+id);
@@ -127,6 +164,10 @@ await withPortal(async(browser,origin,mcpToken,receipt)=>{
     const {tools}=await client.listTools();
     featureCount=tools.length+(await client.listResources()).resources.length;
     assert.ok(tools.length>100);
+    const preview=await client.callTool({name:'preview_hosting_placement',arguments:{country:'GH',body:{educationSector:'higher',regionId:'demo-region',label:'Preview college destination',portalUrl:'https://preview.example.test'}}});
+    assert.ok(!preview.isError,JSON.stringify(preview.content));
+    assert.equal(JSON.parse(preview.content[0].text).sector,'higher');
+    assert.equal(tools.find(t=>t.name==='preview_hosting_placement').annotations.readOnlyHint,true);
     const denied=await client.callTool({name:'set_admission_policy',arguments:{body:{scope:'global',policy:null,revision:0}}});
     assert.equal(denied.isError,true);
     assert.match(denied.content[0].text,/schoolops.manage/);
@@ -239,8 +280,8 @@ await withPortal(async(browser,origin,mcpToken,receipt)=>{
   await operator.getByRole('heading',{name:'Admission journey school'}).waitFor();
   await operator.getByRole('link',{name:'Registration requests'}).click();
   assert.equal(await operator.getByLabel('Invitation country').inputValue(),'GH');
-  await operator.getByRole('row').filter({hasText:'Admission journey school'}).getByRole('button',{name:'approve',exact:true}).click();
-  await operator.getByRole('button',{name:'Confirm approve'}).click();
+  await operator.getByRole('row').filter({hasText:'Admission journey school'}).getByRole('button',{name:'Approve access request',exact:true}).click();
+  await operator.getByRole('button',{name:'Confirm approve access request'}).click();
   const issued=operator.getByText(/Invitation emailed/);
   await issued.waitFor();
   const invite=(await issued.innerText()).match(/[0-9A-F]{4}(?:-[0-9A-F]{4}){7}/)[0];
@@ -389,71 +430,89 @@ await withPortal(async(browser,origin,mcpToken,receipt)=>{
     operator.getByRole('button',{name:'Save country'}).click()]);
   assert.ok((await api(origin,operator,'/markets')).some(c=>c.code==='KE'));
   const tenants=[];
-  for(const country of ['GH','NG'])for(const sector of ['k12','higher']){
-    await operator.goto(origin+'/settings/school-registry');
-    const format=country==='GH'?(sector==='k12'?'uuid':'random8'):(sector==='k12'?'locationType':'countryYear');
-    const picker=operator.getByLabel('Format for new approvals');await picker.waitFor();
-    if(await picker.inputValue()!==format){
-      await picker.selectOption(format);await operator.getByRole('button',{name:'Save ID format'}).click();
-      await operator.getByText('School ID format saved.').waitFor();
+  const enabled=await api(origin,operator,'/markets');
+  assert.equal(enabled.length,9);
+  for(const market of enabled){
+    const country=market.code;
+    const settings=await api(origin,operator,'/countries/'+country);
+    const account=await api(origin,operator,'/payment-routing/accounts',{country,name:'Rehearsal '+country,provider:'flutterwave',mode:'test',enabled:true});
+    for(const currency of settings.market.config.currencies){
+      const rule=await api(origin,operator,'/payment-routing/rules',{country,currency,accountId:account.id,mode:'test',method:'card',priority:90,enabled:true});
+      assert.equal(rule.account_id,account.id);assert.equal(rule.country,country);assert.equal(rule.currency,currency);
+      const trial=await api(origin,operator,'/payment-routing/rules/'+rule.id+'/test',{email:'sandbox@example.test'});
+      assert.equal(trial.simulated,true);
     }
-    if(country==='NG'&&sector==='k12'){
-      await operator.getByRole('button',{name:'Add institution type'}).click();
-      await operator.getByLabel('Permanent code').fill('SCI');await operator.getByLabel('Display name').fill('Science academy');
-      await operator.getByLabel('Basic and secondary (K–12)',{exact:true}).check();
-      await operator.getByRole('button',{name:'Save institution type'}).click();await operator.getByText('Institution type saved.').waitFor();
+    for(const sector of market.sectors){
+      await operator.goto(origin+'/settings/school-registry');
+      const format=country==='GH'?(sector==='k12'?'uuid':'random8'):country==='NG'?(sector==='k12'?'locationType':'countryYear'):'random8';
+      const picker=operator.getByLabel('Format for new approvals');await picker.waitFor();
+      if(await picker.inputValue()!==format){
+        await picker.selectOption(format);await operator.getByRole('button',{name:'Save ID format'}).click();
+        await operator.getByText('School ID format saved.').waitFor();
+      }
+      if(country==='NG'&&sector==='k12'){
+        await operator.getByRole('button',{name:'Add institution type'}).click();
+        await operator.getByLabel('Permanent code').fill('SCI');await operator.getByLabel('Display name').fill('Science academy');
+        await operator.getByLabel('Basic and secondary (K–12)',{exact:true}).check();
+        await operator.getByRole('button',{name:'Save institution type'}).click();await operator.getByText('Institution type saved.').waitFor();
+      }
+      const config=await configure(operator,origin,country,sector);
+      const context=await browser.newContext({viewport:{width:sector==='k12'?390:1280,height:850},hasTouch:sector==='k12'});const page=await context.newPage();
+      const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
+      const {key:id,region,district}=await register(page,operator,origin,market,sector,config.question);
+      const tenant=await review(page,operator,origin,id);assert.ok(tenant);
+      await ownerLogin(page,operator,origin,id,tenant);
+      if(country==='GH'&&sector==='k12'){
+        const logo={name:'mark.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X+MYAAAAASUVORK5CYII=','base64')};
+        await page.goto(origin+'/schools/'+tenant+'/identity');
+        await page.getByLabel('General enquiries email').fill('office@school.example');
+        await page.getByRole('button',{name:'Save contact information'}).click();
+        await page.getByText('Contact information saved.').waitFor();
+        const upload=page.getByLabel('Upload Horizontal logo for dark backgrounds');
+        const slot='horizontalDark';
+        await upload.setInputFiles(logo);await page.getByText('School logo saved.').waitFor();
+        const snapshot=()=>api(origin,operator,'/sms/'+tenant+'/snapshot',undefined,200,config.token);
+        const first=(await snapshot()).identity;assert.equal(first.contacts.email,'office@school.example');
+        assert.equal((await page.request.get(origin+first.logos[slot])).status(),200);
+        const saved=page.waitForResponse(r=>r.url().endsWith('/logos')&&r.request().method()==='POST');
+        await upload.setInputFiles(logo);await saved;
+        const second=(await snapshot()).identity;assert.notEqual(first.logos[slot],second.logos[slot]);
+        assert.equal((await page.request.get(origin+first.logos[slot])).status(),404);
+        await page.getByRole('button',{name:'Remove horizontal logo for dark backgrounds'}).click();await page.getByText('School logo removed.').waitFor();
+        assert.equal((await snapshot()).identity.logos[slot],undefined);
+      }
+      const path='/sms/'+tenant;
+      const state=await api(origin,operator,path+'/snapshot',undefined,200,config.token);
+      if(format==='uuid')assert.equal(state.schoolCode,tenant);
+      if(format==='random8')assert.match(state.schoolCode,/^[1-9][0-9]{7}$/);
+      if(format==='locationType')assert.match(state.schoolCode,/^NG-LA-SCI-\d{6}$/);
+      if(format==='countryYear')assert.match(state.schoolCode,/^NG-\d{4}-\d{6}$/);
+      assert.equal(state.regionCode,region);assert.equal(state.districtCode,district);
+      assert.equal(state.country,country);assert.equal(state.educationSector,sector);assert.equal(state.deploymentId,config.deployment);
+      for(const prior of tenants){
+        await api(origin,page,'/tenants/'+prior.tenant+'/documents',undefined,403);
+        await api(origin,operator,path+'/snapshot',undefined,403,prior.token);
+      }
+      await api(origin,operator,'/tenants/'+tenant+'/approvals',{kind:'trial',days:7,reason:'Synthetic trial'});
+      await deliverReferenceHandoff(origin,state,config.token);
+      const access=()=>api(origin,operator,path+'/access-check',{module:'SIS'},200,config.token);
+      assert.equal((await access()).allowed,true);
+      const event={version:1,eventId:crypto.randomUUID(),module:'SIS',kind:'sign_in',summary:'Synthetic authenticated session',occurredAt:new Date().toISOString()};
+      assert.equal((await api(origin,operator,path+'/events',event,200,config.token)).applied,true);
+      assert.equal((await api(origin,operator,path+'/events',event,200,config.token)).applied,false);
+      await api(origin,operator,'/tenants/'+tenant+'/approvals',{kind:'suspend',reason:'Synthetic suspension'});
+      assert.equal((await access()).allowed,false);assert.deepEqual(errors,[]);
+      tenants.push({tenant,token:config.token});await context.close();
+      console.log(country+' '+sector+' passed registration, verification, document review, owner login, renewal, routing and suspension');
     }
-    const config=await configure(operator,origin,country,sector);
-    const context=await browser.newContext({viewport:{width:sector==='k12'?390:1280,height:850}});const page=await context.newPage();
-    const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
-    const id=await register(page,operator,origin,country,sector,config.question);
-    const tenant=await review(page,operator,origin,id);assert.ok(tenant);
-    await ownerLogin(page,operator,origin,id,tenant);
-    if(country==='GH'&&sector==='k12'){
-      const logo={name:'mark.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X+MYAAAAASUVORK5CYII=','base64')};
-      await page.goto(origin+'/schools/'+tenant+'/identity');
-      await page.getByLabel('General enquiries email').fill('office@school.example');
-      await page.getByRole('button',{name:'Save contact information'}).click();
-      await page.getByText('Contact information saved.').waitFor();
-      const upload=page.getByLabel('Upload Horizontal logo for dark backgrounds');
-      const slot='horizontalDark';
-      await upload.setInputFiles(logo);await page.getByText('School logo saved.').waitFor();
-      const snapshot=()=>api(origin,operator,'/sms/'+tenant+'/snapshot',undefined,200,config.token);
-      const first=(await snapshot()).identity;assert.equal(first.contacts.email,'office@school.example');
-      assert.equal((await page.request.get(origin+first.logos[slot])).status(),200);
-      const saved=page.waitForResponse(r=>r.url().endsWith('/logos')&&r.request().method()==='POST');
-      await upload.setInputFiles(logo);await saved;
-      const second=(await snapshot()).identity;assert.notEqual(first.logos[slot],second.logos[slot]);
-      assert.equal((await page.request.get(origin+first.logos[slot])).status(),404);
-      await page.getByRole('button',{name:'Remove horizontal logo for dark backgrounds'}).click();await page.getByText('School logo removed.').waitFor();
-      assert.equal((await snapshot()).identity.logos[slot],undefined);
-    }
-    const path='/sms/'+tenant;
-    const state=await api(origin,operator,path+'/snapshot',undefined,200,config.token);
-    if(format==='uuid')assert.equal(state.schoolCode,tenant);
-    if(format==='random8')assert.match(state.schoolCode,/^[1-9][0-9]{7}$/);
-    if(format==='locationType')assert.match(state.schoolCode,/^NG-LA-SCI-\d{6}$/);
-    if(format==='countryYear')assert.match(state.schoolCode,/^NG-\d{4}-\d{6}$/);
-    assert.equal(state.regionCode,country==='GH'?'AA':'LA');
-    assert.equal(state.country,country);assert.equal(state.educationSector,sector);assert.equal(state.deploymentId,config.deployment);
-    for(const prior of tenants){
-      await api(origin,page,'/tenants/'+prior.tenant+'/documents',undefined,403);
-      await api(origin,operator,path+'/snapshot',undefined,403,prior.token);
-    }
-    await api(origin,operator,'/tenants/'+tenant+'/approvals',{kind:'trial',days:7,reason:'Synthetic trial'});
-    await deliverReferenceHandoff(origin,state,config.token);
-    const access=()=>api(origin,operator,path+'/access-check',{module:'SIS'},200,config.token);
-    assert.equal((await access()).allowed,true);
-    await api(origin,operator,'/tenants/'+tenant+'/approvals',{kind:'suspend',reason:'Synthetic suspension'});
-    assert.equal((await access()).allowed,false);assert.deepEqual(errors,[]);
-    tenants.push({tenant,token:config.token});await context.close();
-    console.log(country+' '+sector+' passed registration, verification, document review, owner login, renewal, routing and suspension');
   }
   const progress=await api(origin,operator,'/reports?country=GH');
   assert.ok(progress.registrationFunnel.every(row=>row.country==='GH'));
   for(const sector of ['k12','higher']){
+    const cases=await api(origin,operator,'/reports/registration-cases?country=GH&sector='+sector+'&stage=sis_login');
+    assert.ok(cases.items.some(c=>c.country==='GH'&&c.sector===sector&&c.institution.startsWith('Journey GH')));
     const row=progress.registrationFunnel.find(item=>item.sector===sector);
-    assert.ok(row&&row.approved>=1&&row.verified>=1&&row.evidence>=1&&row.submitted>=1,sector+' registration milestones');
+    assert.ok(row&&row.approved>=1&&row.verified>=1&&row.phone>=1&&row.sis_login>=1&&row.signin_minutes!==null&&row.evidence>=1&&row.submitted>=1,sector+' registration milestones');
   }
   await operator.goto(origin+'/reports/geography');
   await operator.getByLabel('Report country',{exact:true}).selectOption('GH');

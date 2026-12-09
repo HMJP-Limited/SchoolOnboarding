@@ -1,4 +1,5 @@
 'use client';
+import {uploadChunks} from './document-upload';
 import {Skeleton} from './skeleton';
 import Link from './workspace-link';
 import {queueQuery} from './admission-navigation';
@@ -26,21 +27,6 @@ const handoffLabels:Record<string,[string,string]>={awaiting_route:['Waiting for
 export function LaunchStatus({record,fr=false,school}:{record:Item;fr?:boolean;school?:string}){
   const t=language(fr);
   return <section className="card padded"><h2>{school?school+' · ':''}{t('School platform','Plateforme scolaire')}</h2><strong>{handoffLabels[record.state]?.[fr?1:0]||record.state}</strong><p>{record.country} · {record.sector==='higher'?t('Higher education','Enseignement supérieur'):t('K–12','Primaire et secondaire')}{record.region&&' · '+record.region}</p>{['awaiting_route','awaiting_entitlement','provisioning','failed'].includes(record.state)&&<p>{t('SchoolOps is preparing your SIS access. Your school can continue its implementation checklist.','SchoolOps prépare votre accès au SIS. Vous pouvez poursuivre les étapes de mise en service.')}</p>}{record.state==='awaiting_activation'&&<p>{t('SchoolOps will enable launch when your school account is active. Check agreements and billing for outstanding steps.','SchoolOps ouvrira le SIS après activation du compte. Consultez les accords et la facturation.')}</p>}{record.launch&&<a className="button primary" href={record.launch}>{t('Open SIS','Ouvrir le SIS')}</a>}</section>;
-}
-export async function uploadChunks(file:File,label:string,current:Item|undefined,send:(body:Item)=>Promise<Item>,progress:(n:number)=>void){
-  if(!file.size||file.size>2097152)throw new Error('Maximum 2 MB / 2 Mo maximum.');
-  const bytes=await file.arrayBuffer(),checksum=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
-  let offset=current?.checksum===checksum?Number(current.received):0;
-  if(offset===file.size&&current?.clean)return current.id;
-  let id=current?.id;
-  while(offset<file.size){
-    const slice=new Uint8Array(bytes.slice(offset,offset+65536));
-    let binary='';for(const value of slice)binary+=String.fromCharCode(value);
-    const result=await send({label,filename:file.name,mime:file.type,size:file.size,checksum,offset,chunk:btoa(binary)});
-    if(result.received<=offset)throw new Error('Upload interrupted / Transfert interrompu.');
-    id=result.id;offset=result.received;progress(Math.round(100*offset/file.size));
-  }
-  return id as string;
 }
 function Form({children,submit,button,busy}:{children:React.ReactNode;submit:(data:Item)=>void;button:string;busy:boolean}){
   return <form className="admin-stack" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();submit(Object.fromEntries(new FormData(e.currentTarget)));}}>{children}<button className="button primary" disabled={busy}>{button}</button></form>;
@@ -113,13 +99,32 @@ export function RegistrationWorkspace({page}:{page:string}){
 
 export function RegistrationReview({caseId,owner,market}:{caseId:string;owner:boolean;market:string}){
   const [r,set]=useState<Item>(),[error,setError]=useState(''),[notice,notify]=useState(''),[busy,setBusy]=useState(false);
-  const back='/applications/admissions'+queueQuery(useSearchParams());
+  const filters=useSearchParams();
+  const back='/applications/admissions'+queueQuery(filters);
+  const [nextCase,setNextCase]=useState('');
+  useEffect(()=>{
+    let active=true;setNextCase('');
+    const params=new URLSearchParams();
+    for(const key of ['state','q','offset','view']){const value=filters.get(key);if(value)params.set(key,value);}
+    const country=market||filters.get('queueCountry');if(country)params.set('country',country);
+    api<Item[]>('/v1/admissions/queue?'+params).then(rows=>{
+      if(!active)return;
+      const index=rows.findIndex(row=>row.id===caseId);
+      const next=index<0?undefined:rows.slice(index+1).find(row=>row.dossier);
+      if(next){
+        const url=new URL(back,location.origin);
+        if(rows.indexOf(next)===50)url.searchParams.set('offset',String(Number(params.get('offset')||0)+50));
+        setNextCase(url.pathname+'/'+encodeURIComponent(next.id)+url.search);
+      }
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[caseId,market,back,filters]);
   const path='/v1/registrations/'+caseId;
   async function load(){set(await api(path));}
   useEffect(()=>{load().catch(e=>setError(e.message));},[caseId]);
   async function save(action:string,v:Item){setBusy(true);setError('');notify('');try{await api(path+'/'+action,v);await load();notify('Saved.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   if(r&&market&&r.country!==market)return <section className="card padded"><h1>Registration review</h1><p>This case belongs to {r.country}. Your current country is {market}.</p><Link href={back}>Registration requests</Link></section>;
-  return <div className="admin-stack"><Link href={back}>Registration requests</Link><h1>{r?.institution||'Registration review'}</h1>{error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  return <div className="admin-stack"><div className="inline-tools"><Link href={back}>Registration requests</Link>{nextCase&&<Link className="button secondary small" href={nextCase}>Next case</Link>}</div><h1>{r?.institution||'Registration review'}</h1>{error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {!r&&!error&&<Skeleton kind="detail" label="Loading registration review…"/>}{r&&<><section className="card padded"><h2>Review assignment</h2><p>{r.country} · {r.state} · Email {r.verified?'confirmed':'pending'}</p><Form busy={busy} button="Set reviewer and deadline" submit={v=>void save('assign',v)}><Field name="assignee" type="email" label="Reviewer email" initial={r.assignee}/><Field name="deadline" label="Review deadline" type="date" initial={r.due.slice(0,10)}/></Form></section>
     <section className="card padded"><h2>Institution and representative verification</h2>{r.evidence&&<p>{r.evidence.reviewer} · {new Date(r.evidence.at).toLocaleString()} · {r.evidence.finding}</p>}
       <Form busy={busy} button="Record independent check" submit={v=>void save('verify',v)}><Field name="authority" label="Issuing authority" initial={r.authority}/><Field name="number" label="Official registry number" initial={r.number}/><Field name="source" label="Official source URL or reference" initial={r.evidence?.source}/>
@@ -127,6 +132,7 @@ export function RegistrationReview({caseId,owner,market}:{caseId:string;owner:bo
         <Field name="contact" label="Independently obtained representative contact" initial={r.evidence?.contact}/><Field name="finding" label="Evidence of the representative’s authority" initial={r.evidence?.finding}/></Form>
       {!!r.matches.length&&<><h3>Possible existing schools</h3>{r.matches.map((s:Item)=><p key={s.id}>{s.name} · {s.school_code} <button className="button secondary" disabled={busy||!r.reviewed} onClick={()=>void save('claim',{tenantId:s.id})}>Refer claim to registered owner</button></p>)}</>}</section>
     <section className="card padded"><h2>Submitted evidence</h2>{r.files.length?r.files.map((f:Item)=><p key={f.id}>{f.label} · {f.clean?<a href={'/api'+path+'/files/'+f.id}>{f.filename}</a>:'Upload in progress'}</p>):<p>No evidence files received.</p>}</section>
+    {r.applicationId&&<section className="card padded"><h2>Application corrections</h2>{r.applicationMessages.map((m:Item,i:number)=><p key={i}><strong>{m.sender==='reviewer'?'Review team':'School'}</strong> · {m.body}</p>)}{r.applicationFiles.filter((file:Item)=>file.replaces_id).map((file:Item)=>{const original=r.applicationFiles.find((old:Item)=>old.id===file.replaces_id);return <p key={file.id}>{original?.document_label} · {original?.reason} → {file.filename}</p>;})}<Link href={'/applications/'+r.applicationId+'/documents'}>Review application documents</Link></section>}
     <section className="card padded"><h2>Correspondence</h2>{r.messages.map((m:Item)=><p key={m.created_at+m.sender}><strong>{m.sender}</strong> · {m.body}</p>)}<Form busy={busy} button="Send to school" submit={v=>void save('message',v)}><label className="field">Message in the school’s language ({r.locale})<textarea required name="message" maxLength={3000}/></label></Form></section>
     {owner&&<section className="card padded"><h2>Retention hold</h2><Form busy={busy} button="Save hold" submit={v=>void save('hold',v)}><Field name="reason" required={false} label="Reason for hold (clear to release)" initial={r.hold}/></Form></section>}
     {r.receipt&&<AcceptanceReceipt record={r.receipt}/>}</>}

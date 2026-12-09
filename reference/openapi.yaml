@@ -253,7 +253,7 @@ components:
               version: {const: 1}
               eventId: {type: string, format: uuid}
               module: {$ref: '#/components/schemas/Module'}
-              kind: {type: string, enum: [activity, incident.opened, incident.resolved]}
+              kind: {type: string, enum: [activity, incident.opened, incident.resolved, sign_in], description: "Use sign_in only for a completed SIS sign-in, with no personal identifiers."}
               summary: {type: string, minLength: 1, maxLength: 500}
               occurredAt: {type: string, format: date-time}
     Count:

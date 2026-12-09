@@ -5,7 +5,7 @@ import {type Actor} from './policy';
 import {key,market,note,ops,requireMarket,schoolAdmins,sector,service} from './management-access';
 import {workQueue,workFilters,taskDetails,taskUpdate,updateTask} from './work-queue';
 import {packageDirectory,packageImpact,packageInput,publishPackage} from './packages';
-import {addRecovery,closeRecovery,setLaunchScope,launchAction,launchReadiness,recoveryInput,renewalDesk} from './market-management';
+import {addRecovery,closeRecovery,setLaunchScope,launchAction,launchReadiness,recordRehearsal,rehearsalInput,recoveryInput,renewalDesk} from './market-management';
 import {finishStep,implementation,implementationTemplate,permissionAction,permissions,saveTemplate,successAccount,successChange,templateInput} from './school-management';
 export async function management(store:Store,user:Actor,method:string,section:string,record:string|undefined,action:string|undefined,params:URLSearchParams,body:unknown){
   const country=market.optional().parse(params.get('country')||undefined);
@@ -33,6 +33,7 @@ export async function management(store:Store,user:Actor,method:string,section:st
     if(section==='renewals'&&record&&action==='close')return closeRecovery(store,user,record);
     if(section==='packages'&&record==='preview')return packageImpact(store,user,packageInput.parse(body));
     if(section==='packages'&&record==='publish')return publishPackage(store,user,packageInput.parse(body),z.object({confirmation:key}).parse(body).confirmation);
+    if(section==='launch'&&record&&action==='rehearsal')return recordRehearsal(store,user,market.parse(record),rehearsalInput.parse(body));
     if(section==='launch'&&record&&action==='scope')return setLaunchScope(store,user,market.parse(record),z.object({sectors:z.array(sector).min(1).max(2)}).parse(body).sectors);
     if(section==='launch'&&record&&action)return launchAction(store,user,market.parse(record),action,z.object({item:key.optional()}).parse(body).item);
     if(section==='templates')return saveTemplate(store,user,templateInput.parse(body));

@@ -62,7 +62,7 @@ export function createAdministrationMcp(store:Store,actor:Awaited<ReturnType<typ
   const run=(name:keyof typeof mcpTools,country:string|undefined,action:()=>Promise<unknown>)=>execute(name,mcpTools[name].scope,country,action);
   for(const flow of workflows){
     server.registerTool(flow.name,{description:workflowDetail(flow.name,flow.label)+' Required scope '+flow.scope+'. Operator roles '+flow.roles.join(', ')+'. Country and record permissions apply.',
-      inputSchema:flow.input,annotations:{readOnlyHint:flow.method==='GET',destructiveHint:flow.method!=='GET'}},
+      inputSchema:flow.input,annotations:{readOnlyHint:flow.scope==='schoolops.read',destructiveHint:flow.scope!=='schoolops.read'}},
       input=>execute(flow.name,flow.scope,typeof input.country==='string'?input.country:undefined,async()=>{
         const memberships=actor.memberships.filter(m=>!m.tenant_id&&flow.roles.some(role=>role===m.role));
         if(!memberships.length)throw new ForbiddenException('This workflow requires a different operator role.');

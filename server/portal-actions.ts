@@ -3,7 +3,7 @@ import {assignTicket,assignmentInput} from './ticket-team';
 import {webhookDesk,endpointFilter,createEndpoint,newEndpoint,changeEndpoint} from './webhooks';
 import {operatorCase} from './registration';
 import {registrationMetrics} from './registration-lifecycle';
-import {admissionIdentity,admissionQueue,decideAdmission,decisionInput,issueAdmission,policyDesk,queueFilter,savePolicy,savePolicyInput} from './admission';
+import {admissionIdentity,admissionQueue,decideAdmission,decisionInput,issueAdmission,policyDesk,queueFilter,reviewerViewInput,reviewerViews,savePolicy,savePolicyInput} from './admission';
 import {operatorPaymentCheck,recordAdmissionRefund} from './admission-payments';
 import type {Actor} from './policy';
 import {captchaInput, configureCaptcha, captchaSettings} from './captcha';
@@ -26,6 +26,7 @@ import {audit, changed} from './events';
 import {checkout, interswitchForm, reconcile, routeSchema, saveRoute, testPaymentRoute} from './payments';
 import {media, readClearedAttachment, readAttachment, writeAttachment} from './files';
 import {createSchedule, schedules, scheduleInput, stopSchedule} from './report-schedules';
+import {progressCases,progressFilters} from './registration-progress';
 import {reports, reportFilters} from './reports';
 import {brandingUpload, removeBrand, requireScope, scopeSchema, settings, settingsPatch, slotSchema, updateSettings, uploadBrand} from './settings';
 import {calculateInvoice, invoiceProfileSchema, invoiceSettings, saveInvoiceProfile} from './tax';
@@ -41,7 +42,7 @@ import {readiness} from './health';
 import {intakeDelivery, resendIntakeAsOperator} from './intake';
 import {accessGroups,accessGroupInput,changeAccessGroup,inviteTeam, manageMember, memberActionSchema, teamInviteSchema, teamMembers} from './team';
 import {merchantAccountSchema, paymentRuleSchema, paymentRouting, saveMerchantAccount, savePaymentRule} from './payment-routing';
-import {classifyTenant, classificationSchema, hostingCatalog, hostingRegionSchema, placementSchema, savePlacement, saveRegion} from './hosting';
+import {classifyTenant, classificationSchema, hostingCatalog, hostingRegionSchema, placementSchema, previewPlacement, savePlacement, saveRegion} from './hosting';
 import {deliveryFilters, deliveryHistory, integrationOverview, issueCredentialSchema, issueDeploymentCredential, queueTestWebhook, replayDelivery, revokeDeploymentCredential} from './integration-operations';
 
 const short=z.string().trim().min(1).max(180);
@@ -82,6 +83,8 @@ export async function portalAction(store:Store,user:Actor,method:string,path:str
   if(area==='admissions'){
     if(key==='policy'&&method==='GET')return policyDesk(store,user);
     if(key==='policy'&&method==='POST')return savePolicy(store,user,savePolicyInput.parse(body));
+    if(key==='views'&&method==='GET')return reviewerViews(store,user);
+    if(key==='views'&&method==='POST')return reviewerViews(store,user,reviewerViewInput.parse(body));
     if(key==='queue'&&method==='GET')return admissionQueue(store,user,queueFilter.parse(Object.fromEntries(params)));
     if(key==='invite'&&method==='POST')return issueAdmission(store,user,admissionIdentity.parse(body));
     if(key==='cases'&&action&&method==='POST')return decideAdmission(store,user,action,decisionInput.parse(body));
@@ -168,7 +171,8 @@ export async function portalAction(store:Store,user:Actor,method:string,path:str
   if(area==='hosting'){
     if(method==='GET'&&!key)return hostingCatalog(store,user);
     if(method==='POST'&&key==='regions')return saveRegion(store,user,hostingRegionSchema.parse(body),action);
-    if(method==='POST'&&key==='placements'&&action)return savePlacement(store,user,countrySchema.parse(action),placementSchema.parse(body));
+    if(method==='POST'&&key==='placements'&&action&&next==='preview')return previewPlacement(store,user,countrySchema.parse(action),placementSchema.parse(body));
+    if(method==='POST'&&key==='placements'&&action&&!next)return savePlacement(store,user,countrySchema.parse(action),placementSchema.parse(body));
   }
   if(area==='operations-overview'&&!key&&method==='GET'){
     if(!anyOperator(user))throw new ForbiddenException();
@@ -214,6 +218,7 @@ export async function portalAction(store:Store,user:Actor,method:string,path:str
     if(key==='schedules'&&!action&&method==='GET')return schedules(store,user);
     if(key==='schedules'&&!action&&method==='POST')return createSchedule(store,user,scheduleInput.parse(body));
     if(key==='schedules'&&action&&next==='stop'&&method==='POST')return stopSchedule(store,user,action);
+    if(key==='registration-cases'&&method==='GET')return progressCases(store,user,progressFilters.parse(Object.fromEntries(params)));
     if(!key&&method==='GET')return reports(store,user,reportFilters.parse(Object.fromEntries(params)));
     if(key==='exports'&&method==='POST')return requestExport(store,user,exportSchema.parse(body));
     if(key==='exports'&&!action&&method==='GET')return exportStatus(store,user);

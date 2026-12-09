@@ -1,4 +1,5 @@
 'use client';
+import {LanguagePicker,useRegistrationLanguage} from './registration-language';
 import {Skeleton} from './skeleton';
 import { educationSectors, sectorName, type EducationSector } from '../shared/education';
 import Link,{marketHref} from './workspace-link';
@@ -382,33 +383,36 @@ function RuleEditor({data,routing,identifier,country,preferredAccount,run,refres
 }
 
 export function HostingPage({data,path,run,country}:{data:Item;path:string[];run:Run;country:string}){
+  const {t}=useRegistrationLanguage();
+  const [missingOnly,setMissingOnly]=useState(false);
   const {data:catalog,error,refresh}=useApi('/v1/hosting');
-  if(!catalog)return <><Header name="Hosting" description="Manage approved regions and country deployments."/><Skeleton kind="cards" label="Loading hosting…" error={error}/></>;
+  if(!catalog)return <><Header name={t("Hosting")} description="Manage approved regions and country deployments."/><Skeleton kind="cards" label="Loading hosting…" error={error}/></>;
   if(path[0]==='regions'&&path[1]&&data.actor.owner)return <RegionEditor key={path[1]} id={path[1]} catalog={catalog} run={run} refresh={refresh}/>;
   if(path[0]==='placements'&&path[1]){
     const sector=path[2]||'k12';
     if(!educationSectors.includes(sector as EducationSector))return <Empty text="Unknown education system."/>;
     return <PlacementEditor key={path.join('/')} sector={sector as EducationSector} code={path[1]} catalog={catalog} run={run} refresh={refresh} owner={data.actor.owner}/>;
   }
-  const assignments=catalog.countries.filter((c:Item)=>!country||c.code===country);
+  const assignments=catalog.countries.filter((c:Item)=>!country||c.code===country).map((c:Item)=>({
+    country:c,placements:educationSectors.map(sector=>({sector,placement:catalog.placements.find((p:Item)=>p.country===c.code&&p.education_sector===sector)}))
+  })).filter((group:{placements:{placement?:Item}[]})=>!missingOnly||group.placements.some(({placement})=>!placement?.hosting_region_id));
   return <>
-    <Header name="Hosting" description="Manage the region catalog and assign deployments by country and education system.">
-      {data.actor.owner&&<NewLink href="/hosting/regions/new">Add hosting region</NewLink>}
+    <Header name={t("Hosting")} description={t("Manage the region catalog and assign deployments by country and education system.")}>
+      <LanguagePicker/>{data.actor.owner&&<NewLink href="/hosting/regions/new">{t("Add hosting region")}</NewLink>}
     </Header>
-    <Panel name="Country placements" description="Manage separate integrations for basic and secondary schools and higher institutions.">
-      {assignments.length?<Table head={['Country','Education system','Region','Deployment','Schools','Status','']}>{assignments.flatMap((c:Item)=>educationSectors.map(sector=>{
-        const configured=catalog.placements.find((p:Item)=>p.country===c.code&&p.education_sector===sector);
-        return <tr key={c.code+sector}><td><Country code={c.code} name={c.name}/></td><td>{sectorName(sector)}</td><td>{configured?.region_name||'Unassigned'}</td>
-          <td>{configured?.label||'—'}</td><td>{configured?.schools??0}</td><td><Badge value={configured?.region_state||'unassigned'}/></td>
-          <td><Link href={'/hosting/placements/'+slug(c.code)+'/'+sector} className="button secondary small">{configured?.hosting_region_id?'Manage placement':'Assign region'}</Link></td></tr>;
-      }))}</Table>:<Empty text="No countries are visible in this view."/>}
+    <Panel name={t("Country placements")} description={t("Manage separate integrations for basic and secondary schools and higher institutions.")}>
+      <label className="placement-filter"><input type="checkbox" checked={missingOnly} onChange={e=>setMissingOnly(e.target.checked)}/>{' '+t('Missing placements')}</label>
+      {assignments.map(({country:c,placements}:{country:Item;placements:{sector:EducationSector;placement?:Item}[]})=><section className="placement-country" key={c.code}>
+        <h3><Country code={c.code} name={c.name}/></h3><div>{placements.map(({sector,placement:p})=><article key={sector}><strong>{sector==='k12'?'K–12':t('Higher education')}</strong><Badge value={p?.region_state||'unassigned'}/><p>{p?.region_name||t('Region needed')} · {p?.schools||0} {t('schools')}</p>
+            <Link className="button secondary small" href={'/hosting/placements/'+slug(c.code)+'/'+sector}>{t(p?.hosting_region_id?'Manage placement':'Assign region')}</Link></article>)}</div></section>)}
+      {!assignments.length&&<Empty text={t(missingOnly?'Every visible country has both placements.':'No countries in this view.')}/>}
     </Panel>
-    <div className="admin-space"><Panel name="Hosting regions" description="Register a provider and location before routing a country to its infrastructure.">
-      {catalog.regions.length?<Table head={['Region','Provider','Location','Countries','State','']}>{catalog.regions.map((r:Item)=><tr key={r.id}>
+    <div className="admin-space"><Panel name={t("Hosting regions")} description={t("Register a provider and location before routing a country to its infrastructure.")}>
+      {catalog.regions.length?<Table head={['Region','Provider','Location','Countries','State',''].map(t)}>{catalog.regions.map((r:Item)=><tr key={r.id}>
         <td><strong>{r.name}</strong><small className="block">{r.code}</small></td><td>{r.provider}</td><td>{r.location}</td>
         <td>{catalog.placements.filter((p:Item)=>p.hosting_region_id===r.id).map((p:Item)=>p.country).join(', ')||'—'}</td>
-        <td><Badge value={r.state}/></td><td>{data.actor.owner&&<Link className="button secondary small" href={'/hosting/regions/'+slug(r.id)}>Manage region</Link>}</td>
-      </tr>)}</Table>:<Empty text="No hosting regions are registered."/>}
+        <td><Badge value={r.state}/></td><td>{data.actor.owner&&<Link className="button secondary small" href={'/hosting/regions/'+slug(r.id)}>{t("Manage region")}</Link>}</td>
+      </tr>)}</Table>:<Empty text={t("No hosting regions are registered.")}/>}
     </Panel></div>
   </>;
 }
@@ -447,18 +451,21 @@ function PlacementEditor({code,sector,catalog,run,refresh,owner}:{code:string;se
   const market=catalog.countries.find((c:Item)=>c.code===code);
   const placement=catalog.placements.find((p:Item)=>p.country===code&&p.education_sector===sector);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [impact,setImpact]=useState<Item>();
   if(!market)return <Empty text="Country not found in your hosting scope."/>;
   const regions=catalog.regions.filter((r:Item)=>r.state==='active'||r.id===placement?.hosting_region_id);
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=toObject(e.currentTarget);
     setBusy(true);setError('');
-    try{await run('/v1/hosting/placements/'+slug(code),{...form,educationSector:sector,confirmSwitch:Boolean(form.confirmSwitch),disableLegacy:Boolean(form.disableLegacy)},'Country routing saved.');refresh();}
-    catch(e){setError((e as Error).message);}finally{setBusy(false);}
+    const path='/v1/hosting/placements/'+slug(code),body={...form,educationSector:sector,confirmSwitch:Boolean(form.confirmSwitch),disableLegacy:Boolean(form.disableLegacy)};
+    try{if(!impact){setImpact(await api(path+'/preview',body));return;}
+      await run(path,{...body,previewToken:impact.previewToken},'Country routing saved.');setImpact(undefined);refresh();}
+    catch(e){setImpact(undefined);setError((e as Error).message);}finally{setBusy(false);}
   }
   return <><Header name={market.name+' · '+sectorName(sector)} description="Choose the region and the existing school management endpoints for this country." back={['/hosting','Hosting']}/>
-    <div className="admin-editor"><form className="admin-stack" onSubmit={submit}>
+    <div className="admin-editor"><form className="admin-stack" onChange={()=>setImpact(undefined)} onSubmit={submit}>
       <FormFeedback error={error}/>
-      <fieldset className="plain-fieldset" disabled={!owner}>
+      <fieldset className="plain-fieldset" disabled={!owner||busy}>
         <Panel name="Placement" description="Select the region already approved for this deployment.">
           <Grid fields={[
             field('regionId','Hosting region',placement?.hosting_region_id||'',{required:true,options:[{value:'',label:'Select a hosting region'},...regions.map((r:Item)=>({value:r.id,label:r.name+' · '+r.provider}))]}),
@@ -476,7 +483,9 @@ function PlacementEditor({code,sector,catalog,run,refresh,owner}:{code:string;se
         {!!placement?.schools&&<div className="card padded"><Control field={field('confirmSwitch','I have prepared the target deployment for existing schools',false,
           {type:'checkbox',hint:'A move clears module readiness and revokes existing service credentials for this system. Issue new credentials to the destination.'})}/></div>}
       </fieldset>
-      {owner&&<Save busy={busy||!regions.length} caption="Save country routing" back="/hosting"/>}
+      {impact&&<section className="card padded" aria-live="polite"><h2>Routing preview</h2><p>{code} · {sectorName(sector)}</p><dl><dt>Current destination</dt><dd>{impact.from?.region||'Unassigned'} · {impact.from?.portal||'—'}<small className="block">Webhook · {impact.from?.webhook||'—'}</small></dd><dt>Proposed destination</dt><dd>{impact.to.region} · {impact.to.portal||'—'}<small className="block">Webhook · {impact.to.webhook||'—'}</small></dd></dl>
+        <p>{impact.affected.length} affected schools · {impact.revokedCredentials} credentials to revoke</p>{impact.affected.map((s:Item)=><p key={s.id}>{s.name} · {s.school_code} · {s.institution_type}</p>)}{impact.warnings.map((w:string)=><p key={w}>{w}</p>)}</section>}
+      {owner&&<Save busy={busy||!regions.length} caption={impact?'Save country routing':'Preview routing change'} back="/hosting"/>}
     </form><aside className="admin-stack"><Panel name="Deployment summary"><Summary items={[
       ['Country',<Country code={market.code} name={market.name}/>],['Deployment ID',placement?.id||'Assigned on save'],
       ['Schools',placement?.schools||0],['Current region',placement?.region_name||'Unassigned'],

@@ -34,7 +34,7 @@ jobs:
           api="repos/$GITHUB_REPOSITORY/actions"
           run_id=$(gh api "$api/workflows/ci.yml/runs?branch=main&event=push&head_sha=$RELEASE_SHA&status=success" \
             | jq -er --arg sha "$RELEASE_SHA" '.workflow_runs | map(select(.head_sha==$sha)) | first.id')
-          gh api "$api/runs/$run_id/jobs" | jq -e '[.jobs[] | .steps[] | select(.name=="Rehearse Ghana and Nigeria school journeys" and .conclusion=="success")] | length>0'
+          gh api "$api/runs/$run_id/jobs" | jq -e '[.jobs[] | .steps[] | select(.name=="Check mobile performance and rehearse each enabled market" and .conclusion=="success")] | length>0'
           if [[ "$TARGET" == production ]]; then
             artifact="staging-$RELEASE_SHA"
             gh api "$api/artifacts?name=$artifact" | jq -er '.artifacts[] | select(.expired==false) | .workflow_run.id' > "$RUNNER_TEMP/staging-runs"

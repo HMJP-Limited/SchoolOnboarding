@@ -9,7 +9,7 @@ import { marketSchema,saveMarket } from '../server/operations';
 import { credentialValue } from '../server/credentials';
 import { merchantAccountSchema,paymentRouting,paymentRuleSchema,saveMerchantAccount,savePaymentRule,selectPaymentRule } from '../server/payment-routing';
 import { checkout,reconcile } from '../server/payments';
-import { hostingRegionSchema,placementSchema,savePlacement,saveRegion } from '../server/hosting';
+import { hostingRegionSchema,placementSchema,previewPlacement,savePlacement,saveRegion } from '../server/hosting';
 import { deliverIntegrationWebhook,deliveryFilters,deliveryHistory,integrationOverview,issueDeploymentCredential,queueTestWebhook,replayDelivery,revokeDeploymentCredential } from '../server/integration-operations';
 import { integration } from '../server/integration';
 import { inviteTeam,manageMember,teamMembers } from '../server/team';
@@ -86,6 +86,27 @@ test('country placement rejects changes without confirmation and prevents retire
   assert.equal((await one(store,"SELECT hosting_region_id FROM deployments WHERE country='GH'"))?.hosting_region_id,region.id);
   await assert.rejects(()=>saveRegion(store,owner,hostingRegionSchema.parse({...region,state:'retired'}),region.id),/Reassign/);
   await assert.rejects(()=>savePlacement(store,nigeria,'GH',placement),/access/);
+});
+
+test('routing preview and save isolate the selected country and sector and detect stale previews',async()=>{
+  const first=placementSchema.parse({educationSector:'higher',regionId:'demo-region',label:'Ghana higher',portalUrl:'https://higher-gh.example.test'});
+  const deployment=await savePlacement(store,owner,'GH',first);
+  await store.query(`INSERT INTO tenants(id,country,deployment_id,name,email,status,education_sector,school_code)
+    VALUES('preview-college','GH',$1,'Preview College','college@example.test','active','higher','preview-college')`,[deployment.id]);
+  const before=()=>store.query("SELECT id,revision,deployment_id FROM tenants WHERE id IN ('demo-school-1','demo-school-2') ORDER BY id");
+  const unaffected=(await before()).rows;
+  const credential=await issueDeploymentCredential(store,owner,deployment.id,{label:'College client',scopes:['tenant:read'],expiresInDays:1});
+  const proposed={...first,portalUrl:'https://next-gh.example.test',confirmSwitch:true};
+  const impact=await previewPlacement(store,owner,'GH',proposed);
+  assert.equal(impact.from?.portal,first.portalUrl);assert.equal(impact.to.portal,proposed.portalUrl);
+  assert.deepEqual(impact.affected.map(r=>r.id),['preview-college']);assert.equal(impact.revokedCredentials,1);
+  assert.ok(impact.warnings.some(s=>s.includes('credential')));
+  assert.equal((await integration(bearer(credential.token),store,'preview-college','snapshot')).country,'GH');
+  await assert.rejects(()=>previewPlacement(store,nigeria,'GH',proposed));
+  await savePlacement(store,owner,'GH',{...proposed,previewToken:impact.previewToken});
+  await assert.rejects(()=>savePlacement(store,owner,'GH',{...proposed,previewToken:impact.previewToken}),/Preview/);
+  await assert.rejects(()=>integration(bearer(credential.token),store,'preview-college','snapshot'));
+  assert.deepEqual((await before()).rows,unaffected);
 });
 
 test('scoped deployment credentials enforce method, country, and revocation',async()=>{

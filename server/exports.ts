@@ -54,8 +54,10 @@ function reportSections(data:Awaited<ReturnType<typeof reports>>,report:string):
     operations:[{title:'Operations',headers:['Country','Schools','Active','Applications','Awaiting review','Open tickets','Overdue tickets','Modules ready'],
       rows:data.operations.map(r=>[r.country,r.schools,r.active,r.applications,r.review,r.tickets,r.overdue,r.ready])},
       {title:'Education systems',headers:['Country','Education system','Schools','Assigned to a deployment'],rows:data.educationSystems.map(r=>[r.country,sectorName(r.education_sector),r.schools,r.assigned])},
-      {title:'Registration progress by country and sector',headers:['Country','Institution sector','Registrations started','Email verified','Documents supplied','Application submitted','School approved'],
-        rows:data.registrationFunnel.map(r=>[r.country,r.sector==='unknown'?'Sector not recorded yet':sectorName(r.sector),r.cases,r.verified,r.evidence,r.submitted,r.approved])},
+      {title:'Registration progress by country and sector',headers:['Country','Institution sector','Registrations started','Email verified','Mobile verified','Documents supplied','Application submitted','Repeat requests','School approved','First SIS sign-in'],
+        rows:data.registrationFunnel.map(r=>[r.country,r.sector==='unknown'?'Sector not recorded yet':sectorName(r.sector),r.cases,r.verified,r.phone,r.evidence,r.submitted,r.repeat_requests,r.approved,r.sis_login])},
+      {title:'Registration stage timing (average minutes)',headers:['Country','Sector','Request to invite','Request to email verification','Submission to mobile verification','Invite to submission','Submission to approval','Approval to SIS sign-in'],
+        rows:data.registrationFunnel.map(r=>[r.country,r.sector,r.invite_minutes,r.verification_minutes,r.phone_minutes,r.prepare_minutes,r.review_minutes,r.signin_minutes])},
       {title:'School onboarding funnel',headers:['Country','Received','Verified','Approved','Invited','First sign-in','Activated'],
         rows:data.funnel.map(r=>[r.country,r.submitted,r.verified,r.approved,r.invited,r.first_login,r.activated])}],
     finance:[

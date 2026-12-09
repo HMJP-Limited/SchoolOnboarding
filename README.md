@@ -77,7 +77,7 @@ Country operations staff can inspect routing and school activity by location. A 
 
 | Hosting by country and education system | Billing and receivables |
 | --- | --- |
-| [![Country placement rows for basic and secondary schools and for higher education](docs/screenshots/institution-routing.webp)](docs/screenshots/institution-routing.webp) | [![Billing workspace with balances grouped by currency and school invoices](docs/screenshots/school-billing.webp)](docs/screenshots/school-billing.webp) |
+| [![Country placements grouped into K–12 and higher education cards with a missing placements filter](docs/screenshots/institution-routing.webp)](docs/screenshots/institution-routing.webp) | [![Billing workspace with balances grouped by currency and school invoices](docs/screenshots/school-billing.webp)](docs/screenshots/school-billing.webp) |
 
 </details>
 
@@ -115,6 +115,12 @@ SchoolOnboarding uses the versioned [SchoolOps UI package](packages/school-ui/RE
 | Registration reporting | Open **Reports → Operations** and choose a date range, country and institution sector. The counts cover cases opened during that period. Unclassified registrations have their own sector filter. Operations exports and scheduled reports include counts for each country and sector. |
 
 The repeatable admissions benchmark uses five fresh browser contexts and reports the median time until the table is visible and the encoded JavaScript downloaded. Run `node test/browser/measure-admissions.mjs` after a production build with the journey browser installed.
+
+### Registration operations
+
+Schools can resume a saved draft or interrupted document upload and open a requested correction directly from their application overview. Staff can save named views on the registration desk, see which school replied, and open the next case with the same filters. The operations overview places actionable exceptions before school totals. Hosting shows K–12 and higher education together for each country. Preview a routing change to see which schools and credentials it affects.
+
+The registration progress report includes mobile verification, repeat document requests, time between milestones and approval to first authenticated SIS sign-in. Operations users can drill into the cases for a milestone. A downstream SIS reports a successful session through the scoped events endpoint using `kind=sign_in`. Cases with no reported sign-in remain outstanding. Use **Management → Country launches** to record controlled staging receipts for each offered sector. [Launch and rehearsal instructions](docs/launch-readiness.md)
 
 ## Run the demo
 
@@ -346,7 +352,7 @@ The management API is under `/api/v1/management`. All management mutations requi
 
 Operations staff can draft registration requirements for each country and education system under **Countries → Manage country → Registration requirements**. A company owner reviews the saved questions and document list, confirms country team sign-off, and publishes the version. Use **Management → Country launches** to verify the enabled sectors and open registration.
 
-Run `npm run build` followed by `CHROMIUM_PATH=/path/to/chrome npm run test:journey` for the four browser journeys covering K–12 and higher education in Ghana and Nigeria. The rehearsal uses temporary local services, a test identity provider and synthetic contact details. GitHub verification also exercises PostgreSQL and an isolated restore. A production release promotes the staging image digest for the verified commit.
+Run `npm run build` followed by `CHROMIUM_PATH=/path/to/chrome npm run test:journey` to exercise every enabled country and offered sector, including local geography, currency routing, contact verification and the assigned SIS. The rehearsal uses temporary local services, a test identity provider and synthetic contact details. GitHub verification also exercises PostgreSQL and an isolated restore. A production release promotes the staging image digest for the verified commit.
 
 [Country sign-off, release evidence, backup and disaster recovery](docs/launch-readiness.md)
 

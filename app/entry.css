@@ -1,8 +1,8 @@
 .entry {max-width:1360px;margin:auto;min-height:100svh;padding:0 clamp(18px,4.2vw,64px) 34px}
 body:has(.entry:not(.embedded-wizard)){background:var(--panel)}
 .entry-header,.entry-header nav,.entry-signin,.entry-link,.wizard-actions,.campus-actions{display:flex;align-items:center}
-.entry-header{min-height:84px;justify-content:space-between;gap:12px}
-.entry-header nav{gap:24px;font-size:13px;font-weight:650}
+.entry-header{flex-wrap:wrap;min-height:84px;justify-content:space-between;gap:12px}
+.entry-header nav{flex-wrap:wrap;min-width:0;max-width:100%;gap:24px;font-size:13px;font-weight:650}
 .entry-header a:hover,.entry-foot a:hover,.entry-link:hover{text-decoration:underline}
 .entry-signin{border:1px solid var(--border);border-radius:24px;gap:6px;padding:9px 15px}
 .entry-layout{display:grid;grid-template-columns:minmax(270px,.86fr) minmax(0,1.14fr);gap:clamp(28px,5.4vw,86px);align-items:start}
@@ -146,3 +146,5 @@ body:has(.entry:not(.embedded-wizard)){background:var(--panel)}
  .register-side .entry-cover {min-height:0;height:auto;padding:12px 18px}
  .registration-steps {padding:10px 12px;margin-top:8px}
 }
+
+.country-search {margin-bottom:.75rem}.country-choices .country-choice {padding:8px 12px;min-height:44px}.country-policy {margin:.75rem 0}.country-choices {gap:.35rem}

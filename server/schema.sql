@@ -408,6 +408,14 @@ CREATE TABLE IF NOT EXISTS package_versions (
  UNIQUE(country,sector,name,version)
 );
 CREATE TABLE IF NOT EXISTS launch_scopes (country text PRIMARY KEY REFERENCES countries(code),sectors jsonb NOT NULL);
+CREATE TABLE IF NOT EXISTS reviewer_views (
+ subject text NOT NULL,name text NOT NULL,filters jsonb NOT NULL,PRIMARY KEY(subject,name)
+);
+CREATE TABLE IF NOT EXISTS launch_rehearsals (
+ country text NOT NULL REFERENCES countries(code),sector text NOT NULL CHECK(sector IN ('k12','higher')),
+ fingerprint text NOT NULL,evidence jsonb NOT NULL,verified_by text NOT NULL,verified_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(country,sector)
+);
 CREATE TABLE IF NOT EXISTS launch_reviews (
  country text NOT NULL REFERENCES countries(code),item text NOT NULL,fingerprint text NOT NULL,verified_by text NOT NULL,
  verified_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(country,item)
@@ -702,3 +710,5 @@ ALTER TABLE attachments ADD COLUMN IF NOT EXISTS message_id text REFERENCES mess
 ALTER TABLE application_messages ADD COLUMN IF NOT EXISTS reply_to text;
 ALTER TABLE application_messages ADD COLUMN IF NOT EXISTS reply_hash text;
 CREATE UNIQUE INDEX IF NOT EXISTS application_query_reply ON application_messages(application_id,reply_to) WHERE reply_to IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS module_events_first_sis_login ON module_events(tenant_id,occurred_at) WHERE module='SIS' AND kind='sign_in';

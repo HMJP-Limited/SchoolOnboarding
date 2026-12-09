@@ -3347,6 +3347,15 @@
                 "type": "string",
                 "maxLength": 150
               },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "mine",
+                  "overdue",
+                  "replied",
+                  "waiting"
+                ]
+              },
               "state": {
                 "type": "string",
                 "enum": [
@@ -3738,6 +3747,81 @@
       }
     },
     {
+      "name": "list_registration_milestone_cases",
+      "description": "List authorized cases behind a registration milestone. Required scope schoolops.read. Operator roles owner, ops. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "type": "object",
+            "properties": {
+              "country": {
+                "type": "string",
+                "pattern": "^[A-Z]{2}$"
+              },
+              "sector": {
+                "type": "string",
+                "enum": [
+                  "k12",
+                  "higher",
+                  "unknown"
+                ]
+              },
+              "from": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "stage": {
+                "type": "string",
+                "enum": [
+                  "cases",
+                  "verified",
+                  "phone",
+                  "evidence",
+                  "submitted",
+                  "repeat_requests",
+                  "approved",
+                  "sis_login"
+                ]
+              },
+              "offset": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          }
+        },
+        "required": [
+          "filters"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.read",
+      "access": {
+        "owner": "Read",
+        "ops": "Read"
+      }
+    },
+    {
       "name": "list_report_exports",
       "description": "List your report exports. Required scope schoolops.read. Operator roles owner, ops, finance, support. Country and record permissions apply.",
       "inputSchema": {
@@ -3783,6 +3867,29 @@
         "ops": "Read",
         "finance": "Read",
         "support": "Read"
+      }
+    },
+    {
+      "name": "list_reviewer_views",
+      "description": "List the signed-in reviewer’s saved admission filters. Required scope schoolops.read. Operator roles owner, ops, finance. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.read",
+      "access": {
+        "owner": "Read",
+        "ops": "Read",
+        "finance": "Read"
       }
     },
     {
@@ -4323,6 +4430,107 @@
       }
     },
     {
+      "name": "manage_reviewer_view",
+      "description": "Save or remove a named filter for the current operator. Country scope is rechecked when listing and using a view. Required scope schoolops.manage. Operator roles owner, ops, finance. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "save"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "filters": {
+                    "type": "object",
+                    "properties": {
+                      "country": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{2}$"
+                      },
+                      "q": {
+                        "type": "string",
+                        "maxLength": 150
+                      },
+                      "view": {
+                        "type": "string",
+                        "enum": [
+                          "mine",
+                          "overdue",
+                          "replied",
+                          "waiting"
+                        ]
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "requested",
+                          "invited",
+                          "started",
+                          "submitted",
+                          "revoked",
+                          "rejected"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "name",
+                  "filters"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "const": "remove"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  }
+                },
+                "required": [
+                  "action",
+                  "name"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage",
+        "ops": "Manage",
+        "finance": "Manage"
+      }
+    },
+    {
       "name": "manage_school_access_group",
       "description": "Manage school access groups. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
       "inputSchema": {
@@ -4755,6 +4963,140 @@
       "scope": "schoolops.manage",
       "access": {
         "owner": "Manage"
+      }
+    },
+    {
+      "name": "preview_hosting_placement",
+      "description": "Submit the proposed country and sector placement. Inspect the list of schools, both destinations and warnings. Pass the returned previewToken with the same settings to set_hosting_placement. If the plan is stale, preview again. Required scope schoolops.read. Operator roles owner. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "educationSector": {
+                "default": "k12",
+                "type": "string",
+                "enum": [
+                  "k12",
+                  "higher"
+                ]
+              },
+              "regionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 150
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 150
+              },
+              "portalUrl": {
+                "default": "",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "webhookUrl": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "credentialRef": {
+                "default": "",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]{2,79}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "signingRef": {
+                "default": "",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]{2,79}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "signingSecret": {
+                "default": "",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 32,
+                    "maxLength": 2000
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "previewToken": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "confirmSwitch": {
+                "default": false,
+                "type": "boolean"
+              },
+              "disableLegacy": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "regionId",
+              "label"
+            ]
+          }
+        },
+        "required": [
+          "country",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.read",
+      "access": {
+        "owner": "Read"
       }
     },
     {
@@ -5618,6 +5960,98 @@
       "access": {
         "owner": "Manage",
         "finance": "Manage"
+      }
+    },
+    {
+      "name": "record_launch_rehearsal",
+      "description": "Read get_launch_readiness and use its rehearsal fingerprint for this country and sector. Supply the staging origin, release SHA, controlled email and SMS receipts, sandbox merchant and payment reference, and an actual SIS sign-in event ID. Store only receipt references. Required scope schoolops.manage. Operator roles owner, ops. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "sector": {
+                "type": "string",
+                "enum": [
+                  "k12",
+                  "higher"
+                ]
+              },
+              "stagingHost": {
+                "type": "string",
+                "format": "uri"
+              },
+              "release": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{7,40}$"
+              },
+              "emailReceipt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "smsReceipt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "sandboxAccount": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "paymentReceipt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "sisSignIn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "fingerprint": {
+                "type": "string",
+                "minLength": 64,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "sector",
+              "stagingHost",
+              "release",
+              "emailReceipt",
+              "smsReceipt",
+              "sandboxAccount",
+              "paymentReceipt",
+              "sisSignIn",
+              "fingerprint"
+            ]
+          }
+        },
+        "required": [
+          "country",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage",
+        "ops": "Manage"
       }
     },
     {
@@ -7448,7 +7882,7 @@
     },
     {
       "name": "set_hosting_placement",
-      "description": "Read get_hosting and get_country. Identify country and education sector before choosing its region. An existing placement change may require confirmSwitch. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
+      "description": "Call preview_hosting_placement for the country and sector. Review its current and proposed destinations, affected institutions and credential warnings. Pass the same proposal and its previewToken. Set confirmSwitch after confirming existing schools are ready. Required scope schoolops.manage. Operator roles owner. Country and record permissions apply.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -7541,6 +7975,10 @@
                     "const": ""
                   }
                 ]
+              },
+              "previewToken": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
               },
               "confirmSwitch": {
                 "default": false,

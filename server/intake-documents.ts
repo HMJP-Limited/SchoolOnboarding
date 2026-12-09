@@ -11,7 +11,7 @@ import type {upload} from './applicant';
 
 export const decisionSchema=z.object({decision:z.enum(['accepted','replace']),reason:z.string().trim().max(2000).default(''),expiresOn:z.iso.date().optional()});
 export async function applicationFiles(db:Database,key:string){
-  return (await db.query(`SELECT f.id,f.filename,f.document_label,f.content_type,f.replaces_id,d.decision,d.reason,
+  return (await db.query(`SELECT f.id,f.filename,f.document_label,f.content_type,f.replaces_id,f.scanned_at AS received_at,d.decision,d.reason,
     d.expires_on::text,d.decided_at,d.reviewer,EXISTS(SELECT 1 FROM attachments n WHERE n.replaces_id=f.id) AS superseded
     FROM attachments f LEFT JOIN intake_file_decisions d ON d.file_id=f.id WHERE f.application_id=$1 ORDER BY f.document_label,f.filename`,[key])).rows;
 }

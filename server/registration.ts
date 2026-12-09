@@ -1,3 +1,4 @@
+import {applicationFiles} from './intake-documents';
 import {validateSignature,writeObject,deleteObject} from './files';
 import {createHash,randomBytes} from 'node:crypto';
 import {BadRequestException,ConflictException,ForbiddenException,NotFoundException} from '@nestjs/common';
@@ -225,7 +226,8 @@ export async function operatorCase(store:Store,actor:Actor,key:string,action:str
     if(action==='read'){
       const matches=(await db.query(`SELECT t.id,t.name,t.school_code FROM tenants t LEFT JOIN school_registry_evidence e ON e.tenant_id=t.id
         WHERE t.country=$1 AND (regexp_replace(lower(t.name),'[^[:alnum:]]','','g')=regexp_replace(lower($2),'[^[:alnum:]]','','g') OR e.authority=$3 AND e.number=$4 OR t.school_code=$5) ORDER BY t.name LIMIT 25`,[r.country,r.institution,normalize(r.authority||''),normalize(r.registry_number||''),r.claimed_school||null])).rows;
-      return {...await view(db,{...r,role:'lead',operator:true}),assignee:r.assignee,evidence:r.evidence,hold:r.hold_reason,matches};
+      return {...await view(db,{...r,role:'lead',operator:true}),applicationId:r.application_id,applicationMessages:r.application_id?(await db.query('SELECT body,sender,created_at FROM application_messages WHERE application_id=$1 ORDER BY created_at,id',[r.application_id])).rows:[],
+        applicationFiles:r.application_id?await applicationFiles(db,r.application_id):[],assignee:r.assignee,evidence:r.evidence,hold:r.hold_reason,matches};
     }
     if(action==='verify'){
       if(!r.verified_at||r.application_id&&await one(db,"SELECT id FROM applications WHERE id=$1 AND status IN ('approved','withdrawn','rejected')",[r.application_id]))throw new ConflictException('Verify the lead email and use an active case.');

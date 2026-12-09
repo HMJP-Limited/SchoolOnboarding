@@ -2,12 +2,13 @@ import {staffInput,offboardInput} from './staff-profile';
 import {assignmentInput} from './ticket-team';
 import {newEndpoint,editEndpoint,rotateInput,endpointFilter} from './webhooks';
 import {caseNote,reviewSettings,verifyInstitution,retentionHold} from './registration';
-import {admissionIdentity,decisionInput,queueFilter,savePolicyInput} from './admission';
+import {admissionIdentity,decisionInput,queueFilter,reviewerViewInput,savePolicyInput} from './admission';
 import {z} from 'zod';
 import type {McpRole} from '../shared/mcp-access';
 import {countrySchema,marketSchema,reviewSchema,inviteSchema,tenantEditSchema,ticketSchema} from './operations';
 import {decisionSchema} from './intake-documents';
 import {rulesEdit} from './intake-rules';
+import {progressFilters} from './registration-progress';
 import {directoryFilter} from './directories';
 import {geographicFilter} from './geographic-report';
 import {exportSchema} from './exports';
@@ -28,7 +29,7 @@ import {supportRule} from './support-routing';
 import {contentSchema,supportUpdate} from './support';
 import {key,note,sector} from './management-access';
 import {workFilters,taskUpdate} from './work-queue';
-import {recoveryInput} from './market-management';
+import {rehearsalInput,recoveryInput} from './market-management';
 import {templateInput,entryInput} from './school-management';
 import {packageInput} from './packages';
 
@@ -79,6 +80,8 @@ export const workflows=[
   manage('hold_registration_records','Place or release a registration record retention hold',owner,'registrations/:caseId/hold',retentionHold),
   read('get_admission_policies','Read registration policies and country overrides',owner,'admissions/policy'),
   manage('set_admission_policy','Configure a registration policy',owner,'admissions/policy',savePolicyInput),
+  manage('manage_reviewer_view','Save or remove the signed-in reviewer’s named admission filters',billing,'admissions/views',reviewerViewInput),
+  read('list_reviewer_views','List the signed-in reviewer’s saved admission filters',billing,'admissions/views'),
   read('list_admission_cases','List registration requests, invitations and payments',billing,'admissions/queue',queueFilter),
   manage('issue_admission_invite','Invite an institution to start registration',operations,'admissions/invite',admissionIdentity),
   manage('review_admission_request','Review a request or manage an invitation',operations,'admissions/cases/:caseId',decisionInput),
@@ -145,8 +148,10 @@ export const workflows=[
   manage('set_school_id_format','Select the school ID format',owner,'school-registry/format',formatInput),
   manage('set_invoice_id_format','Select the invoice number format',owner,'school-registry/invoice-format',invoiceFormatInput),
   manage('save_institution_type','Create or edit an institution type',owner,'school-registry/types/:typeId?',typeInput),
+  read('list_registration_milestone_cases','List authorized cases behind a registration milestone',operations,'reports/registration-cases',progressFilters),
   read('get_hosting','Read hosting regions and placements',everyone,'hosting'),
   manage('save_hosting_region','Create or update a hosting region',owner,'hosting/regions/:regionId?',hostingRegionSchema),
+  {...manage('preview_hosting_placement','Preview the affected institutions, destination and credential requirements',owner,'hosting/placements/:country/preview',placementSchema),scope:'schoolops.read' as const},
   manage('set_hosting_placement','Set a country and sector deployment',owner,'hosting/placements/:country',placementSchema),
   read('get_payment_routing','Read merchant accounts and payment routing',owner,'payment-routing'),
   manage('save_merchant_account','Configure a payment provider account',owner,'payment-routing/accounts/:accountId?',merchantAccountSchema),
@@ -200,6 +205,7 @@ export const workflows=[
   manage('preview_package','Preview package impact',operations,'management/packages/preview',packageInput),
   manage('publish_package','Publish a versioned package',operations,'management/packages/publish',packageInput.extend({confirmation:key})),
   read('get_launch_readiness','Read market launch readiness',operations,'management/launch/:country'),
+  manage('record_launch_rehearsal','Attest a completed staging run using delivery, sandbox payment and SIS sign-in receipts and the current checklist fingerprint',operations,'management/launch/:country/rehearsal',rehearsalInput),
   manage('verify_launch_item','Verify launch evidence',operations,'management/launch/:country/verify',z.object({item:key})),
   manage('open_market','Open a verified market',owner,'management/launch/:country/open',z.object({})),
   manage('set_launch_sectors','Set sectors for a market launch',owner,'management/launch/:country/scope',z.object({sectors:z.array(sector).min(1).max(2)})),

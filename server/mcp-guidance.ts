@@ -6,6 +6,7 @@ export const documentationResources=[
 ] as const;
 
 const notes:Record<string,string>={
+  preview_hosting_placement:'Submit the proposed country and sector placement. Inspect the list of schools, both destinations and warnings. Pass the returned previewToken with the same settings to set_hosting_placement. If the plan is stale, preview again.',
   get_admission_policies:'Returns the built-in default, saved rows (including reset revisions), recent changes and the effective policy, currency choices and source per country.',
   set_admission_policy:'Read get_admission_policies first. Replace the policy at global or one country using its latest revision. Send null to restore inheritance. A charge requires a supported currency, a positive minor-unit amount and published terms. Existing grants retain their terms.',
   list_admission_cases:'Lists requests and their latest payment in assigned countries. Filter by country, state and search text (q). Search matches institution, email, payment reference or assigned reviewer. Each result carries the total matched count. Use offset in steps of 50. The 51st row indicates another page.',
@@ -24,7 +25,9 @@ const notes:Record<string,string>={
   save_payment_rule:'Read get_payment_routing. Select an enabled merchant account for the same country and environment. The rule matches currency and payment method in priority order.',
   test_payment_rule:'Create a sandbox checkout for the selected test rule and email address.',
   publish_invoice_profile:'Read get_portal_settings for the country and use preview_invoice_tax first. Publish a dated issuer and tax profile. Previously issued invoices keep their snapshots.',
-  set_hosting_placement:'Read get_hosting and get_country. Identify country and education sector before choosing its region. An existing placement change may require confirmSwitch.',
+  set_hosting_placement:'Call preview_hosting_placement for the country and sector. Review its current and proposed destinations, affected institutions and credential warnings. Pass the same proposal and its previewToken. Set confirmSwitch after confirming existing schools are ready.',
+  record_launch_rehearsal:'Read get_launch_readiness and use its rehearsal fingerprint for this country and sector. Supply the staging origin, release SHA, controlled email and SMS receipts, sandbox merchant and payment reference, and an actual SIS sign-in event ID. Store only receipt references.',
+  manage_reviewer_view:'Save or remove a named filter for the current operator. Country scope is rechecked when listing and using a view.',
   update_country:'Read get_country first. Preserve the complete country configuration when changing onboarding availability. Open a verified market through open_market when a launch checklist applies.',
   publish_package:'Use preview_package for the same country, sector and version before publishing with the required confirmation.',
   publish_intake_rules:'Read get_intake_rules and review the saved draft before publishing requirements for a country and education system.',

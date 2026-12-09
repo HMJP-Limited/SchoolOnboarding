@@ -138,7 +138,12 @@ export async function applicantDetail(db:Database,user:Actor,key:string){
   const a=await application(db,user,key);
   const files=(await applicationFiles(db,key)).filter(f=>!f.superseded).map(({reviewer,...file})=>file);
   const school=a.status==='approved'?await one(db,'SELECT school_code FROM tenants WHERE application_id=$1',[key]):undefined;
-  return {registrationCase:(await one(db,'SELECT id FROM admission_cases WHERE application_id=$1',[key]))?.id,handoff:await handoff(db,key),receipt:await one(db,'SELECT receipt,accepted_at FROM registration_receipts WHERE application_id=$1',[key]),schoolCode:school?.school_code,types:await schoolTypes(db),intakes:await sectorOptions(db,a.country),packages:await applicationPackages(db,a.country),id:a.id,name:a.name,country:a.country,email:a.email,profile:a.profile,status:a.status,revision:a.edit_revision,
+  const review=await one(db,`SELECT c.id,d.due_at,u.display_name FROM admission_cases c JOIN applications a ON a.id=c.application_id
+    LEFT JOIN registration_dossiers d ON d.case_id=c.id LEFT JOIN LATERAL (SELECT p.display_name FROM portal_user_profiles p JOIN memberships m ON m.subject=p.subject
+      WHERE lower(m.email)=lower(coalesce(nullif(d.assignee,''),a.owner)) AND m.revoked_at IS NULL AND m.tenant_id IS NULL AND (m.country IS NULL OR m.country=c.country)
+      ORDER BY p.updated_at DESC LIMIT 1) u ON true
+    WHERE c.application_id=$1`,[key]);
+  return {registrationCase:review?.id,reviewer:review?.display_name||null,reviewDue:review?.due_at||null,handoff:await handoff(db,key),receipt:await one(db,'SELECT receipt,accepted_at FROM registration_receipts WHERE application_id=$1',[key]),schoolCode:school?.school_code,types:await schoolTypes(db),intakes:await sectorOptions(db,a.country),packages:await applicationPackages(db,a.country),id:a.id,name:a.name,country:a.country,email:a.email,profile:a.profile,status:a.status,revision:a.edit_revision,
     emailVerified:!!a.verified_at,mobileVerified:!!a.mobile_verified_at,files,messages:await thread(db,key)};
 }
 export async function correctApplication(store:Store,user:Actor,key:string,input:z.infer<typeof corrections>){

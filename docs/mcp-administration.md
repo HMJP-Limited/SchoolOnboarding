@@ -76,3 +76,11 @@ In `save_messaging_provider`, `credential` is the primary provider secret. An en
 - **Operations.** Use the operations overview to find cases, then read the relevant work item, renewal, implementation plan or success account before assigning or completing work. Use the system health and delivery job tools to distinguish a failed background operation from an unprocessed request.
 
 The complete argument reference also covers geography, school contacts and campuses, document downloads, report schedules, implementation templates, support rules, settlement exceptions, recovery and operational tasks. [Tool schemas and access](../reference/administration-tools.json)
+
+## Registration and routing
+
+Use `list_admission_cases` with `view` set to `mine`, `overdue`, `replied` or `waiting`. A reviewer can retrieve or maintain their own named filters with `list_reviewer_views` and `manage_reviewer_view`. The reporting drilldown follows operations permissions in the requested countries.
+
+A company owner can call `preview_hosting_placement` with the proposed country, sector and destination. Review the affected schools, revoked credentials and missing configuration. Supply the returned `previewToken` with the same proposal when saving. Refresh the preview if the configuration changed.
+
+Use `get_launch_readiness` for the current sector fingerprints. Call `record_launch_rehearsal` only after an operator has collected the staging release, delivery, sandbox payment and SIS sign-in receipts. Country and sector changes invalidate the corresponding evidence. Opening registration requires a company owner and a complete checklist.

@@ -1,7 +1,47 @@
 import assert from 'node:assert/strict';
 
+export async function verifyReflow(page,route,headings){
+  const original=page.viewportSize();
+  await page.goto(route);
+  const language=page.getByLabel('Language / Langue');
+  for(const [width,zoom] of [[320,1],[640,2]]){
+    await page.setViewportSize({width,height:840});
+    await page.evaluate(z=>document.documentElement.style.zoom=String(z),zoom);
+    for(const [lang,heading] of Object.entries(headings)){
+      await language.selectOption(lang);
+      await page.getByRole('heading',{name:heading,exact:true}).first().waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),route+' '+lang+' at '+width+' / '+zoom);
+      await language.focus();await page.keyboard.press('Tab');
+      assert.ok(await page.evaluate(()=>!!document.activeElement&&document.activeElement!==document.body));
+    }
+  }
+  await language.selectOption('en');
+  await page.evaluate(()=>document.documentElement.style.removeProperty('zoom'));
+  const path=new URL(route).pathname;
+  if(path==='/sign-in'){
+    const help=page.locator('.signin-help summary');await help.tap();
+    assert.ok(await help.evaluate(n=>n.parentElement.open));await help.tap();
+  }else if(path==='/apply'){
+    const find=page.getByRole('searchbox',{name:'Find your country'});await find.tap();await find.fill('GH');
+    const gh=page.getByText('Ghana',{exact:true});await gh.tap();await page.getByRole('button',{name:'Request registration access'}).waitFor();
+  }else if(path==='/applications/admissions'){
+    await page.getByRole('button',{name:'Assigned to me'}).tap();
+    await page.waitForURL(url=>url.searchParams.get('view')==='mine');
+    await page.getByRole('button',{name:'All requests'}).tap();
+  }else if(path==='/hosting'){
+    const missing=page.getByRole('checkbox',{name:'Missing placements'});await missing.tap();
+    assert.ok(await missing.isChecked());await missing.tap();
+  }else if(path==='/'){
+    const button=page.locator('.service-summary summary');const before=await button.evaluate(n=>n.parentElement.open);
+    await button.tap();assert.notEqual(await button.evaluate(n=>n.parentElement.open),before);
+  }else{
+    const menu=page.getByRole('button',{name:'Account menu'});await menu.tap();await page.getByRole('link',{name:'Manage profile'}).waitFor();await menu.tap();
+  }
+  await page.setViewportSize(original);
+}
+
 export async function verifyUsability(browser,origin){
-  const page=await browser.newPage({viewport:{width:1280,height:800}});
+  const page=await browser.newPage({viewport:{width:1280,height:800},hasTouch:true});
   page.setDefaultTimeout(9000);
   const go=route=>page.goto(origin+route);
   try{
@@ -21,7 +61,12 @@ export async function verifyUsability(browser,origin){
     assert.equal(await page.getByLabel('Invitation country').inputValue(),'');assert.ok(await page.getByRole('button',{name:'Issue invitation',exact:true}).isDisabled());
 
     for(const [name,query,value] of [['Overdue invoices','Invoice status','overdue'],['Failed webhooks','Delivery state','failed'],['Applications to review','Application status','review'],['Open support tickets','Ticket status','unresolved']]){
-      await go('/');await page.getByRole('link',{name:new RegExp(name)}).first().click();
+      await go('/');
+      if(name==='Failed webhooks'){
+        const health=page.locator('details.service-summary');
+        await health.waitFor();if(!await health.evaluate(e=>e.open))await health.locator('summary').click();
+      }
+      await page.getByRole('link',{name:new RegExp(name)}).first().click();
       await page.getByLabel(query,{exact:true}).waitFor();assert.equal(await page.getByLabel(query,{exact:true}).inputValue(),value);
     }
     await go('/reports');const exportButton=page.getByRole('button',{name:'Export report',exact:true});
@@ -70,6 +115,12 @@ export async function verifyUsability(browser,origin){
         assert.equal(await page.locator('.country-choice:visible').count(),1);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       }
+    }
+    for(const [route,en,fr] of [
+      ['/sign-in','Welcome back','Bienvenue'],['/apply','Where is your school based?','Dans quel pays votre établissement est-il situé ?'],
+      ['/','Needs attention','À traiter'],['/applications/admissions','Registration requests','Demandes d’inscription'],
+      ['/hosting','Country placements','Affectations par pays']]){
+      await verifyReflow(page,origin+route,{en,fr});
     }
   }finally{await page.close();}
 }

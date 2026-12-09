@@ -7,7 +7,7 @@ import { educationSectors } from '../shared/education';
 import {ensurePlan} from './school-management';
 import {resolveSchoolType} from './school-registry';
 import { audit,changed,job } from './events';
-import { anyOperator,globalOwner,requireRole,secretRef,type Actor } from './policy';
+import { anyOperator,digest,globalOwner,requireRole,secretRef,type Actor } from './policy';
 
 const text=z.string().trim().min(1).max(150);
 const optionalUrl=z.union([z.url(),z.literal('')]).default('');
@@ -19,7 +19,7 @@ export const hostingRegionSchema=z.object({
 export const placementSchema=z.object({
   educationSector:z.enum(educationSectors).default('k12'),regionId:text,label:text,portalUrl:optionalUrl,webhookUrl:z.union([z.url(),z.literal('')]).optional(),
   credentialRef:optionalRef,signingRef:optionalRef,signingSecret:z.string().min(32).max(2000).or(z.literal('')).default(''),
-  confirmSwitch:z.boolean().default(false),disableLegacy:z.boolean().default(false),
+  previewToken:z.string().regex(/^[0-9a-f]{64}$/).optional(),confirmSwitch:z.boolean().default(false),disableLegacy:z.boolean().default(false),
 });
 function safeDeployment(row:Row,owner:boolean):Row {
   const {credential_ref,signing_ref,webhook_previous_ref,...safe}=row;
@@ -60,26 +60,49 @@ export async function saveRegion(store:Store,actor:Actor,input:z.infer<typeof ho
     return result.rows[0];
   });
 }
-export async function savePlacement(store:Store,actor:Actor,country:string,input:z.infer<typeof placementSchema>) {
-  requireRole(actor,[]);
+type PlacementInput=z.infer<typeof placementSchema>;
+async function placementPlan(db:Database,country:string,input:PlacementInput,lock:'FOR UPDATE'|'FOR SHARE'){
   if(input.signingSecret&&input.signingRef)throw new BadRequestException('Use a signing secret or an environment reference.');
   if(input.portalUrl&&new URL(input.portalUrl).protocol!=='https:')throw new BadRequestException('Use an HTTPS school management portal URL.');
   if(input.webhookUrl&&!allowedHost(input.webhookUrl))throw new BadRequestException('Use an approved integration webhook host.');
+  if(!await one(db,`SELECT code FROM countries WHERE code=$1 ${lock}`,[country]))throw new NotFoundException('Country not found.');
+  const sector=input.educationSector;
+  const current=await one(db,`SELECT * FROM deployments WHERE country=$1 AND education_sector=$2 ${lock}`,[country,sector]);
+  const webhookUrl=input.webhookUrl??current?.webhook_url??'';
+  const region=await one(db,`SELECT * FROM hosting_regions WHERE id=$1 ${lock}`,[input.regionId]);
+  if(!region)throw new NotFoundException('Hosting region not found.');
+  if(region.state==='retired'||region.state!=='active'&&current?.hosting_region_id!==region.id)throw new ConflictException('Choose an active region for a new assignment.');
+  const routeChanged=Boolean(current&&(current.hosting_region_id!==region.id||(current.portal_url||'')!==input.portalUrl||(current.webhook_url||'')!==webhookUrl));
+  const movingDestination=Boolean(current&&(current.portal_url||current.webhook_url)&&(
+    current.hosting_region_id!==region.id||current.portal_url&&current.portal_url!==input.portalUrl||
+    current.webhook_url&&current.webhook_url!==webhookUrl));
+  if(sector==='higher'&&input.credentialRef)throw new BadRequestException('Use scoped service credentials for higher education.');
+  const schools=(await db.query(`SELECT id,name,school_code,profile->>'type' AS institution_type,deployment_id FROM tenants
+    WHERE country=$1 AND education_sector=$2 AND status<>'archived' ORDER BY id`,[country,sector])).rows;
+  const affected=schools.filter(t=>!t.deployment_id||routeChanged);
+  const credentials=(await db.query('SELECT id,scopes FROM deployment_credentials WHERE deployment_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY id',[current?.id||null])).rows;
+  const scoped=credentials.some(c=>c.scopes.includes('tenant:read'))&&!movingDestination;
+  const legacyRef=movingDestination||input.disableLegacy?'':input.credentialRef||current?.credential_ref;
+  const warnings:string[]=[];
+  if(!input.portalUrl)warnings.push('School portal URL is missing.');
+  if(!scoped&&!await credentialValue(db,legacyRef))warnings.push('A tenant read credential is needed at the destination.');
+  if(webhookUrl&&!input.signingSecret&&!await credentialValue(db,input.signingRef||current?.signing_ref))warnings.push('Webhook signing credential is missing.');
+  const from=current?{region:current.region,portal:current.portal_url,webhook:current.webhook_url}:null;
+  const to={region:region.name,portal:input.portalUrl,webhook:webhookUrl};
+  const previewToken=digest(JSON.stringify([country,sector,current?.configured_at,from,to,input.regionId,input.label,input.disableLegacy,input.credentialRef,input.signingRef,input.signingSecret,affected.map(s=>s.id),credentials.map(c=>c.id),warnings]));
+  return {sector,current,webhookUrl,region,routeChanged,movingDestination,schools,
+    impact:{country,sector,from,to,affected,warnings,revokedCredentials:movingDestination?credentials.length:0,previewToken}};
+}
+export async function previewPlacement(store:Store,actor:Actor,country:string,input:PlacementInput){
+  requireRole(actor,[]);
+  return store.transaction(async db=>(await placementPlan(db,country,input,'FOR SHARE')).impact);
+}
+export async function savePlacement(store:Store,actor:Actor,country:string,input:PlacementInput){
+  requireRole(actor,[]);
   return store.transaction(async db=>{
-    if(!await one(db,'SELECT code FROM countries WHERE code=$1 FOR UPDATE',[country]))throw new NotFoundException('Country not found.');
-    const sector=input.educationSector;
-    const current=await one(db,'SELECT * FROM deployments WHERE country=$1 AND education_sector=$2 FOR UPDATE',[country,sector]);
-    const webhookUrl=input.webhookUrl??current?.webhook_url??'';
-    const region=await one(db,'SELECT * FROM hosting_regions WHERE id=$1 FOR UPDATE',[input.regionId]);
-    if(!region)throw new NotFoundException('Hosting region not found.');
-    if(region.state==='retired'||region.state!=='active'&&current?.hosting_region_id!==region.id)throw new ConflictException('Choose an active region for a new assignment.');
-    const routeChanged=Boolean(current&&(current.hosting_region_id!==region.id||(current.portal_url||'')!==input.portalUrl||(current.webhook_url||'')!==webhookUrl));
-    const movingDestination=Boolean(current&&(current.portal_url||current.webhook_url)&&(
-      current.hosting_region_id!==region.id||current.portal_url&&current.portal_url!==input.portalUrl||
-      current.webhook_url&&current.webhook_url!==webhookUrl));
-    const assigned=await one(db,`SELECT COUNT(*)::int AS total FROM tenants WHERE country=$1 AND education_sector=$2 AND status<>'archived'`,[country,sector]);
-    if(routeChanged&&assigned?.total&&!input.confirmSwitch)throw new ConflictException('Confirm the routing change for the schools already assigned to this country.');
-    if(sector==='higher'&&input.credentialRef)throw new BadRequestException('Use scoped service credentials for higher education.');
+    const {sector,current,webhookUrl,region,routeChanged,movingDestination,schools,impact}=await placementPlan(db,country,input,'FOR UPDATE');
+    if(input.previewToken&&input.previewToken!==impact.previewToken)throw new ConflictException('The placement changed. Preview the current impact before saving.');
+    if(routeChanged&&schools.length&&!input.confirmSwitch)throw new ConflictException('Confirm the routing change for the schools already assigned to this country.');
     const credential=movingDestination||input.disableLegacy?'':input.credentialRef||current?.credential_ref||'';
     const signing=input.signingSecret?await storeCredential(db,input.signingSecret):input.signingRef||current?.signing_ref||'';
     if(webhookUrl&&!demo&&!await credentialValue(db,signing))throw new BadRequestException('Configure a webhook signing secret before enabling delivery.');

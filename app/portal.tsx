@@ -1,4 +1,5 @@
 'use client';
+import {LanguagePicker,useRegistrationLanguage} from './registration-language';
 import {Skeleton,RouteSkeleton,routeShape} from './skeleton';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -226,6 +227,7 @@ export default function Portal() {
 function Overview({data,pending,countryName,controls,exports,router,selectCountry}:{
   data:Item;pending:Item[];countryName:(code:string)=>string;controls:Actions;exports:()=>void;router:ReturnType<typeof useRouter>;selectCountry:(code:string)=>void;
 }) {
+  const {t}=useRegistrationLanguage();
   const market=useSearchParams().get('market')||'';
   const roles=data.actor.memberships.filter((m:Item)=>!market||!m.country||m.country===market).map((m:Item)=>m.role);
   const ops=data.actor.owner||roles.includes('ops');
@@ -244,22 +246,29 @@ function Overview({data,pending,countryName,controls,exports,router,selectCountr
     {title:'Failed webhooks',count:data.totals.failedDeliveries.find((r:Item)=>r.kind==='webhook')?.n||0,caption:'Integration deliveries needing attention',icon:Webhook,tone:'violet',href:'/webhooks/deliveries?status=failed'});
   if(data.actor.owner)statistics.push({title:'Failed notifications',count:data.totals.failedDeliveries.filter((r:Item)=>r.kind!=='webhook').reduce((n:number,r:Item)=>n+r.n,0),
     caption:'Email, SMS and WhatsApp',icon:Bell,tone:'gold',href:'/settings/delivery-failures'});
+  const visible=statistics.filter(item=>item.title==='Open support tickets'?service:item.title==='Overdue invoices'?finance:['Applications to review','Modules awaiting readiness','Failed webhooks'].includes(item.title)?ops:true);
+  const summary=visible.filter(item=>['Total schools','Active schools','Open support tickets'].includes(item.title));
+  const health=visible.filter(item=>['Modules awaiting readiness','Failed webhooks','Failed notifications'].includes(item.title));
+  const attention=visible.filter(item=>!summary.includes(item)&&item.count>0);
+  if(service&&data.totals.urgent)attention.push({title:'High priority support tickets',count:data.totals.urgent,caption:'Support response required',icon:Headphones,tone:'gold',href:'/support?status=priority'});
   const statuses=[{id:'active',name:'Active',tone:'active'},{id:'trialing',name:'Trial',tone:'trial'},{id:'grace',name:'Grace period',tone:'grace'},{id:'suspended',name:'Suspended',tone:'suspended'},{id:'pending',name:'Pending',tone:'pending'},{id:'expired',name:'Expired',tone:'suspended'},{id:'archived',name:'Archived',tone:'pending'}]
     .map(x=>({...x,count:data.totals.byState[x.id]||0}));
   return <>
-    <PageHead heading="Operations overview" body="Manage school onboarding, billing, and support across your markets."><Link className="button secondary" href="/reports/geography">Schools by location</Link><Export onClick={exports}/>{ops&&<Link className="button primary" href={market?'/apply?country='+market:'/apply'}><Plus size={17}/>New application</Link>}</PageHead>
+    <PageHead heading={t("Operations overview")} body={t("Manage school onboarding, billing, and support across your markets.")}><LanguagePicker/><Link className="button secondary" href="/reports/geography">{t("Schools by location")}</Link><Export onClick={exports}/>{ops&&<Link className="button primary" href={market?'/apply?country='+market:'/apply'}><Plus size={17}/>{t("New application")}</Link>}</PageHead>
     {!ops&&service&&<RoleQueue country={market} email={data.actor.email} support/>}{!ops&&finance&&<RoleQueue country={market} email={data.actor.email}/>}
     {!ops&&<div className="management-nav">{service&&<Link href="/support?assignment=mine&status=unresolved">My open tickets</Link>}{service&&<Link href="/support?status=priority">Priority tickets</Link>}{finance&&<Link href="/billing?status=overdue">Outstanding overdue invoices</Link>}{finance&&<Link href="/billing?tab=approvals">Finance approvals</Link>}</div>}
-    <div className="stats">{statistics.filter(item=>item.title==='Open support tickets'?service:item.title==='Overdue invoices'?finance:['Applications to review','Modules awaiting readiness','Failed webhooks'].includes(item.title)?ops:true).map(item=><Link className="stat card" href={item.href} key={item.title}><div className="stat-top"><span className={'metric-icon '+item.tone}><item.icon size={19}/></span><ArrowUpRight className="stat-arrow" size={16}/></div><p>{item.title}</p><strong>{item.count.toLocaleString()}</strong><small>{item.caption}</small></Link>)}</div>
+    <section className="card attention-panel"><CardHead title={t("Needs attention")} description={t("Work in your selected markets")}/>{attention.length?attention.map(item=><Link key={t(item.title)} href={item.href}><item.icon size={17}/><strong>{item.count} · {t(item.title)}</strong><span>{t(item.caption)}</span><ArrowRight size={16}/></Link>):<p>{t("No outstanding actions in this view.")}</p>}</section>
+    {health.length>0&&<details key={health.some(item=>item.count>0)?'issues':'healthy'} open={health.some(item=>item.count>0)} className="card service-summary"><summary>{t(health.some(item=>item.count>0)?'Integration and delivery issues':'Integrations and delivery healthy')}</summary>{health.map(item=><Link key={t(item.title)} href={item.href}>{t(item.title)} · {item.count}</Link>)}</details>}
+    <div className="stats">{summary.map(item=><Link className="stat card" href={item.href} key={t(item.title)}><div className="stat-top"><span className={'metric-icon '+item.tone}><item.icon size={19}/></span><ArrowUpRight className="stat-arrow" size={16}/></div><p>{t(item.title)}</p><strong>{item.count.toLocaleString()}</strong><small>{t(item.caption)}</small></Link>)}</div>
     <div className="overview-grid">
-      <section className="card market-card"><CardHead title="Markets" description="Country onboarding and SMS deployments"><LinkButton onClick={()=>router.push(marketHref('/countries',market))}>{data.actor.owner?'Manage countries':'View countries'}</LinkButton></CardHead>
+      <section className="card market-card"><CardHead title={t("Markets")} description="Country onboarding and SMS deployments"><LinkButton onClick={()=>router.push(marketHref('/countries',market))}>{data.actor.owner?'Manage countries':'View countries'}</LinkButton></CardHead>
         {!data.countries.length?<Empty/>:data.countries.map((market:Item)=>{
           const placements=data.deployments.filter((x:Item)=>x.country===market.code);
           const total=data.totals.byCountry[market.code]||0;
           return <button key={market.code} className="market-row" onClick={()=>selectCountry(market.code)}><span className="market-flag" aria-hidden="true">{flag(market.code)}</span><span className="market-name"><strong>{market.name}</strong><small>{placements.map((p:Item)=>p.label).join(' · ')||'Deployment unassigned'}</small></span><span className="market-count"><strong>{total}</strong><small>{total===1?'school':'schools'}</small></span><Badge value={market.state}/><ChevronRight size={16}/></button>;
         })}
       </section>
-      <section className="card distribution"><CardHead title="School status" description="Access across your selected markets"><span className="status-icon"><Activity size={18}/></span></CardHead>
+      <section className="card distribution"><CardHead title={t("School status")} description="Access across your selected markets"><span className="status-icon"><Activity size={18}/></span></CardHead>
         <div className="bar" aria-label="School status distribution">{statuses.filter(s=>s.count>0).map(s=><div key={s.id} style={{flex:s.count}} className={s.tone} title={s.name+': '+s.count}/>)}</div>
         <div className="legend">{(statuses.filter(s=>s.count>0).length?statuses.filter(s=>s.count>0):statuses.slice(0,4)).map(s=><div key={s.id}><span className={'legend-dot '+s.tone}/><span>{s.name}</span><strong>{s.count}</strong></div>)}</div>
       </section>
@@ -269,7 +278,7 @@ function Overview({data,pending,countryName,controls,exports,router,selectCountr
       {service&&<section className="card"><CardHead title="Module updates" description="Latest events from connected school systems"/>{data.totals.moduleEvents.length?data.totals.moduleEvents.map((r:Item)=><div className="market-row" key={r.tenant_id+r.event_id}><span><strong>{r.module} · {r.name}</strong><small className="block">{r.summary}</small></span><small>{relative(r.occurred_at)}</small></div>):<Empty text="No module events received in this scope."/>}</section>}
     </div>
     <div className="overview-bottom">
-      {ops&&<section className="card"><CardHead title="Applications to review" description="Schools waiting for your team"><LinkButton onClick={()=>router.push(marketHref('/applications?status=review',market))}>View all</LinkButton></CardHead>
+      {ops&&<section className="card"><CardHead title={t("Applications to review")} description="Schools waiting for your team"><LinkButton onClick={()=>router.push(marketHref('/applications?status=review',market))}>View all</LinkButton></CardHead>
         {!pending.length?<Empty text="No applications waiting for review."/>:<ApplicationRows rows={pending.slice(0,5)} countryName={countryName} onOpen={controls.application} compact/>}
       </section>}
       <section className="card activity-card"><CardHead title="Recent activity" description="Updates across your markets"/>

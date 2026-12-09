@@ -67,7 +67,7 @@ const topics: Record<GuideAudience, Topic[]> = {
       steps: [
         'Select the application in your workspace and open School details. While it is open for changes, correct the fields and save.',
         'If you change education systems, review the new questions and document list, confirm the change and save. Open Documents to upload any missing required files.',
-        'Open Documents to read a review note, add a labelled file or replace the current version. Submit the updated document and check the filename now listed.',
+        'From Application overview, choose Replace document or Upload document to open the requested file. Read the reviewer’s note, send the correction, then check the filename and receipt time in Documents.',
         'For a reviewer request, select the replacement, add an optional explanation and choose Send correction for review. If several files are needed, save each earlier file and send the final correction together.'
       ],
       action: 'Open documents', href: '/onboarding/documents'
@@ -189,7 +189,7 @@ const topics: Record<GuideAudience, Topic[]> = {
     },
     {
       title: 'Review registration requests and payments',
-      steps: ['In Applications, open Registration requests and filter by country. Review a school’s name and contact, then approve or reject its request. You can also issue an invitation directly.',
+      steps: ['In Applications, open Registration requests. Use Assigned to me, Overdue, School has replied or Waiting on school. Under Saved views, give your current filters a name to reuse them. Choose Review request to inspect a case and Next case to continue in that view. Approve access request sends the school an invitation to apply.',
         'Reissue or revoke unused invitations as needed. Rejections and revocations require a reason shared with the school.',
         'Finance can verify a payment with the gateway or record a completed external refund. Deposits credit eligible invoices automatically in the same currency.'],
       action: 'Open registration requests', href: '/applications/admissions', roles: ['owner','ops','finance']
@@ -214,7 +214,7 @@ const topics: Record<GuideAudience, Topic[]> = {
         'In Countries, open the market. Enable school onboarding to accept applications under the selected signup status. Turn it off to pause submissions and approvals.',
         'Select Manage country and sector requirements. Choose K–12 or higher education, add the required questions and documents, and mark documents that expire.',
         'Save and preview the draft. A company owner confirms the country team’s approval and publishes it. Saved applications keep their requirements. Set current terms, currencies and education systems in the country settings.',
-        'In Hosting, assign a deployment for each supported country and education system. In Payment routing, match the country and currency to the intended provider account.',
+        'In Hosting, filter missing placements and select the country and education system. Preview the destination, affected schools and credential requirements before saving. In Payment routing, match each currency to the country’s merchant account.',
         'Open Country launches to inspect readiness. Test a registration through the configured market before opening intake to schools.'
       ],
       action: 'Review country launches', href: '/management/launch', roles: ['owner','ops']

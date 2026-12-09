@@ -12,14 +12,9 @@ SchoolOnboarding owns the school ID, country, institution classification, assign
 
 ## Evidence for opening registration
 
-Use one row for each enabled combination. The corporate owner records the evidence links and decision in the launch record. Keep private documents, personal contact data and credentials in the restricted evidence store.
+Open **Management → Country launches**, select the country and choose its offered sectors. Each sector has a separate **Record staging rehearsal** action. Deploy the candidate commit to Hetzner staging. Have the test school complete verification using the designated mailbox and handset, complete a sandbox payment and sign into the correct SIS. Record the staging HTTPS origin, commit SHA, delivery receipt IDs, sandbox merchant and payment references, and the authenticated SIS event ID. Keep the message bodies, personal contact details and credentials in the restricted staging environment.
 
-| Market | Sector | Country team sign-off | Hosted rehearsal | Release decision |
-| --- | --- | --- | --- | --- |
-| Ghana | K–12 | Pending | Pending | Pending |
-| Ghana | Higher education | Pending | Pending | Pending |
-| Nigeria | K–12 | Pending | Pending | Pending |
-| Nigeria | Higher education | Pending | Pending | Pending |
+A country-scoped operator or owner can attest the receipts. The checklist records who attested them and when. Changes to the checked currency, payment, communication, tax, terms, intake or deployment configuration require fresh evidence. The production owner opens registration once every offered sector passes. Demo browser runs are recorded in CI and do not attest a hosted rehearsal.
 
 | Owner | Evidence to collect on the target environment |
 | --- | --- |
@@ -30,7 +25,7 @@ Use one row for each enabled combination. The corporate owner records the eviden
 | Platform and integrations | Confirm DNS, TLS, the approved country/sector hosting allocation, secrets, private file access and transport signing. Verify API, webhook replay, deployment credentials and MCP approvals under each role. Confirm a reference client receives readiness, can launch an eligible school, and loses access after suspension within the configured cache window. Record the actual service available to schools before promising module access. |
 | On-call lead | Exercise the recovery and release procedures below. Record start/end times, latest usable backup, private files recovered, identity login, invoice totals, audit history, alert receipt, rollback and the approved release image digest. |
 
-The automated browser run covers four country/sector combinations with a loopback OIDC test issuer. It exercises email-link and SMS-code handling, reviewer decisions, owner invitations, private file renewal, deployment isolation, trial access and suspension. The service suite covers billing, integrations, support, reporting, permissions and upgrade paths. Real delivery, commercial terms, operating capacity and country approval need separate evidence.
+The automated browser run discovers the enabled countries and offered sectors (currently nine countries with two sectors each) with a loopback OIDC test issuer. It exercises email-link and SMS-code handling, reviewer decisions, owner invitations, private file renewal, deployment isolation, trial access and suspension. The service suite covers billing, integrations, support, reporting, permissions and upgrade paths. Real delivery, commercial terms, operating capacity and country approval need separate evidence.
 
 ## Release and monitoring
 

@@ -175,15 +175,45 @@ export async function admit(db:Database,market:Row|undefined,input:{country:stri
   if(policy.mode!=='open'||policy.charge!=='none')throw unavailable();
   return null;
 }
-export const queueFilter=z.object({country:country.optional(),q:z.string().trim().max(150).optional(),state:z.enum(['requested','invited','started','submitted','revoked','rejected']).optional(),offset:z.coerce.number().int().min(0).max(1000000).default(0)});
+export const queueFilter=z.object({country:country.optional(),q:z.string().trim().max(150).optional(),view:z.enum(['mine','overdue','replied','waiting']).optional(),state:z.enum(['requested','invited','started','submitted','revoked','rejected']).optional(),offset:z.coerce.number().int().min(0).max(1000000).default(0)});
+export const reviewerViewInput=z.discriminatedUnion('action',[
+  z.object({action:z.literal('save'),name:z.string().trim().min(1).max(60),filters:queueFilter.omit({offset:true})}),
+  z.object({action:z.literal('remove'),name:z.string().trim().min(1).max(60)})
+]);
+export async function reviewerViews(db:Database,actor:Actor,input?:z.infer<typeof reviewerViewInput>){
+  const roles=actor.memberships.filter(m=>!m.tenant_id&&['owner','ops','finance'].includes(m.role));
+  if(!roles.length)throw new ForbiddenException();
+  const allowed=(c?:string)=>!c||roles.some(r=>!r.country||r.country===c);
+  if(input?.action==='save'){
+    if(!allowed(input.filters.country))throw new ForbiddenException();
+    await db.query('INSERT INTO reviewer_views VALUES($1,$2,$3) ON CONFLICT(subject,name) DO UPDATE SET filters=EXCLUDED.filters',
+      [actor.subject,input.name,json(input.filters)]);
+  }else if(input)await db.query('DELETE FROM reviewer_views WHERE subject=$1 AND name=$2',[actor.subject,input.name]);
+  const rows=await db.query('SELECT name,filters FROM reviewer_views WHERE subject=$1 ORDER BY name',[actor.subject]);
+  return rows.rows.filter(row=>allowed(row.filters.country));
+}
 export async function admissionQueue(db:Database,actor:Actor,filter:z.infer<typeof queueFilter>){
   const roles=actor.memberships.filter(m=>!m.tenant_id&&['owner','ops','finance'].includes(m.role));
   if(!roles.length||filter.country&&!roles.some(r=>!r.country||r.country===filter.country))throw new ForbiddenException();
-  return (await db.query(`SELECT count(*) OVER()::int AS matched,c.id,c.country,c.institution,c.email,c.state,c.note,c.expires_at,c.updated_at,c.policy,c.application_id,
-    CASE WHEN d.erased_at IS NULL THEN d.case_id END AS dossier,d.verified_at,d.due_at,d.assignee,p.reference,p.state AS payment_state,p.currency,p.amount,p.credited,p.refunded,p.refund_reference,p.reported_amount,p.reported_currency FROM admission_cases c LEFT JOIN registration_dossiers d ON d.case_id=c.id LEFT JOIN LATERAL
+  return (await db.query(`SELECT count(*) OVER()::int AS matched,c.id,c.country,c.institution,c.email,c.state,c.note,c.expires_at,c.updated_at,c.policy,c.application_id,coalesce(last_note.at,a.updated_at,d.invited_at,c.created_at) AS waiting_since,
+    CASE WHEN d.erased_at IS NULL THEN d.case_id END AS dossier,d.verified_at,d.due_at,coalesce(nullif(d.assignee,''),a.owner) AS assignee,p.reference,p.state AS payment_state,p.currency,p.amount,p.credited,p.refunded,p.refund_reference,p.reported_amount,p.reported_currency FROM admission_cases c LEFT JOIN registration_dossiers d ON d.case_id=c.id LEFT JOIN LATERAL
     (SELECT * FROM admission_payments WHERE case_id=c.id ORDER BY created_at DESC LIMIT 1) p ON true
+    LEFT JOIN applications a ON a.id=c.application_id
+    LEFT JOIN LATERAL (SELECT timestamped.* FROM (
+      SELECT sender='reviewer' AS staff,created_at AS at,id FROM registration_messages WHERE case_id=c.id
+      UNION ALL SELECT sender='reviewer',created_at,id FROM application_messages WHERE application_id=c.application_id
+    ) timestamped ORDER BY at DESC,id DESC LIMIT 1) last_note ON true
     WHERE ($1::boolean OR c.country=ANY($2::text[])) AND ($3::text IS NULL OR c.country=$3) AND ($5::text IS NULL OR c.state=$5)
-      AND ($6='' OR strpos(lower(concat_ws(' ',c.institution,c.email,c.id,d.assignee)),lower($6))>0)
-      ORDER BY c.updated_at DESC,c.id LIMIT 51 OFFSET $4`,
-    [roles.some(r=>!r.country),roles.map(r=>r.country).filter(Boolean),filter.country||null,filter.offset,filter.state||null,filter.q||''])).rows;
+      AND ($6='' OR strpos(lower(concat_ws(' ',c.institution,c.email,c.id,p.reference,d.assignee,a.owner)),lower($6))>0)
+      AND ($7::text IS NULL OR (d.erased_at IS NULL AND c.state NOT IN ('revoked','rejected')
+        AND coalesce(a.status,'') NOT IN ('approved','withdrawn','rejected') AND CASE $7
+          WHEN 'mine' THEN lower(coalesce(nullif(d.assignee,''),a.owner))=lower($8)
+          WHEN 'overdue' THEN d.due_at<now()
+          WHEN 'replied' THEN last_note.staff=false
+          WHEN 'waiting' THEN last_note.staff=true OR (last_note.staff IS NULL AND (a.status='needs_info' OR c.state='invited'))
+        END))
+      ORDER BY CASE WHEN $7='overdue' THEN d.due_at END ASC,
+        CASE WHEN $7 IN ('replied','waiting','mine') THEN coalesce(last_note.at,a.updated_at,d.invited_at,c.created_at) END ASC,
+        c.updated_at DESC,c.id LIMIT 51 OFFSET $4`,
+    [roles.some(r=>!r.country),roles.map(r=>r.country).filter(Boolean),filter.country||null,filter.offset,filter.state||null,filter.q||'',filter.view||null,actor.email])).rows;
 }

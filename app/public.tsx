@@ -52,12 +52,13 @@ export function SignIn({continuation='/',problem=''}:{continuation?:string;probl
     <p>{t('Use your work email to sign in.')} · {brand.name}</p>
     {needsMembership&&<p role="status">{t("Open your school or staff invitation, or sign in with the account and connection approved by your organization.")}</p>}
     {sessionPending?<Skeleton kind="field" label="Loading sign-in options…"/>:demoMode?<><p>{t("The preview uses demo accounts.")}</p><button className="button primary" onClick={async()=>{try{if(signedOut)await api('/auth/demo',{role:'owner'});window.location.assign('/');}catch(e){setDemoError((e as Error).message);}}}>{t("Open demo portal")}<ArrowRight size={16}/></button>{demoError&&<p className="error" role="alert">{demoError}</p>}</>:
-      <a href={'/api/auth/login?'+new URLSearchParams({return:continuation,...(needsMembership?{switch:'1'}:{})})} className="button primary">{t(needsMembership?'Switch sign-in account':'Continue to sign in')}<ArrowRight size={16}/></a>}
+      <a href={'/api/auth/login?'+new URLSearchParams({return:continuation,...(needsMembership?{switch:'1'}:{})})} className="button primary">{t(needsMembership?'Switch sign-in account':'Sign in with institutional account')}<ArrowRight size={16}/></a>}
     {!!providers.length&&<div className="identity-options">{providers.map(provider=>
       <a className="button secondary" aria-label={'Continue with '+provider.label} key={provider.alias} href={'/api/auth/login?'+new URLSearchParams({provider:provider.alias,return:continuation})}>
         <img src={'/identity/'+provider.provider+'.svg'} width="18" height="18" alt=""/><span>{provider.label}</span></a>)}
-      <p>{t("Already use a portal password?")} <a href="/api/auth/account">{t("Sign in and link your existing account")}</a>.</p></div>}
-    <div className="auth-links"><p>{t("Still applying?")} <Link href="/onboarding">{t("Continue my registration")}</Link></p><p>{t("New school?")} <Link href="/apply">{t("Register your school")}</Link></p></div>
+      </div>}
+    <section className="auth-links"><h2>{t("School applications")}</h2><Link className="button secondary" href="/onboarding">{t("Continue my application")}</Link><p>{t("New school?")} <Link href="/apply">{t("Register your school")}</Link></p></section>
+    {!!providers.length&&<details className="signin-help"><summary>{t("Sign-in help")}</summary><p>{t("Already use a portal password?")} <a href="/api/auth/account">{t("Sign in and link your existing account")}</a>.</p></details>}
   </AuthLayout>;
 }
 

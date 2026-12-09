@@ -10,8 +10,7 @@ import { ArrowLeft, ArrowRight, Check, CheckCircle2, Plus, Save } from 'lucide-r
 import { api, Control, Empty, flag, moduleOptions, type Field, type Item } from './components';
 import { useBrand } from './branding';
 import {SchoolSteps} from '@schoolops/ui/forms';
-import {uploadChunks} from './registration-case';
-import { encodeDocument } from './document-upload';
+import { uploadChunks, encodeDocument } from './document-upload';
 import { IntakeQuestions,intakeAnswers } from './intake-fields';
 import {LocationFields} from './location-fields';
 import { InstitutionFields } from './institution-fields';
@@ -53,6 +52,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
   const [draft,setDraft]=useState<Item>({});
   const [sector,setSector]=useState('');
   const [country,setCountry]=useState('');
+  const [countrySearch,setCountrySearch]=useState('');
   const [choosing,choose]=useState(false),[receipt,setReceipt]=useState(''),[hasCode,setHasCode]=useState(false);
   const [step,setStep]=useState(0);
   const [ready,setReady]=useState(false);
@@ -178,8 +178,18 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       const response=await api('/v1/apply',{locale:lang,admissionToken:pass||undefined,captchaToken:security.token,...values(),country,email:data.email,answers:intakeAnswers(entries,intake),confirmSector:entries.has('confirmSector'),intakeTicket:intake?.ticket,enrolment:Number(data.enrolment),campuses,documents,staged,dpaVersion:data.acceptDpa==='on'?market?.dpaVersion:undefined,termsVersion:market?.termsVersion,accepted:data.accepted==='on',draftToken:draftToken||undefined});
       try{localStorage.removeItem(draftKey);sessionStorage.removeItem(storageKey);}catch{}
       setResult(response);requestAnimationFrame(()=>heading.current?.focus());
-    }catch(e){setError((e as Error).message);}finally{security.reset();setBusy(false);}
+     }catch(e){
+      setError((e as Error).message);
+      if(tracked&&(pass||draftToken)){
+        try{
+          const latest=pass?await api('/v1/admission/resume',{resume:pass}):await api('/v1/apply/draft/read',{token:draftToken});
+          setFiles(latest.files||[]);
+        }catch{/* The saved offset is also recovered when the applicant reopens the form. */}
+      }
+    }finally{security.reset();setBusy(false);}
   }
+  const countryName=(m:Item)=>lang==='fr'?new Intl.DisplayNames(['fr'],{type:'region'}).of(m.code)||m.name:m.name;
+  const visibleMarkets=markets.filter(m=>market&&!choosing?m.code===country:(countryName(m)+' '+m.code).toLocaleLowerCase().includes(countrySearch.toLocaleLowerCase().trim()));
   const content=<section className="apply-box wizard">
       {receipt?<div className="success-state" role="status"><CheckCircle2 className="entry-icon"/><h1>{t("Request received")}</h1><p>{t("Check your work inbox to continue.")} <strong>{receipt}</strong></p><p>{t("Open the private link to verify your address and follow your request.")}</p><Link className="button primary" href="/onboarding">{t("Continue my registration")}</Link><button type="button" className="button secondary" onClick={()=>{setHasCode(true);setReceipt('');}}>{t("I have an invitation code")}</button></div>:result?<div className="success-state"><CheckCircle2 className="entry-icon"/><h1 ref={heading} tabIndex={-1}>{t("Check your email")}</h1><p>{t("Your applicant account is ready. Open the link sent to")} {summary.email}. {t('Then verify your mobile number to send your application for review.')}</p>
         {result.verificationUrl&&<Link className="button primary" href={result.verificationUrl}>Verify demo application <ArrowRight size={16}/></Link>}
@@ -190,13 +200,16 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
         {embedded&&<SchoolSteps label={lang==='fr'?'Progression de l’inscription':'Registration progress'} current={step} labels={applicationSteps.map(t)} onBack={move}/>}
         <div className="apply-heading"><h1 tabIndex={-1} ref={heading}>{t(headings[step])}</h1><p>{t(instructions[step])}</p></div>
         <fieldset data-step hidden={step!==0}><legend className="entry-sr">{t("School country")}</legend>
-          <div className="country-choices">{markets.filter(m=>!market||choosing||m.code===country).map(m=><label className="country-choice" key={m.code}>
-            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account||admission)&&country!==m.code} onChange={()=>{choose(false);setCountry(m.code);setSector('');setDraft(d=>({...d,educationSector:'',type:'',typeCode:'',regionCode:'',districtCode:''}));setError('');setSaved('');setEmailDraft('');}}/>
+          {(!market||choosing)&&<label className="field country-search">{t('Find your country')}<input type="search" value={countrySearch} onChange={e=>setCountrySearch(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}/></label>}
+          {!visibleMarkets.length&&<p role="status">{t('No enabled country matches your search.')}</p>}
+          <div className="country-choices">{visibleMarkets.map(m=><label className="country-choice" key={m.code}>
+            <input type="radio" name="country" value={m.code} checked={country===m.code} required disabled={!!(draftToken||account||admission)&&country!==m.code} onChange={()=>{choose(false);setCountrySearch('');setCountry(m.code);setSector('');setDraft(d=>({...d,educationSector:'',type:'',typeCode:'',regionCode:'',districtCode:''}));setError('');setSaved('');setEmailDraft('');}}/>
             <span className="country-flag" aria-hidden="true">{flag(m.code)}</span>
-            <span className="choice-text"><strong>{lang==='fr'?new Intl.DisplayNames(['fr'],{type:'region'}).of(m.code):m.name}</strong><small>{t(admissionModes[m.admission.mode as keyof typeof admissionModes])}</small></span>
+            <span className="choice-text"><strong>{countryName(m)}</strong></span>
             <span className="choice-radio" aria-hidden="true">{country===m.code&&<Check size={12}/>}</span>
           </label>)}</div>
           {market&&!draftToken&&!admission&&!account&&<button type="button" className="entry-link" onClick={()=>choose(!choosing)}>{t(choosing?'Keep selected country':'Change country')}</button>}
+          {market&&!choosing&&!admission&&<p className="country-policy">{t(admissionModes[market.admission.mode as keyof typeof admissionModes])}{market.admission.mode==='request'&&' · '+t('After approval, we email a single-use invitation.')}</p>}
           {needsGate&&market&&<AdmissionGate key={market.code} market={market} record={admission} resume={pass} initialCode={inviteCode} showCode={hasCode} onRequested={setReceipt} onResume={resumeAdmission} storageKey={storageKey}/>}
           {admission&&!draftToken&&<button type="button" className="entry-link" onClick={()=>{sessionStorage.removeItem(storageKey);location.assign('/apply');}}>{t("Start a different registration")}</button>}
           {draftToken&&<p className="entry-foot">{t("Resuming your emailed draft.")} <Link href={start}>{t("Start a new application")}</Link></p>}
@@ -228,7 +241,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
           <div key={country+sector} className="country-requirements">
             {market?.verificationRequirements&&<p>{lang==='fr'&&market.verificationRequirementsFr||market.verificationRequirements}</p>}
             {!!labels.length&&<><h2>{t("Required documents")}</h2><p id="document-upload-help">{t("Upload PDF, PNG, or JPG files, up to 2 MB in total. Interrupted transfers resume when you select the same file.")}</p>
-              {labels.map((label:string,i:number)=><label className="field" key={label}><span>{label}</span><input name={'document'+i} type="file" aria-describedby="document-upload-help" accept=".pdf,.png,.jpg,.jpeg" required={!files.some(f=>f.label===label&&f.clean)}/>{files.find(f=>f.label===label)?.filename}</label>)}</>}
+              {labels.map((label:string,i:number)=><label className="field" key={label}><span>{label}</span><input name={'document'+i} type="file" aria-describedby="document-upload-help" accept=".pdf,.png,.jpg,.jpeg" required={!files.some(f=>f.label===label&&f.clean)}/>{files.filter(f=>f.label===label).map(f=><small key={f.id} role="status">{f.filename} · {f.clean?t('Received'):Math.round(100*f.received/f.size)+'% · '+t('Select the same file to resume.')}</small>)}</label>)}</>}
             {market?.dpaText&&<><details><summary>{t("Data processing agreement ·")} {market.dpaVersion}</summary><p className="preserve">{lang==='fr'&&market.dpaTextFr||market.dpaText}</p></details><Control field={{type:'checkbox',name:'acceptDpa',label:t('I accept the data processing agreement.'),required:true}}/></>}
             {market?.termsText&&<details><summary>{t("Read application terms for")} {market.name}</summary><p className="preserve">{lang==='fr'&&market.termsTextFr||market.termsText}</p></details>}
             <Control field={{type:'checkbox',name:'accepted',label:t('I am authorized to apply for this school and accept the application terms.'),required:true}}/>

@@ -1,5 +1,5 @@
 import {schoolIdentity} from './school-identity';
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { one, type Database, type Store, type Row } from './db';
 import { evaluateAccess, modules, same, schoolStatus } from './policy';
@@ -51,8 +51,9 @@ async function handleIntegration(req:Request,db:Database,tenantId:string,action:
         !same(header(req,'x-event-signature')||'',webhookSignature(secret,timestamp,req.rawBody.toString()))) throw new ForbiddenException('Invalid event signature.');
     }
   if(action==='events'||action==='events-webhook'){
-    const event=z.object({version:z.literal(1),eventId:z.uuid(),module:moduleSchema,kind:z.enum(['activity','incident.opened','incident.resolved']),
+    const event=z.object({version:z.literal(1),eventId:z.uuid(),module:moduleSchema,kind:z.enum(['activity','incident.opened','incident.resolved','sign_in']),
       summary:z.string().trim().min(1).max(500),occurredAt:z.iso.datetime({offset:true})}).strict().parse(req.body);
+    if(event.kind==='sign_in'&&(event.module!=='SIS'||Date.parse(event.occurredAt)>Date.now()+300000))throw new BadRequestException('Supply a completed SIS sign-in time.');
     if(!await one(db,'SELECT module FROM grants WHERE tenant_id=$1 AND module=$2 AND enabled',[tenant.id,event.module]))
       throw new ForbiddenException('This module is outside the school entitlement.');
     const values=[assigned!.id,event.eventId,tenant.id,tenant.country,event.module,event.kind,event.summary,event.occurredAt];

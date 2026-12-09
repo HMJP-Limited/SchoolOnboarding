@@ -5,7 +5,7 @@ import {createHmac,randomBytes} from 'node:crypto';
 import {freeAdmission,type AdmissionPolicy} from '../shared/admission';
 import {Store,one} from '../server/db';
 import {seed} from '../server/seed';
-import {admissionQueue,beginOpen,decideAdmission,issueAdmission,policyDesk,redeemAdmission,requestAdmission,savePolicy} from '../server/admission';
+import {admissionQueue,reviewerViews,beginOpen,decideAdmission,issueAdmission,policyDesk,redeemAdmission,requestAdmission,savePolicy} from '../server/admission';
 import {admissionCheckout,admissionStatus,checkAdmissionPayment,recordAdmissionRefund} from '../server/admission-payments';
 import {applicationSchema,publicMarkets,submitApplication} from '../server/operations';
 import {draftSchema,saveIntakeDraft} from '../server/intake';
@@ -164,4 +164,16 @@ test('verified registration charges survive retries, reconcile exceptions, and c
     await recordAdmissionRefund(db,owner,ref,'external-refund');await recordAdmissionRefund(db,owner,ref,'external-refund');
     assert.equal(Number((await admissionStatus(db,fee)).payment?.refunded),1500);
   }finally{globalThis.fetch=originalFetch;if(oldKey)process.env.PROVIDER_MASTER_KEY=oldKey;else delete process.env.PROVIDER_MASTER_KEY;}
+});
+
+test('review filters and saved views follow reviewer identity and market',async()=>{
+  const reviewer={...ghOps,subject:'reviewer-a'},other={...ghOps,subject:'reviewer-b'};
+  const filters={country:'GH',view:'replied' as const};
+  await reviewerViews(db,reviewer,{action:'save',name:'Ghana replies',filters});
+  assert.deepEqual(await reviewerViews(db,reviewer),[{name:'Ghana replies',filters}]);
+  assert.deepEqual(await reviewerViews(db,other),[]);
+  await assert.rejects(()=>reviewerViews(db,reviewer,{action:'save',name:'Outside market',filters:{country:'NG'}}));
+  await assert.rejects(()=>reviewerViews(db,school));await assert.rejects(()=>admissionQueue(db,reviewer,{country:'NG',offset:0}));
+  await reviewerViews(db,reviewer,{action:'remove',name:'Ghana replies'});
+  assert.deepEqual(await reviewerViews(db,reviewer),[]);
 });

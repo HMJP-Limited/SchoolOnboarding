@@ -1,3 +1,4 @@
+import {registrationProgress} from './registration-progress';
 import { ForbiddenException } from '@nestjs/common';
 import { z } from 'zod';
 import { anyOperator, type Actor } from './policy';
@@ -72,22 +73,10 @@ export async function reports(store:Store,operator:Actor,selection?:string|Repor
     store.query(`SELECT country,education_sector,count(*)::int AS schools,count(deployment_id)::int AS assigned
       FROM tenants WHERE ($1::boolean OR country=ANY($2::text[])) AND ($3::text IS NULL OR country=$3)
       GROUP BY country,education_sector ORDER BY country,education_sector`,[all,countryAccess,selected]),
-    store.query(`WITH cohort AS (
-      SELECT c.id,c.country,coalesce(t.education_sector,a.profile->>'educationSector',draft.sector,'unknown') AS sector,
-        (d.verified_at IS NOT NULL OR a.verified_at IS NOT NULL) AS verified,
-        EXISTS(SELECT 1 FROM registration_files f WHERE f.case_id=c.id AND f.clean) OR
-          EXISTS(SELECT 1 FROM attachments f WHERE f.application_id=a.id) AS evidence,
-        a.id IS NOT NULL AS submitted,t.id IS NOT NULL AS approved
-      FROM admission_cases c LEFT JOIN registration_dossiers d ON d.case_id=c.id
-      LEFT JOIN applications a ON a.id=c.application_id LEFT JOIN tenants t ON t.application_id=a.id
-      LEFT JOIN LATERAL (SELECT ad.fields->>'educationSector' AS sector FROM application_drafts ad
-        WHERE ad.admission_id=c.id AND ad.fields->>'educationSector' IN ('k12','higher') ORDER BY ad.expires_at DESC,ad.id LIMIT 1) draft ON true
-      WHERE ($1::boolean OR c.country=ANY($2::text[])) AND ($3::text IS NULL OR c.country=$3)
-        AND ($4::date IS NULL OR c.created_at >= $4::date) AND ($5::date IS NULL OR c.created_at < $5::date+interval '1 day')
-    ) SELECT country,sector,count(*)::int AS cases,count(*) FILTER(WHERE verified)::int AS verified,
-      count(*) FILTER(WHERE evidence)::int AS evidence,count(*) FILTER(WHERE submitted)::int AS submitted,
-      count(*) FILTER(WHERE approved)::int AS approved FROM cohort GROUP BY country,sector ORDER BY country,sector`,
-      [all,countryAccess,selected,...periods]),
+    registrationProgress(store,[all,countryAccess,selected,...periods]),
   ]);
-  return {registrationFunnel:registrations.rows,educationSystems:sectors.rows,filters:filter,operations:ops.rows,finance:amounts.rows,adjustments:adjustments.rows,cash:cash.rows,taxes:taxes.rows,support:support.rows,aging:aging.rows,funnel:funnel.rows};
+  const reviewers=roles.filter(m=>['owner','ops'].includes(m.role));
+  const caseDrilldown=reviewers.some(m=>!m.country)||(selected?reviewers.some(m=>m.country===selected):
+    !all&&countryAccess.length>0&&countryAccess.every(c=>reviewers.some(m=>m.country===c)));
+  return {caseDrilldown,registrationFunnel:registrations.rows,educationSystems:sectors.rows,filters:filter,operations:ops.rows,finance:amounts.rows,adjustments:adjustments.rows,cash:cash.rows,taxes:taxes.rows,support:support.rows,aging:aging.rows,funnel:funnel.rows};
 }

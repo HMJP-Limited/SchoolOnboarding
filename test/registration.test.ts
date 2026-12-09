@@ -1,3 +1,4 @@
+import {admissionQueue} from '../server/admission';
 import {after,before,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:net';
@@ -32,6 +33,8 @@ test('private request, country scope, collaborator roles, handover and independe
   const {token,key}=await caseFor('Dossier college',contact);
   await assert.rejects(operatorCase(db,wrong,key,'read',{}));
   await operatorCase(db,owner,key,'message',{message:'Merci de confirmer le mandat.'});
+  const waiting=await admissionQueue(db,owner,{country:'GH',view:'waiting',offset:0});
+  assert.ok(waiting.some(row=>row.id===key&&row.waiting_since));
   await schoolCase(db,'invite',{token,address:preparer,role:'prepare'});
   const prep=await link(preparer);
   await assert.rejects(schoolCase(db,'prepare',{token:prep,fields:{city:'Accra'}}));

@@ -53,12 +53,13 @@ export async function launchReadiness(db:Database,actor:Actor,country:string){
   const sectors:string[]=scope?.sectors||['k12','higher'];
   const c=await one(db,'SELECT * FROM countries WHERE code=$1',[country]);
   if(!c)throw new NotFoundException();
-  const [routes,profiles,providers,deployments,reviews]=await Promise.all([
-    db.query(`SELECT r.id,r.currency,r.account_id,r.provider,r.config,r.secret_ref FROM routes r LEFT JOIN payment_accounts a ON a.id=r.account_id WHERE r.country=$1 AND r.mode='live' AND r.enabled AND (a.id IS NULL OR a.enabled AND a.mode='live') ORDER BY r.id`,[country]),
+  const [routes,profiles,providers,deployments,reviews,rehearsals]=await Promise.all([
+    db.query(`SELECT r.id,r.currency,r.account_id,r.provider,r.config,r.secret_ref,r.method,r.priority,a.revision AS merchant_revision FROM routes r LEFT JOIN payment_accounts a ON a.id=r.account_id WHERE r.country=$1 AND r.mode='live' AND r.enabled AND (a.id IS NULL OR a.enabled AND a.mode='live') ORDER BY r.id`,[country]),
     db.query('SELECT id,config FROM invoice_profiles WHERE country=$1 AND effective_on<=CURRENT_DATE ORDER BY effective_on DESC,revision DESC LIMIT 1',[country]),
     db.query("SELECT id,channel,updated_at FROM communication_providers WHERE country IN ($1,'') AND mode='live' AND enabled ORDER BY id",[country]),
-    db.query('SELECT d.id,d.education_sector,d.portal_url,d.webhook_url,r.id AS region,r.state,r.name FROM deployments d LEFT JOIN hosting_regions r ON r.id=d.hosting_region_id WHERE d.country=$1 ORDER BY d.id',[country]),
-    db.query('SELECT * FROM launch_reviews WHERE country=$1',[country])]);
+    db.query('SELECT d.id,d.education_sector,d.portal_url,d.webhook_url,d.configured_at,d.webhook_revision,r.id AS region,r.state,r.name FROM deployments d LEFT JOIN hosting_regions r ON r.id=d.hosting_region_id WHERE d.country=$1 ORDER BY d.id',[country]),
+    db.query('SELECT * FROM launch_reviews WHERE country=$1',[country]),
+    db.query('SELECT * FROM launch_rehearsals WHERE country=$1',[country])]);
   const currencies:string[]=c.config.currencies||[],valid=currencies.length>0&&currencies.includes(c.config.defaultCurrency);
   const missing=currencies.filter(code=>!routes.rows.some(r=>r.currency===code));
   const checks:{item:string;label:string;ready:boolean;detail:string;fingerprint:string}[]=[];
@@ -72,14 +73,46 @@ export async function launchReadiness(db:Database,actor:Actor,country:string){
     const fallback=channel==='email'&&Boolean(process.env.SMTP_URL);
     add(channel,channel==='email'?'Email delivery':'SMS delivery',Boolean(rows.length||fallback),rows.length+' live profiles'+(fallback?' · server SMTP available':''),[rows,fallback]);
   }
+  const common=checks.map(check=>check.fingerprint);
   for(const sector of sectors){
     const version=await one(db,'SELECT version,published_by FROM intake_versions WHERE country=$1 AND sector=$2 ORDER BY version DESC LIMIT 1',[country,sector]);
     add('intake-'+sector,'Published '+sector+' intake',!!version,version?'Version '+version.version+' · '+version.published_by:'Owner publication required',version||null);
     const d=deployments.rows.find(r=>r.education_sector===sector);
     add(sector,sector==='k12'?'K–12 hosting and deployment':'Higher education hosting and deployment',Boolean(d?.state==='active'&&d.portal_url&&d.webhook_url),d?.name||'Hosting assignment required',d||null);
+    const fingerprint=digest(JSON.stringify([...common,version,d]));
+    const previous=rehearsals.rows.find(r=>r.sector===sector);
+    const current=previous?.fingerprint===fingerprint;
+    checks.push({item:'rehearsal-'+sector,label:'Staging rehearsal · '+sector,ready:current,fingerprint,
+      detail:current?'Staging run '+previous!.evidence.release.slice(0,12):previous?'Configuration changed. Repeat the rehearsal.':'Record delivery, sandbox payment and SIS sign-in receipts.'});
   }
-  const items=checks.map(check=>({...check,review:reviews.rows.find(r=>r.item===check.item&&r.fingerprint===check.fingerprint)||null}));
+  const items=checks.map(check=>({...check,review:check.item.startsWith('rehearsal-')?
+    rehearsals.rows.find(r=>'rehearsal-'+r.sector===check.item&&r.fingerprint===check.fingerprint)||null:
+    reviews.rows.find(r=>r.item===check.item&&r.fingerprint===check.fingerprint)||null}));
   return {country,sectors,name:c.name,state:c.state,items,ready:items.every(r=>r.ready&&r.review)};
+}
+const receiptRef=z.string().trim().min(1).max(200);
+export const rehearsalInput=z.object({
+  sector:z.enum(['k12','higher']),stagingHost:z.url({protocol:/^https$/}).refine(value=>{
+    const url=new URL(value);
+    return !url.username&&!url.password&&!url.search&&!url.hash&&url.pathname==='/';
+  },'Enter the HTTPS staging origin.'),release:z.string().regex(/^[a-f0-9]{7,40}$/),
+  emailReceipt:receiptRef,smsReceipt:receiptRef,sandboxAccount:receiptRef,paymentReceipt:receiptRef,sisSignIn:receiptRef,
+  fingerprint:z.string().length(64)
+});
+export async function recordRehearsal(store:Store,actor:Actor,country:string,input:z.infer<typeof rehearsalInput>){
+  return store.transaction(async db=>{
+    requireMarket(actor,ops,country);
+    await db.query('SELECT code FROM countries WHERE code=$1 FOR UPDATE',[country]);
+    const report=await launchReadiness(db,actor,country);
+    const {sector,fingerprint,...evidence}=input;
+    const check=report.items.find(item=>item.item==='rehearsal-'+sector);
+    if(!check||check.fingerprint!==fingerprint)throw new ConflictException('Reload the checklist and verify the current configuration.');
+    await db.query(`INSERT INTO launch_rehearsals(country,sector,fingerprint,evidence,verified_by) VALUES($1,$2,$3,$4,$5)
+      ON CONFLICT(country,sector) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,evidence=EXCLUDED.evidence,
+      verified_by=EXCLUDED.verified_by,verified_at=now()`,[country,sector,fingerprint,JSON.stringify(evidence),actor.email]);
+    await audit(db,actor.email,'launch.rehearsal',sector+' · '+evidence.release,country);
+    return {ok:true};
+  });
 }
 export async function launchAction(store:Store,actor:Actor,country:string,action:string,item?:string){
   return store.transaction(async db=>{
@@ -87,6 +120,7 @@ export async function launchAction(store:Store,actor:Actor,country:string,action
     const report=await launchReadiness(db,actor,country);
     if(action==='verify'){
       const check=report.items.find(r=>r.item===item);
+      if(item?.startsWith('rehearsal-'))throw new ConflictException('Supply the staging rehearsal receipts.');
       if(!check?.ready)throw new ConflictException('Complete the configuration before verification.');
       await db.query(`INSERT INTO launch_reviews VALUES($1,$2,$3,$4,now()) ON CONFLICT(country,item) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,verified_by=EXCLUDED.verified_by,verified_at=now()`,[country,item,check.fingerprint,actor.email]);
     }else if(action==='open'){
