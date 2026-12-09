@@ -3,7 +3,8 @@ import {useRegistrationLanguage,LanguagePicker} from './registration-language';
 import {useBrand} from './branding';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, Check } from 'lucide-react';
+import {SchoolSteps} from '@schoolops/ui/forms';
+import { ArrowUpRight } from 'lucide-react';
 import { Brand } from './components';
 
 export const applicationSteps=['Country','School details','Campuses & modules','Review & submit'];
@@ -19,14 +20,10 @@ export function PublicShell({children, title='School portal', description, step,
       <nav aria-label={t("School portal")}>{picker&&<LanguagePicker/>}<Link href="/onboarding">{t("Continue my registration")}</Link><Link className="entry-signin" href="/sign-in">{t("Sign in")} <ArrowUpRight size={15}/></Link></nav>
     </header>
     <div className="entry-layout">
-      <aside className="entry-cover"><div className="cover-content">
+      <aside className={step===undefined?'':'register-side'}><div className="entry-cover"><div className="cover-content">
         <p className="cover-title">{t(title)}</p>
         {description&&<p className="cover-description">{t(description)}</p>}{onboardingGuideEnabled&&step!==undefined&&<Link className="wizard-guide-link" href={lang==='fr'?'/registration/guide?lang=fr':'/guide'} target="_blank" rel="noopener noreferrer">{t("Registration guide (opens in a new tab)")}</Link>}
-        {step!==undefined&&<ol className="entry-steps" aria-label="Application progress">{applicationSteps.map((label,i)=><li key={label} aria-current={i===step?'step':undefined}>
-          <button type="button" disabled={i>=step} onClick={()=>onStep?.(i)}>
-            <span className="step-index">{i<step?<Check size={14}/>:i+1}</span>{t(label)}
-          </button></li>)}</ol>}
-      </div></aside>
+      </div></div>{step!==undefined&&<div className="registration-steps"><SchoolSteps label={lang==='fr'?'Progression de l’inscription':'Registration progress'} labels={applicationSteps.map(t)} current={step} onBack={i=>onStep?.(i)}/></div>}</aside>
       <div className="entry-content">{children}</div>
     </div>
   </main>;

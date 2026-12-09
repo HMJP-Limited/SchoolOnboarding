@@ -20,11 +20,11 @@ Schools choose an enabled country, enter the registered institution name and wor
 
 | Choose a country | Enter the registered location |
 | --- | --- |
-| [![Country-first registration wizard with Kenya selected from the nine demo markets](docs/screenshots/school-registration.webp)](docs/screenshots/school-registration.webp) | [![Kenyan school details with Mombasa County and Changamwe constituency selected](docs/screenshots/registration-location.webp)](docs/screenshots/registration-location.webp) |
+| [![Country-first registration wizard showing enabled markets and four application steps](docs/screenshots/school-registration.webp)](docs/screenshots/school-registration.webp) | [![Kenyan school details with Mombasa County and Changamwe constituency selected](docs/screenshots/registration-location.webp)](docs/screenshots/registration-location.webp) |
 
 | Request access | Review registration requests |
 | --- | --- |
-| [![Kenyan school entering its registered name and work email to request access](docs/screenshots/request-access.webp)](docs/screenshots/request-access.webp) | [![Operations queue showing a new school request ready to approve or reject](docs/screenshots/registration-requests.webp)](docs/screenshots/registration-requests.webp) |
+| [![Kenyan school entering its registered name and work email to request access](docs/screenshots/request-access.webp)](docs/screenshots/request-access.webp) | [![Nigeria admissions queue showing school requests, reviewers, deadlines and actions](docs/screenshots/registration-requests.webp)](docs/screenshots/registration-requests.webp) |
 
 Applicants return with a single-use email link. Approved school users and company staff can use the Google or Microsoft connections configured for their deployment. The institutional sign-in screenshot uses both connections in a local test configuration.
 
@@ -101,6 +101,20 @@ School representatives can invite named collaborators, authorize agreements, res
 - **Webhooks** manages the primary SIS receiver and additional subscriptions per country and institution deployment. Owners configure approved HTTPS destinations, select topics, send tests, pause delivery and rotate signing keys. The delivery log shows the event payload, individual attempts and transport results. Owners and country operations staff can replay a delivery.
 
 Webhook delivery is at least once. Verify the timestamp and HMAC over the raw body, deduplicate by event ID, and use the tenant revision when applying changes. Rotation signs with the current key and also supplies a previous-key signature for 24 hours. Paused subscriptions retain queued events. Owners can retire a paused additional subscription to cancel its queue and retain delivery history. Transient failures retry up to eight attempts. Terminal failures create an email notification for eligible operations staff. Configure `APPROVED_INTEGRATION_HOSTS`, `PROVIDER_MASTER_KEY`, the worker and an email transport before connecting production receivers. See the [integration contract](reference/openapi.yaml) and [reference receiver](reference/consumer.ts).
+
+## Shared design system
+
+SchoolOnboarding uses the versioned [SchoolOps UI package](packages/school-ui/README.md) built on Astryx. The K–12 and higher education SIS can install the same package in their own repositories. School identity snapshots expose the approved institution’s logos, accent, typeface and colour mode. Company and country brand settings apply to public sign-in and registration.
+
+| Workflow | How to use it |
+| --- | --- |
+| Staff admissions | Open **Applications → Registration requests**. Search by institution, email, payment reference or reviewer. Choose a country and status, open a case, and return to the filtered list. |
+| School registration | Start at **/apply**, choose a country and follow the steps for that market. Completed steps can be revisited to make corrections. |
+| School appearance | Open the approved school’s identity page to manage its marks and appearance. The integration snapshot carries the same settings to the assigned SIS. |
+| Support | Open a ticket to see the conversation alongside the assignment and deadlines. The composer identifies who can read the message and its attachments. |
+| Registration reporting | Open **Reports → Operations** and choose a date range, country and institution sector. The counts cover cases opened during that period. Unclassified registrations have their own sector filter. Operations exports and scheduled reports include counts for each country and sector. |
+
+The repeatable admissions benchmark uses five fresh browser contexts and reports the median time until the table is visible and the encoded JavaScript downloaded. Run `node test/browser/measure-admissions.mjs` after a production build with the journey browser installed.
 
 ## Run the demo
 

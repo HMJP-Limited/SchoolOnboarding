@@ -54,6 +54,8 @@ function reportSections(data:Awaited<ReturnType<typeof reports>>,report:string):
     operations:[{title:'Operations',headers:['Country','Schools','Active','Applications','Awaiting review','Open tickets','Overdue tickets','Modules ready'],
       rows:data.operations.map(r=>[r.country,r.schools,r.active,r.applications,r.review,r.tickets,r.overdue,r.ready])},
       {title:'Education systems',headers:['Country','Education system','Schools','Assigned to a deployment'],rows:data.educationSystems.map(r=>[r.country,sectorName(r.education_sector),r.schools,r.assigned])},
+      {title:'Registration progress by country and sector',headers:['Country','Institution sector','Registrations started','Email verified','Documents supplied','Application submitted','School approved'],
+        rows:data.registrationFunnel.map(r=>[r.country,r.sector==='unknown'?'Sector not recorded yet':sectorName(r.sector),r.cases,r.verified,r.evidence,r.submitted,r.approved])},
       {title:'School onboarding funnel',headers:['Country','Received','Verified','Approved','Invited','First sign-in','Activated'],
         rows:data.funnel.map(r=>[r.country,r.submitted,r.verified,r.approved,r.invited,r.first_login,r.activated])}],
     finance:[

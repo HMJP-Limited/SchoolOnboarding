@@ -437,3 +437,27 @@ input[type=checkbox] {accent-color:var(--teal);}
  .compact-tickets td:nth-child(5)::before{content:"Next deadline ";font-weight:600}
  .mobile-balance{display:block}
 }
+
+.admission-filters {display:grid;grid-template-columns:minmax(175px,2fr) repeat(2,minmax(120px,1fr)) auto;align-items:end;gap:12px;padding:16px}
+.admission-filters .entry-link {justify-self:start}
+.admission-table {min-width:0;padding:0 12px}
+.admission-table small {overflow-wrap:anywhere}
+.admission-table td,.admission-table th {text-align:start}
+.admission-table td:first-child a {font-weight:650;text-decoration:underline;text-underline-offset:3px}
+.admission-table [data-label=Actions] .inline-tools {flex-wrap:wrap}
+.admission-desk .card-head p {margin-top:4px}
+.school-funnel {display:grid;gap:16px}
+.school-stage strong {font-variant-numeric:tabular-nums}
+.reply-audience > div:first-child {display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:.85rem;padding-block:8px}
+.reply-audience.staff-only {border-inline-start:3px solid #a87518;padding-inline-start:14px}
+@media(max-width:720px){
+  .admission-filters {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .admission-filters>:first-child {grid-column:1/-1}
+  .admission-table table,.admission-table tbody,.admission-table tr {display:block;width:100%!important;min-width:0!important}
+  .admission-table colgroup {display:none}
+  .admission-table thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .admission-table tbody tr {border-bottom:1px solid var(--border);padding:12px 0}
+  .admission-table tbody td {display:grid;grid-template-columns:5rem minmax(0,1fr);gap:4px 8px;border:0;white-space:normal;min-width:0;overflow-wrap:anywhere;padding:4px}
+  .admission-table td::before {content:attr(data-label);font-weight:600;font-size:.78rem;color:var(--muted)}
+  .admission-table td small {grid-column:2}
+}

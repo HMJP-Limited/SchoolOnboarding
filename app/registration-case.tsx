@@ -1,6 +1,8 @@
 'use client';
 import {Skeleton} from './skeleton';
 import Link from './workspace-link';
+import {queueQuery} from './admission-navigation';
+import {useSearchParams} from 'next/navigation';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,Table,type Item} from './components';
 import {setRegistrationLanguage} from './registration-language';
@@ -111,12 +113,13 @@ export function RegistrationWorkspace({page}:{page:string}){
 
 export function RegistrationReview({caseId,owner,market}:{caseId:string;owner:boolean;market:string}){
   const [r,set]=useState<Item>(),[error,setError]=useState(''),[notice,notify]=useState(''),[busy,setBusy]=useState(false);
+  const back='/applications/admissions'+queueQuery(useSearchParams());
   const path='/v1/registrations/'+caseId;
   async function load(){set(await api(path));}
   useEffect(()=>{load().catch(e=>setError(e.message));},[caseId]);
   async function save(action:string,v:Item){setBusy(true);setError('');notify('');try{await api(path+'/'+action,v);await load();notify('Saved.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
-  if(r&&market&&r.country!==market)return <section className="card padded"><h1>Registration review</h1><p>This case belongs to {r.country}. Your current country is {market}.</p><Link href="/applications/admissions">Registration requests</Link></section>;
-  return <div className="admin-stack"><Link href="/applications/admissions">Registration requests</Link><h1>{r?.institution||'Registration review'}</h1>{error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  if(r&&market&&r.country!==market)return <section className="card padded"><h1>Registration review</h1><p>This case belongs to {r.country}. Your current country is {market}.</p><Link href={back}>Registration requests</Link></section>;
+  return <div className="admin-stack"><Link href={back}>Registration requests</Link><h1>{r?.institution||'Registration review'}</h1>{error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {!r&&!error&&<Skeleton kind="detail" label="Loading registration review…"/>}{r&&<><section className="card padded"><h2>Review assignment</h2><p>{r.country} · {r.state} · Email {r.verified?'confirmed':'pending'}</p><Form busy={busy} button="Set reviewer and deadline" submit={v=>void save('assign',v)}><Field name="assignee" type="email" label="Reviewer email" initial={r.assignee}/><Field name="deadline" label="Review deadline" type="date" initial={r.due.slice(0,10)}/></Form></section>
     <section className="card padded"><h2>Institution and representative verification</h2>{r.evidence&&<p>{r.evidence.reviewer} · {new Date(r.evidence.at).toLocaleString()} · {r.evidence.finding}</p>}
       <Form busy={busy} button="Record independent check" submit={v=>void save('verify',v)}><Field name="authority" label="Issuing authority" initial={r.authority}/><Field name="number" label="Official registry number" initial={r.number}/><Field name="source" label="Official source URL or reference" initial={r.evidence?.source}/>
@@ -128,9 +131,4 @@ export function RegistrationReview({caseId,owner,market}:{caseId:string;owner:bo
     {owner&&<section className="card padded"><h2>Retention hold</h2><Form busy={busy} button="Save hold" submit={v=>void save('hold',v)}><Field name="reason" required={false} label="Reason for hold (clear to release)" initial={r.hold}/></Form></section>}
     {r.receipt&&<AcceptanceReceipt record={r.receipt}/>}</>}
   </div>;
-}
-export function RegistrationMetrics({country=''}:{country?:string}){
-  const [rows,set]=useState<Item[]>(),[error,setError]=useState('');
-  useEffect(()=>{api<Item[]>('/v1/registrations/metrics').then(set).catch(e=>setError(e.message));},[]);
-  return <section className="card"><div className="card-head"><h2>Registration conversion</h2></div>{error&&<p role="alert">{error}</p>}{!rows?(!error&&<Skeleton label="Loading registration metrics…"/>):<div className="table-wrap"><Table head={['Country','Requests','Email confirmed','Invited or started','Submitted','Approved','Overdue']}>{rows.filter(r=>!country||r.country===country).map(r=><tr key={r.country}>{['country','requests','verified','invited','submitted','approved','overdue'].map(k=><td key={k}>{r[k]}</td>)}</tr>)}</Table></div>}</section>;
 }

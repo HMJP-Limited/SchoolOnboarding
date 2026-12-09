@@ -8,7 +8,7 @@ body:has(.entry:not(.embedded-wizard)){background:var(--panel)}
 .entry-layout{display:grid;grid-template-columns:minmax(270px,.86fr) minmax(0,1.14fr);gap:clamp(28px,5.4vw,86px);align-items:start}
 .entry-cover{isolation:isolate;position:sticky;top:20px;display:flex;align-items:flex-end;min-height:min(760px,calc(100svh - 112px));padding:clamp(25px,3.3vw,50px);border-radius:20px;overflow:hidden;color:#fff;background:#153d32 url('/school-courtyard.webp') center 47%/cover no-repeat}
 .entry-cover::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,#071e1700 18%,#08261d63 42%,#092b22ef 86%)}
-.cover-title{font:normal clamp(37px,4.4vw,70px)/1.03 Georgia,'Times New Roman',serif;letter-spacing:-.055em;text-wrap:balance}
+.cover-title{color:white;text-shadow:0 1px 5px #10251acc;font:normal clamp(37px,4.4vw,70px)/1.03 Georgia,'Times New Roman',serif;letter-spacing:-.055em;text-wrap:balance}
 .cover-description{margin-top:12px;font-size:15px;line-height:1.55;color:#eff8f1}
 .entry-steps{list-style:none;display:grid;gap:5px;border-top:1px solid #ffffff52;padding:18px 0 0;margin:23px 0 0}
 .entry-steps button{background:none;border:0;color:#f1f6f1;display:flex;align-items:center;gap:12px;font-size:13px;min-height:33px;padding:0}
@@ -137,4 +137,12 @@ body:has(.entry:not(.embedded-wizard)){background:var(--panel)}
  .entry .entry-header{height:auto;display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px}
  .entry .entry-header nav{display:flex;flex-wrap:wrap;max-width:100%;min-width:0;gap:8px}
  .entry-header nav a,.entry-header nav select{min-height:32px}
+}
+.register-side {position:sticky;top:16px;min-width:0}
+.register-side .entry-cover {position:relative;top:auto;min-height:clamp(180px,29vh,330px)}
+.registration-steps {padding:18px 14px;border-radius:12px;background:var(--panel);color:var(--ink);margin-top:12px}
+@media(max-width:780px){
+ .register-side {position:static}
+ .register-side .entry-cover {min-height:0;height:auto;padding:12px 18px}
+ .registration-steps {padding:10px 12px;margin-top:8px}
 }

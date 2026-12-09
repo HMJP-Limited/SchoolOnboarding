@@ -70,6 +70,9 @@ test('requests, review and legacy drafts enforce school identity, scope, expiry 
   await requestAdmission(db,contact);await requestAdmission(db,contact);
   const found=(await admissionQueue(db,ghOps,{offset:0})).filter(r=>r.email===contact.email);
   assert.equal(found.length,1);
+  const filtered=await admissionQueue(db,ghOps,{offset:0,q:contact.email,state:'requested'});
+  assert.equal(filtered.length,1);assert.equal(filtered[0].matched,1);
+  assert.equal((await admissionQueue(db,ngOps,{offset:0,q:contact.email})).length,0);
   await assert.rejects(admissionQueue(db,school,{offset:0}),/Forbidden/);
   await assert.rejects(decideAdmission(db,ngOps,found[0].id,{action:'approve',reason:''}),/access/);
   await assert.rejects(decideAdmission(db,ghOps,found[0].id,{action:'approve',reason:''}),/confirm their email/);

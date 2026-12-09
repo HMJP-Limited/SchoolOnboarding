@@ -8,7 +8,7 @@ import {operatorPaymentCheck,recordAdmissionRefund} from './admission-payments';
 import type {Actor} from './policy';
 import {captchaInput, configureCaptcha, captchaSettings} from './captcha';
 import {mcpAccessCatalog} from './mcp-access';
-import {schoolIdentity, saveCommunity, changeSchoolLogo, communityInput, logoInput} from './school-identity';
+import {appearanceInput,saveAppearance,schoolIdentity, saveCommunity, changeSchoolLogo, communityInput, logoInput} from './school-identity';
 import {districts, regions, schoolLocation} from './geography';
 import {geographicFilter, geographicReport} from './geographic-report';
 import {registrySettings, setFormat, setInvoiceFormat, invoiceFormatInput, formatInput, saveSchoolType, typeInput} from './school-registry';
@@ -348,6 +348,7 @@ export async function portalAction(store:Store,user:Actor,method:string,path:str
       requireRole(user,['ops','school_owner','school_admin'],tenant.country,tenant.id);
       return schoolIdentity(store,tenant);
     }
+    if(action==='appearance'&&method==='POST')return saveAppearance(store,user,key,appearanceInput.parse(body));
     if(action==='identity'&&method==='POST')return saveCommunity(store,user,key,communityInput.parse(body));
     if(action==='logos'&&method==='POST')return changeSchoolLogo(store,user,key,logoInput.parse(body));
     if(action==='export' && method==='POST') {

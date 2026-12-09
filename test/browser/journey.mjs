@@ -1,3 +1,4 @@
+import {verifyDesignSystem} from './astryx.mjs';
 import {verifyUsability} from './ui-review.mjs';
 import {verifySkeletons} from './skeleton-loading.mjs';
 import {deliverReferenceHandoff} from './reference-handoff.mjs';
@@ -108,6 +109,7 @@ async function ownerLogin(page,operator,origin,id,tenant){
 await withPortal(async(browser,origin,mcpToken,receipt)=>{
   await verifySkeletons(browser,origin);
   await verifyUsability(browser,origin);
+  await verifyDesignSystem(browser,origin);
   const endpoint=new URL('/api/mcp',origin);
   const unauthenticated=await fetch(endpoint);
   assert.equal(unauthenticated.status,401);
@@ -446,6 +448,12 @@ await withPortal(async(browser,origin,mcpToken,receipt)=>{
     assert.equal((await access()).allowed,false);assert.deepEqual(errors,[]);
     tenants.push({tenant,token:config.token});await context.close();
     console.log(country+' '+sector+' passed registration, verification, document review, owner login, renewal, routing and suspension');
+  }
+  const progress=await api(origin,operator,'/reports?country=GH');
+  assert.ok(progress.registrationFunnel.every(row=>row.country==='GH'));
+  for(const sector of ['k12','higher']){
+    const row=progress.registrationFunnel.find(item=>item.sector===sector);
+    assert.ok(row&&row.approved>=1&&row.verified>=1&&row.evidence>=1&&row.submitted>=1,sector+' registration milestones');
   }
   await operator.goto(origin+'/reports/geography');
   await operator.getByLabel('Report country',{exact:true}).selectOption('GH');

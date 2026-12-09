@@ -12,7 +12,7 @@ import {directoryFilter} from './directories';
 import {geographicFilter} from './geographic-report';
 import {exportSchema} from './exports';
 import {scheduleInput} from './report-schedules';
-import {communityInput,logoInput} from './school-identity';
+import {appearanceInput,communityInput,logoInput} from './school-identity';
 import {accessGroupInput,memberActionSchema,teamInviteSchema} from './team';
 import {providerSchema} from './communications';
 import {merchantAccountSchema,paymentRuleSchema} from './payment-routing';
@@ -117,6 +117,7 @@ export const workflows=[
   manage('create_report_schedule','Schedule recurring report delivery',everyone,'reports/schedules',scheduleInput),
   manage('stop_report_schedule','Stop a recurring report',everyone,'reports/schedules/:scheduleId/stop'),
   read('get_school_identity','Read school branding and family contacts',operations,'tenants/:tenantId/identity'),
+  manage('set_school_appearance','Set school portal accent, typeface and colour mode',operations,'tenants/:tenantId/appearance',appearanceInput),
   manage('set_school_contacts','Update family and admissions contacts',operations,'tenants/:tenantId/identity',communityInput),
   manage('set_school_logo','Upload or remove a school logo',operations,'tenants/:tenantId/logos',logoInput),
   manage('edit_school_profile','Update school details',operations,'tenants/:tenantId/profile',tenantEditSchema),

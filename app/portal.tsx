@@ -4,31 +4,16 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link,{MarketContext,marketHref,useFilter} from './workspace-link';
 import { Activity, ArrowRight, ArrowUpRight, Bell, BookOpen, Building2, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardList, CreditCard, Globe2, Headphones, LayoutDashboard, Plus, ReceiptText, Server, Settings2, ShieldCheck, SquareChartGantt, Users, Webhook, X } from 'lucide-react';
-import { PortalGuide } from './portal-guide';
 import {useLoad} from './management-ui';
-import {ManagementPage} from './management-page';
-import { actions } from './actions';
-import { useBrand } from './branding';
-import { api, Avatar, Badge, Brand, Country, currency, date, download, Empty, Export, flag, Go, LinkButton, Modal, SearchField, Table, title, type Item, type ModalData } from './components';
-import { exportRows,useDirectory } from './directory';
+import {actions} from './actions';
+import {useBrand} from './branding';
+import {api,Avatar,Badge,Brand,Country,currency,date,download,Empty,Export,flag,Go,LinkButton,Modal,SearchField,Table,title,type Item,type ModalData} from './components';
+import {exportRows,useDirectory} from './directory';
 import { educationSectors,sectorName } from '../shared/education';
-import { WorkspaceShell } from './workspace-shell';
-import { ApplicantWorkspace } from './applicant-workspace';
-import { Apply, ApplicationStatus, Confirm, InterswitchCheckout, PublicShell, SignIn } from './public';
-import { Billing, Reports, SchoolDetails, Settings, Support } from './views';
-import {DocumentDesk,RequirementsPage} from './intake-pages';
-import { CountriesPage,HostingPage,IntegrationsPage,PaymentRoutingPage } from './admin-pages';
-import {McpAccessPage} from './mcp-access';
-import {SchoolIdentityPage} from './school-identity';
-import {RegistrationGuide} from './registration-guide';
-import {RegistrationReview,RegistrationWorkspace,LaunchStatus} from './registration-case';
-import {AdmissionSettings,AdmissionQueue} from './admissions';
-import {SchoolRegistrySettings,GeographicReport} from './school-registry';
-import { ProviderEditor } from './provider-editor';
-import { HealthCard,Settlements,SupportRouting } from './pilot-operations';
+import {WorkspaceShell} from './workspace-shell';
 import {PersonalProfile,ProfileMenu,StaffRecord} from './people';
-import {WebhooksPage} from './webhooks-page';
-import { TeamPage } from './team-page';
+
+import {PublicShell, LaunchStatus, PortalGuide, ManagementPage, ApplicantWorkspace, Apply, ApplicationStatus, Confirm, InterswitchCheckout, SignIn, Billing, SchoolDetails, Reports, Support, Settings, DocumentDesk, RequirementsPage, CountriesPage, HostingPage, IntegrationsPage, PaymentRoutingPage, McpAccessPage, SchoolIdentityPage, RegistrationGuide, RegistrationReview, RegistrationWorkspace, AdmissionSettings, AdmissionQueue, SchoolRegistrySettings, GeographicReport, ProviderEditor, HealthCard, Settlements, SupportRouting, TeamPage, WebhooksPage} from './portal-pages';
 
 const navigation=[
   {label:'Overview',href:'/',icon:LayoutDashboard},
@@ -80,11 +65,19 @@ export default function Portal() {
   const [modal,setModal]=useState<ModalData>();
   const [toast,setToast]=useState('');
   const [notifications,setNotifications]=useState(false);
-  const {setScope}=useBrand();
+  const {setScope,setSchool}=useBrand();
   useEffect(()=>{setScope(country||'global');},[country,setScope]);
   const onboarding=pathname==='/onboarding'||pathname.startsWith('/onboarding/');
   const publicRoute=onboarding||pathname.split('/')[1]==='registration'||['/apply','/application-status','/sign-in','/verify','/invite','/checkout-return','/application-update','/checkout-interswitch'].includes(pathname);
   const focusedSchool=pathname.startsWith('/schools/')?pathname.split('/')[2]:'';
+  useEffect(()=>{
+    const schools:Item[]=data?.tenants||[];
+    const active=!publicRoute&&!data?.actor.operator&&loadedScope===JSON.stringify([country,focusedSchool])&&(focusedSchool?schools.find(t=>t.id===focusedSchool):schools.length===1?schools[0]:undefined);
+    if(!active){setSchool(undefined);return;}
+    const logos=active.brand_logos||{};
+    setSchool({name:active.name,country:active.country,...active.appearance,light:logos.horizontalLight||logos.logoLight||logos.wordmark,dark:logos.horizontalDark||logos.logoDark||logos.wordmark,favicon:logos.favicon});
+    return ()=>setSchool(undefined);
+  },[data?.tenants,data?.actor.operator,publicRoute,country,focusedSchool,loadedScope,setSchool]);
   const reload=useCallback(async (market?:string)=>{
     const params=new URLSearchParams();if(market)params.set('country',market);if(focusedSchool)params.set('school',focusedSchool);
     const request=++requestId.current;
@@ -193,7 +186,7 @@ export default function Portal() {
   else if(pathname.startsWith('/applications/admissions/')&&operator)view=<RegistrationReview key={pathname} caseId={pathname.split('/')[3]} owner={data.actor.owner} market={country}/>;
   else if(pathname==='/applications/admissions')view=admissionsAccess?<AdmissionQueue key={country} scope={country} countries={data.countries} memberships={data.actor.memberships} owner={data.actor.owner}/>:<Empty text="Operations or finance access is required."/>;
   else if(section==='/applications'&&operator)view=<><PageHead heading="Applications" body="Review and track school applications across your countries.">{admissionsAccess&&<Link className="button secondary" href="/applications/admissions">Registration requests</Link>}<Link className="button primary" href={country?'/apply?country='+country:'/apply'}><Plus size={17}/>New application</Link></PageHead><Applications data={data} country={country} countryName={countryName} onOpen={controls.application}/></>;
-  else if(section==='/schools'&&pathname.split('/')[3]==='identity'&&currentTenant)view=<SchoolIdentityPage key={currentTenant.id} tenant={currentTenant}/>;
+  else if(section==='/schools'&&pathname.split('/')[3]==='identity'&&currentTenant)view=<SchoolIdentityPage key={currentTenant.id} tenant={currentTenant} onAppearance={()=>void reload(country)}/>;
   else if(section==='/schools'&&pathname.split('/')[3]==='team')view=<TeamPage key={pathname} data={data} tenant={pathname.split('/')[2]} run={run} show={setModal}/>;
   else if(section==='/schools')view=pathname.split('/')[2]?(currentTenant?<SchoolDetails tenant={currentTenant} data={data} actions={controls} countryName={countryName}/>:<Empty text="No school found in the selected country."/>):
     <><PageHead heading={operator?'Schools':'My schools'} body={operator?'Manage school accounts, campuses, and activation.':'Manage your school profile and contacts.'}><Export onClick={exports}/>{data.actor.owner&&<button className="button primary" onClick={controls.group}><Plus size={17}/>Link school group</button>}</PageHead>

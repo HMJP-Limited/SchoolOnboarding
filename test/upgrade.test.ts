@@ -244,13 +244,18 @@ test('onboarding guide visibility is company-wide and independent of school and 
   await updateSettings(store,owner,'global',{section:'general',values:{onboardingGuideEnabled:true},reset:false});
 });
 test('school contacts and logos enforce tenant scope and image validation',async()=>{
-  const {changeSchoolLogo,saveCommunity,communityInput,schoolIdentity}=await import('../server/school-identity');
+  const {changeSchoolLogo,saveAppearance,appearanceInput,saveCommunity,communityInput,schoolIdentity}=await import('../server/school-identity');
   const contacts=communityInput.parse({email:'office@school.example',admissionsEmail:'',phone:'+2348123456789',whatsapp:'',website:'https://school.example',address:'Office',hours:'Weekdays'});
   const id='demo-school-1';
+  const appearance=appearanceInput.parse({accent:'#194da8',font:'serif',mode:'dark'});
+  await assert.rejects(saveAppearance(store,school,'demo-school-2',appearance),/access/);
+  assert.throws(()=>appearanceInput.parse({accent:'red;display:none'}));
+  await saveAppearance(store,school,id,appearance);
   await saveCommunity(store,school,id,contacts);
   await assert.rejects(saveCommunity(store,school,'demo-school-2',contacts),/access/);
   const tenant=(await one(store,'SELECT * FROM tenants WHERE id=$1',[id]))!;
   assert.equal((await schoolIdentity(store,tenant)).contacts.email,contacts.email);
+  assert.deepEqual((await schoolIdentity(store,tenant)).appearance,appearance);
   assert.throws(()=>communityInput.parse({...contacts,website:'javascript:alert(1)'}));
   const image={slot:'horizontalDark' as const,type:'image/png' as const,data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X+MYAAAAASUVORK5CYII='};
   await assert.rejects(changeSchoolLogo(store,school,'demo-school-2',image),/access/);

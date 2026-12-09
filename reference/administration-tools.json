@@ -3332,7 +3332,7 @@
     },
     {
       "name": "list_admission_cases",
-      "description": "Lists requests and their latest payment in assigned countries. Use offset in steps of 50. The 51st row indicates another page. Required scope schoolops.read. Operator roles owner, ops, finance. Country and record permissions apply.",
+      "description": "Lists requests and their latest payment in assigned countries. Filter by country, state and search text (q). Search matches institution, email, payment reference or assigned reviewer. Each result carries the total matched count. Use offset in steps of 50. The 51st row indicates another page. Required scope schoolops.read. Operator roles owner, ops, finance. Country and record permissions apply.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3343,11 +3343,26 @@
                 "type": "string",
                 "pattern": "^[A-Z]{2}$"
               },
+              "q": {
+                "type": "string",
+                "maxLength": 150
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "requested",
+                  "invited",
+                  "started",
+                  "submitted",
+                  "revoked",
+                  "rejected"
+                ]
+              },
               "offset": {
                 "default": 0,
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 9007199254740991
+                "maximum": 1000000
               }
             }
           }
@@ -7802,6 +7817,63 @@
       }
     },
     {
+      "name": "set_school_appearance",
+      "description": "Read the school identity first. Supply the complete desired appearance. Use a six-digit hex accent, light, dark or system mode, and sans or serif font. Omitted fields inherit portal defaults. Saving changes the tenant revision and emits tenant.brand.changed. Required scope schoolops.manage. Operator roles owner, ops. Country and record permissions apply.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "accent": {
+                "type": "string",
+                "pattern": "^#[0-9a-f]{6}$"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "light",
+                  "dark",
+                  "system"
+                ]
+              },
+              "font": {
+                "type": "string",
+                "enum": [
+                  "sans",
+                  "serif"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "tenantId",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "scope": "schoolops.manage",
+      "access": {
+        "owner": "Manage",
+        "ops": "Manage"
+      }
+    },
+    {
       "name": "set_school_contacts",
       "description": "Update family and admissions contacts. Required scope schoolops.manage. Operator roles owner, ops. Country and record permissions apply.",
       "inputSchema": {
@@ -8842,6 +8914,13 @@
                               "light",
                               "dark",
                               "system"
+                            ]
+                          },
+                          "font": {
+                            "type": "string",
+                            "enum": [
+                              "sans",
+                              "serif"
                             ]
                           }
                         }

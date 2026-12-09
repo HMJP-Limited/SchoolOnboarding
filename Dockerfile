@@ -2,6 +2,7 @@ FROM node:24-bookworm-slim AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
+COPY packages/school-ui/package.json ./packages/school-ui/package.json
 RUN npm ci
 COPY . .
 ARG API_ORIGIN=http://api:4000

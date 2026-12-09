@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Plus, Save } from 'lucide-react';
 import { api, Control, Empty, flag, moduleOptions, type Field, type Item } from './components';
 import { useBrand } from './branding';
+import {SchoolSteps} from '@schoolops/ui/forms';
 import {uploadChunks} from './registration-case';
 import { encodeDocument } from './document-upload';
 import { IntakeQuestions,intakeAnswers } from './intake-fields';
@@ -186,7 +187,7 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
       !ready?<Skeleton kind="form" label={t("Loading available countries…")}/>:!markets.length?<><Empty text={error||'School applications are currently closed.'}/>{draftToken&&<Link href={start}>{t("Start a new application")}</Link>}</>:
       <form ref={form} onSubmit={advance} noValidate>
         <div className="step-caption"><span>{t("Step")} {step+1} {lang==='fr'?'sur':'of'} 4</span>{t(applicationSteps[step])}</div>
-        <div className="step-meter" aria-hidden="true">{applicationSteps.map((s,i)=><i key={s} className={i<=step?'complete':''}/>)}</div>
+        {embedded&&<SchoolSteps label={lang==='fr'?'Progression de l’inscription':'Registration progress'} current={step} labels={applicationSteps.map(t)} onBack={move}/>}
         <div className="apply-heading"><h1 tabIndex={-1} ref={heading}>{t(headings[step])}</h1><p>{t(instructions[step])}</p></div>
         <fieldset data-step hidden={step!==0}><legend className="entry-sr">{t("School country")}</legend>
           <div className="country-choices">{markets.filter(m=>!market||choosing||m.code===country).map(m=><label className="country-choice" key={m.code}>
@@ -226,8 +227,8 @@ export function Apply({draftToken,account,embedded=false}:{draftToken:string;acc
           </details>
           <div key={country+sector} className="country-requirements">
             {market?.verificationRequirements&&<p>{lang==='fr'&&market.verificationRequirementsFr||market.verificationRequirements}</p>}
-            {!!labels.length&&<><h2>{t("Required documents")}</h2><p>{t("Upload PDF, PNG, or JPG files, up to 2 MB in total. Interrupted transfers resume when you select the same file.")}</p>
-              {labels.map((label:string,i:number)=><label className="field" key={label}><span>{label}</span><input name={'document'+i} type="file" accept=".pdf,.png,.jpg,.jpeg" required={!files.some(f=>f.label===label&&f.clean)}/>{files.find(f=>f.label===label)?.filename}</label>)}</>}
+            {!!labels.length&&<><h2>{t("Required documents")}</h2><p id="document-upload-help">{t("Upload PDF, PNG, or JPG files, up to 2 MB in total. Interrupted transfers resume when you select the same file.")}</p>
+              {labels.map((label:string,i:number)=><label className="field" key={label}><span>{label}</span><input name={'document'+i} type="file" aria-describedby="document-upload-help" accept=".pdf,.png,.jpg,.jpeg" required={!files.some(f=>f.label===label&&f.clean)}/>{files.find(f=>f.label===label)?.filename}</label>)}</>}
             {market?.dpaText&&<><details><summary>{t("Data processing agreement ·")} {market.dpaVersion}</summary><p className="preserve">{lang==='fr'&&market.dpaTextFr||market.dpaText}</p></details><Control field={{type:'checkbox',name:'acceptDpa',label:t('I accept the data processing agreement.'),required:true}}/></>}
             {market?.termsText&&<details><summary>{t("Read application terms for")} {market.name}</summary><p className="preserve">{lang==='fr'&&market.termsTextFr||market.termsText}</p></details>}
             <Control field={{type:'checkbox',name:'accepted',label:t('I am authorized to apply for this school and accept the application terms.'),required:true}}/>

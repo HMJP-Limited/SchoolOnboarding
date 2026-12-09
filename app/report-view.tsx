@@ -1,4 +1,5 @@
 'use client';
+import {RegistrationFunnel} from './registration-funnel';
 import {Skeleton} from './skeleton';
 import Link from './workspace-link';
 import {addDays,nextBoundary,type ReportCadence} from '../shared/report-period';
@@ -93,6 +94,7 @@ export function Reports({country,countryName,email}:{email:string;country:string
         <td>{market(row)}</td><td>{row.schools}</td><td>{row.active}</td><td>{row.applications}</td><td>{row.review}</td><td>{row.tickets}</td><td>{row.overdue}</td><td>{row.ready}</td></>))}
     {see('operations',rows('Schools by education system','Current school and deployment assignments in each country.',
       ['Country','Education system','Schools','Assigned'],report?.educationSystems||[],row=><><td>{market(row)}</td><td>{sectorName(row.education_sector)}</td><td>{row.schools}</td><td>{row.assigned}</td></>))}
+    {report&&see('operations',<RegistrationFunnel rows={report.registrationFunnel||[]} market={country?countryName(country):'All assigned countries'}/>)}
     {see('operations',rows('School onboarding funnel','Applications received in the selected period, followed through their current onboarding milestones.',
       ['Country','Received','Verified','Approved','Invited','First sign-in','Activated'],report?.funnel||[],row=><>
         <td>{market(row)}</td><td>{row.submitted}</td><td>{row.verified}</td><td>{row.approved}</td><td>{row.invited}</td><td>{row.first_login}</td><td>{row.activated}</td></>))}

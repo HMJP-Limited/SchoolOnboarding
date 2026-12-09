@@ -1,0 +1,30 @@
+@import '@astryxdesign/core/astryx.css';
+@import '@astryxdesign/theme-neutral/theme.css';
+.school-theme {min-width:0; --school-accent:var(--teal,#185b4e)}
+.school-mark img {object-fit:contain;max-width:190px;max-height:48px}
+.school-mark-night, [data-theme=dark] .school-mark-day {display:none}
+[data-theme=dark] .school-mark-night {display:inline-block}
+.school-work-item {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(240px,1fr);gap:1rem;align-items:start}
+.school-work-item > * {min-width:0}
+.school-stage {display:grid;gap:.4rem}
+.school-stage > div:first-child {display:flex;justify-content:space-between;gap:1rem}
+@media(max-width:780px){.school-work-item{grid-template-columns:minmax(0,1fr)}}
+
+.school-theme {--font-family-body:Arial,sans-serif;--font-family-heading:var(--font-family-body)}
+.school-theme[data-school-font=serif] {font-family:Georgia,'Times New Roman',serif;--font-family-body:Georgia,serif}
+.campus-auth {display:grid;grid-template-columns:minmax(0,48fr) minmax(0,52fr);min-height:100svh}
+.campus-photo {background-position:center;background-size:cover}
+.campus-form {align-self:center;justify-self:center;width:min(400px,calc(100% - 48px))}
+@media(max-width:680px){.campus-auth{display:block}.campus-photo{min-height:110px}.campus-form{margin:auto;padding:24px 0}}
+.school-theme[data-school-font=serif] {--font-family-heading:Georgia,serif}
+
+.school-input {box-sizing:border-box;width:100%;min-width:0;min-height:38px;padding:6px 10px;font:inherit;color:inherit;background:var(--panel,Canvas);border:1px solid var(--line,GrayText);border-radius:6px}
+.school-input:focus-visible {outline:2px solid var(--school-accent,Highlight);outline-offset:2px}
+@media(prefers-color-scheme:dark) {
+  html:not([data-theme]) .school-mark-day {display:none}
+  html:not([data-theme]) .school-mark-night {display:inline-block}
+}
+
+.school-steps button {border:0;background:transparent}
+.school-steps button:disabled {opacity:1;cursor:default}
+.school-steps [aria-current=step] {font-weight:650}

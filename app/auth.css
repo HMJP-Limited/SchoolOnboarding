@@ -42,3 +42,7 @@
 .identity-options .button img{flex:none}
 .identity-options .button span{min-width:0;overflow-wrap:anywhere}
 .identity-options p{grid-column:1/-1}
+.school-theme .campus-auth {--accent:var(--school-accent,#185b4e)}
+[data-theme=dark] .campus-auth {color-scheme:dark;background:var(--background);--ink:#edf6f0;--muted:#b6cabb;--border:#466350;--panel:#1a3028}
+[data-theme=dark] .campus-form .field input:not([type=checkbox]),[data-theme=dark] .campus-form select {background:var(--panel)}
+.campus-form .button.primary:hover {background:color-mix(in srgb,var(--accent) 82%,black)}

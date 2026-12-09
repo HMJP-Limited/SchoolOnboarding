@@ -78,6 +78,14 @@ paths:
                           website: {type: string}
                           address: {type: string}
                           hours: {type: string}
+                      appearance:
+                        type: object
+                        description: School-managed visual defaults. Omitted fields inherit the consuming portal theme.
+                        additionalProperties: false
+                        properties:
+                          accent: {type: string, pattern: '^#[0-9a-fA-F]{6}$'}
+                          mode: {type: string, enum: [light, dark, system]}
+                          font: {type: string, enum: [sans, serif]}
                       logos:
                         type: object
                         description: Current image URLs relative to the portal origin. Slots include logoLight, logoDark, horizontalLight, horizontalDark, verticalLight, verticalDark, wordmark, favicon and invoiceLogo.

@@ -1,4 +1,6 @@
 'use client';
+import {WorkItem} from '@schoolops/ui/layouts';
+import {StatusBadge} from '@schoolops/ui/records';
 import {Skeleton} from './skeleton';
 import { useEffect,useState,type FormEvent } from 'react';
 import Link,{useFilter} from './workspace-link';
@@ -64,25 +66,25 @@ export function Support({data,country,countryName,actions,ticketId,run,show}:{da
     {error&&<p className="error" role="alert">{error}</p>}<div className="inline-tools"><button className="button primary" disabled={!editing.body.trim()}>Save content</button><button type="button" className="button secondary" onClick={()=>setEditing(null)}>Cancel</button></div></form></>;
   if(ticketId)return <><Link href="/support" className="back"><ArrowLeft size={16}/>Support inbox</Link>
     {error&&<p className="error" role="alert">{error}</p>}{item?<><div className="page-head"><div><h1>{item.title}</h1><p>{countryName(item.country)} · Opened {date(item.created_at)}</p></div>
-      <div className="page-actions"><Badge value={item.state}/>{canAssign&&<button className="button secondary" onClick={()=>show({
+      <div className="page-actions"><StatusBadge tone={item.state==='resolved'?'success':'neutral'}>{title(item.state)}</StatusBadge>{canAssign&&<button className="button secondary" onClick={()=>show({
         title:'Manage ticket',fields:[{name:'state',label:'Status',value:item.state,options:choices(states)},
           {name:'team',label:'Team',value:item.team,options:choices(teams)},
           {name:'priority',label:'Priority',value:item.priority,options:choices(['normal','high','urgent'])}],
         onSubmit:async values=>{await run('/v1/tickets/'+item.id+'/update',{...values,owner:item.owner||'',revision:item.routing_revision},'Ticket updated.');refresh(x=>x+1);},
       })}>Manage ticket</button>}</div></div>
-      <div className="ticket-layout"><section className="card"><div className="card-head"><div><h2>Conversation</h2><p>Replies and attachments for this ticket.</p></div><span className="metric-icon mint"><MessageSquare size={18}/></span></div>
-        <div className="thread">{detail?.messages.map((message:Item)=><article className={message.internal?'private-note':''} key={message.id}>
-          <div><strong>{message.author}</strong><small>{timestamp(message.created_at)}{message.internal?' · Internal note':''}</small></div><RichMessage body={message.body} format={message.format}/>
-        {detail?.attachments.filter((f:Item)=>f.message_id===message.id).map((f:Item)=><a key={f.id} href={'/api/v1/attachments/'+f.id}><Paperclip size={14}/> {f.filename}</a>)}</article>)}{detail?.attachments.filter((f:Item)=>!f.message_id).map((file:Item)=><a key={file.id} href={'/api/v1/attachments/'+file.id}><Paperclip size={14}/> {file.filename}</a>)}</div>
-        <TicketComposer key={item.id} ticket={item} staff={!!canAssign} drafts={detail?.drafts||[]} entries={entries||[]} refresh={()=>refresh(x=>x+1)}/>
-      </section><section className="card ticket-meta"><div className="card-head"><h2>Ticket details</h2><Clock size={18}/></div>
+      <WorkItem propertiesLabel="Ticket details" properties={<section className="card ticket-meta"><div className="card-head"><h2>Ticket details</h2><Clock size={18}/></div>
         <dl>{[['Team',item.team],['Assigned to',item.owner||'Unassigned'],['Priority',title(item.priority)],
           ['First response due',item.due_at?timestamp(item.due_at):'—'],['First response',item.first_response_at?timestamp(item.first_response_at):'Awaiting reply'],
           ['Resolution due',item.resolution_due_at?timestamp(item.resolution_due_at):'—'],['Resolved',item.resolved_at?timestamp(item.resolved_at):'—'],
         ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {canAssign&&detail?.team&&<TicketTeamPanel ticket={item} team={detail.team} email={data.actor.email} refresh={()=>refresh(x=>x+1)}/>}
         {item.escalated_at&&<p className="notice">Escalated after an SLA deadline.</p>}
-      </section></div></>:!error&&<Skeleton kind="thread" label="Loading ticket…"/>}</>;
+      </section>}><section className="card"><div className="card-head"><div><h2>Conversation</h2><p>Replies and attachments for this ticket.</p></div><span className="metric-icon mint"><MessageSquare size={18}/></span></div>
+        <div className="thread">{detail?.messages.map((message:Item)=><article className={message.internal?'private-note':''} key={message.id}>
+          <div><strong>{message.author}</strong><small>{timestamp(message.created_at)}{message.internal?' · Internal note':''}</small></div><RichMessage body={message.body} format={message.format}/>
+        {detail?.attachments.filter((f:Item)=>f.message_id===message.id).map((f:Item)=><a key={f.id} href={'/api/v1/attachments/'+f.id}><Paperclip size={14}/> {f.filename}</a>)}</article>)}{detail?.attachments.filter((f:Item)=>!f.message_id).map((file:Item)=><a key={file.id} href={'/api/v1/attachments/'+file.id}><Paperclip size={14}/> {file.filename}</a>)}</div>
+        <TicketComposer key={item.id} ticket={item} staff={!!canAssign} drafts={detail?.drafts||[]} entries={entries||[]} refresh={()=>refresh(x=>x+1)}/>
+      </section></WorkItem></>:!error&&<Skeleton kind="thread" label="Loading ticket…"/>}</>;
   return <>
     <div className="page-head"><div><h1>Support</h1><p>Manage school conversations, response targets, and help content.</p>{staff&&<Link href="/support/routing">Routing and alerts</Link>}</div>
       <div className="page-actions">{mode==='help'&&staff?<button className="button primary" onClick={()=>createContent()}><Plus size={16}/>Create content</button>:

@@ -153,12 +153,12 @@ export function Settings({data,run,show,initialTab,marketScope}:{marketScope:str
           </div>
           <form className="padded" key={scope+revision} onSubmit={event=>{
             event.preventDefault();const form=new FormData(event.currentTarget);
-            const values=fields(form,['name','accent','theme']);
+            const values=fields(form,['name','accent','theme','font']);
             const changed=scope==='global'?values:Object.fromEntries(Object.entries(values).filter(([key,value])=>value!==brand[key]));
             void commit(()=>api('/v1/settings/'+scope,{section:'brand',values:changed}),'Brand settings saved.');
           }}><div className="form-grid">
             <Control field={{...f('name','Display name',brand.name),required:true}}/><Control field={f('accent','Brand accent',brand.accent,'color')}/>
-            <Control field={{...f('theme','Portal theme',brand.theme),options:options(['light','dark','system'])}}/>
+            <Control field={{...f('theme','Portal theme',brand.theme),options:options(['light','dark','system'])}}/><Control field={{...f('font','Portal typeface',brand.font||'sans'),options:options(['sans','serif'])}}/>
           </div><div className="dialog-actions">{scope!=='global'&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void commit(()=>api('/v1/settings/'+scope,{section:'brand',reset:true}),'Country brand reset.')}>Reset country overrides</button>}<button className="button primary" disabled={busy}>Save brand settings</button></div></form>
           <div className="asset-list">{brandSlots.map(([slot,label,hint])=><div className="asset-row" key={slot}>
             <div className="asset-thumb">{brand[slot]?<img src={asset(brand[slot])} alt=""/>:<ImagePlus size={19}/>}</div>

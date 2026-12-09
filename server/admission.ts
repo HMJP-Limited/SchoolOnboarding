@@ -175,13 +175,15 @@ export async function admit(db:Database,market:Row|undefined,input:{country:stri
   if(policy.mode!=='open'||policy.charge!=='none')throw unavailable();
   return null;
 }
-export const queueFilter=z.object({country:country.optional(),offset:z.coerce.number().int().min(0).default(0)});
+export const queueFilter=z.object({country:country.optional(),q:z.string().trim().max(150).optional(),state:z.enum(['requested','invited','started','submitted','revoked','rejected']).optional(),offset:z.coerce.number().int().min(0).max(1000000).default(0)});
 export async function admissionQueue(db:Database,actor:Actor,filter:z.infer<typeof queueFilter>){
   const roles=actor.memberships.filter(m=>!m.tenant_id&&['owner','ops','finance'].includes(m.role));
   if(!roles.length||filter.country&&!roles.some(r=>!r.country||r.country===filter.country))throw new ForbiddenException();
-  return (await db.query(`SELECT c.id,c.country,c.institution,c.email,c.state,c.note,c.expires_at,c.updated_at,c.policy,c.application_id,
+  return (await db.query(`SELECT count(*) OVER()::int AS matched,c.id,c.country,c.institution,c.email,c.state,c.note,c.expires_at,c.updated_at,c.policy,c.application_id,
     CASE WHEN d.erased_at IS NULL THEN d.case_id END AS dossier,d.verified_at,d.due_at,d.assignee,p.reference,p.state AS payment_state,p.currency,p.amount,p.credited,p.refunded,p.refund_reference,p.reported_amount,p.reported_currency FROM admission_cases c LEFT JOIN registration_dossiers d ON d.case_id=c.id LEFT JOIN LATERAL
     (SELECT * FROM admission_payments WHERE case_id=c.id ORDER BY created_at DESC LIMIT 1) p ON true
-    WHERE ($1::boolean OR c.country=ANY($2::text[])) AND ($3::text IS NULL OR c.country=$3) ORDER BY c.updated_at DESC,c.id LIMIT 51 OFFSET $4`,
-    [roles.some(r=>!r.country),roles.map(r=>r.country).filter(Boolean),filter.country||null,filter.offset])).rows;
+    WHERE ($1::boolean OR c.country=ANY($2::text[])) AND ($3::text IS NULL OR c.country=$3) AND ($5::text IS NULL OR c.state=$5)
+      AND ($6='' OR strpos(lower(concat_ws(' ',c.institution,c.email,c.id,d.assignee)),lower($6))>0)
+      ORDER BY c.updated_at DESC,c.id LIMIT 51 OFFSET $4`,
+    [roles.some(r=>!r.country),roles.map(r=>r.country).filter(Boolean),filter.country||null,filter.offset,filter.state||null,filter.q||''])).rows;
 }

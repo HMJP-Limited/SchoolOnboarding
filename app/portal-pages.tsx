@@ -1,0 +1,43 @@
+'use client';
+import dynamic from 'next/dynamic';
+import {usePathname} from 'next/navigation';
+import {RouteSkeleton} from './skeleton';
+
+function LoadingPage(){return <RouteSkeleton pathname={usePathname()}/>;}
+
+export const PublicShell=dynamic(()=>import('./public-shell').then(m=>m.PublicShell),{loading:LoadingPage});
+export const LaunchStatus=dynamic(()=>import('./registration-case').then(m=>m.LaunchStatus),{loading:LoadingPage});
+export const PortalGuide=dynamic(()=>import('./portal-guide').then(m=>m.PortalGuide),{loading:LoadingPage});
+export const ManagementPage=dynamic(()=>import('./management-page').then(m=>m.ManagementPage),{loading:LoadingPage});
+export const ApplicantWorkspace=dynamic(()=>import('./applicant-workspace').then(m=>m.ApplicantWorkspace),{loading:LoadingPage});
+export const Apply=dynamic(()=>import('./application').then(m=>m.Apply),{loading:LoadingPage});
+export const ApplicationStatus=dynamic(()=>import('./public').then(m=>m.ApplicationStatus),{loading:LoadingPage});
+export const Confirm=dynamic(()=>import('./public').then(m=>m.Confirm),{loading:LoadingPage});
+export const InterswitchCheckout=dynamic(()=>import('./public').then(m=>m.InterswitchCheckout),{loading:LoadingPage});
+export const SignIn=dynamic(()=>import('./public').then(m=>m.SignIn),{loading:LoadingPage});
+export const Billing=dynamic(()=>import('./views').then(m=>m.Billing),{loading:LoadingPage});
+export const SchoolDetails=dynamic(()=>import('./views').then(m=>m.SchoolDetails),{loading:LoadingPage});
+export const Reports=dynamic(()=>import('./report-view').then(m=>m.Reports),{loading:LoadingPage});
+export const Support=dynamic(()=>import('./support-view').then(m=>m.Support),{loading:LoadingPage});
+export const Settings=dynamic(()=>import('./settings').then(m=>m.Settings),{loading:LoadingPage});
+export const DocumentDesk=dynamic(()=>import('./intake-pages').then(m=>m.DocumentDesk),{loading:LoadingPage});
+export const RequirementsPage=dynamic(()=>import('./intake-pages').then(m=>m.RequirementsPage),{loading:LoadingPage});
+export const CountriesPage=dynamic(()=>import('./admin-pages').then(m=>m.CountriesPage),{loading:LoadingPage});
+export const HostingPage=dynamic(()=>import('./admin-pages').then(m=>m.HostingPage),{loading:LoadingPage});
+export const IntegrationsPage=dynamic(()=>import('./admin-pages').then(m=>m.IntegrationsPage),{loading:LoadingPage});
+export const PaymentRoutingPage=dynamic(()=>import('./admin-pages').then(m=>m.PaymentRoutingPage),{loading:LoadingPage});
+export const McpAccessPage=dynamic(()=>import('./mcp-access').then(m=>m.McpAccessPage),{loading:LoadingPage});
+export const SchoolIdentityPage=dynamic(()=>import('./school-identity').then(m=>m.SchoolIdentityPage),{loading:LoadingPage});
+export const RegistrationGuide=dynamic(()=>import('./registration-guide').then(m=>m.RegistrationGuide),{loading:LoadingPage});
+export const RegistrationReview=dynamic(()=>import('./registration-case').then(m=>m.RegistrationReview),{loading:LoadingPage});
+export const RegistrationWorkspace=dynamic(()=>import('./registration-case').then(m=>m.RegistrationWorkspace),{loading:LoadingPage});
+export const AdmissionSettings=dynamic(()=>import('./admissions').then(m=>m.AdmissionSettings),{loading:LoadingPage});
+export const AdmissionQueue=dynamic(()=>import('./admissions').then(m=>m.AdmissionQueue),{loading:LoadingPage});
+export const SchoolRegistrySettings=dynamic(()=>import('./school-registry').then(m=>m.SchoolRegistrySettings),{loading:LoadingPage});
+export const GeographicReport=dynamic(()=>import('./school-registry').then(m=>m.GeographicReport),{loading:LoadingPage});
+export const ProviderEditor=dynamic(()=>import('./provider-editor').then(m=>m.ProviderEditor),{loading:LoadingPage});
+export const HealthCard=dynamic(()=>import('./pilot-operations').then(m=>m.HealthCard),{loading:LoadingPage});
+export const Settlements=dynamic(()=>import('./pilot-operations').then(m=>m.Settlements),{loading:LoadingPage});
+export const SupportRouting=dynamic(()=>import('./pilot-operations').then(m=>m.SupportRouting),{loading:LoadingPage});
+export const TeamPage=dynamic(()=>import('./team-page').then(m=>m.TeamPage),{loading:LoadingPage});
+export const WebhooksPage=dynamic(()=>import('./webhooks-page').then(m=>m.WebhooksPage),{loading:LoadingPage});

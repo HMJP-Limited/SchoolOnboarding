@@ -298,7 +298,8 @@ export async function snapshot(store: Store, actor: Actor, country?: string, sch
        , EXISTS (SELECT 1 FROM tenants st JOIN memberships m ON m.tenant_id=st.id
         WHERE st.application_id=ap.id AND m.role='school_owner' AND lower(m.email)=lower(ap.email) AND m.subject IS NOT NULL AND m.revoked_at IS NULL) AS owner_joined
       FROM applications ap WHERE ($1::boolean OR ap.country=ANY($2::text[])) AND ($4::text IS NULL OR ap.country=$4) AND $3::text[] IS NOT NULL ORDER BY created_at DESC LIMIT 300`,values):{rows:[]},
-    store.query(`SELECT t.*,jsonb_build_object(
+    store.query(`SELECT t.*,t.profile->'appearance' AS appearance,
+      (SELECT jsonb_object_agg(l.slot,'/api/v1/school-logos/'||l.id) FROM school_logos l WHERE l.tenant_id=t.id AND l.slot IN ('logoLight','logoDark','horizontalLight','horizontalDark','wordmark','favicon')) AS brand_logos,jsonb_build_object(
       'ownerJoined',EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND m.role='school_owner' AND m.subject IS NOT NULL AND m.revoked_at IS NULL),
       'invitationPending',EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=t.id AND m.role='school_owner' AND m.invite_expires>now() AND m.revoked_at IS NULL),
       'agreementAccepted',ag.agreement_id IS NOT NULL,'paymentRequired',COALESCE(ag.payment_required,false),

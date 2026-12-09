@@ -12,6 +12,7 @@ const slot=z.enum(Object.keys(schoolLogoSlots) as [Slot,...Slot[]]);
 const blank=z.literal('');
 const email=z.email().max(254).or(blank);
 const phone=z.string().regex(/^\+[1-9]\d{6,14}$/,'Use an international number beginning with +.').or(blank);
+export const appearanceInput=z.object({accent:z.string().regex(/^#[0-9a-f]{6}$/i).optional(),mode:z.enum(['light','dark','system']).optional(),font:z.enum(['sans','serif']).optional()}).strict();
 export const communityInput=z.object({email,phone,admissionsEmail:email,whatsapp:phone,
   website:z.url({protocol:/^https?$/}).max(500).or(blank),address:z.string().trim().max(500),hours:z.string().trim().max(250)});
 export const logoInput=z.union([z.object({slot,remove:z.literal(true)}).strict(),
@@ -26,7 +27,16 @@ async function editable(db:Database,actor:Actor,tenantId:string){
 }
 export async function schoolIdentity(db:Database,tenant:Row){
   const {rows}=await db.query('SELECT slot,id FROM school_logos WHERE tenant_id=$1 ORDER BY slot',[tenant.id]);
-  return {contacts:tenant.profile?.communityContacts||{},logos:Object.fromEntries(rows.map(r=>[r.slot,'/api/v1/school-logos/'+r.id]))};
+  return {appearance:tenant.profile?.appearance||{},contacts:tenant.profile?.communityContacts||{},logos:Object.fromEntries(rows.map(r=>[r.slot,'/api/v1/school-logos/'+r.id]))};
+}
+export async function saveAppearance(store:Store,actor:Actor,tenantId:string,appearance:z.infer<typeof appearanceInput>){
+  return store.transaction(async db=>{
+    const tenant=await editable(db,actor,tenantId);
+    await db.query("UPDATE tenants SET profile=profile||$2::jsonb WHERE id=$1",[tenantId,json({appearance})]);
+    await changed(db,tenantId,'tenant.brand.changed');
+    await audit(db,actor.email,'school.appearance.updated','School portal appearance updated',tenant.country,tenantId);
+    return {ok:true};
+  });
 }
 export async function saveCommunity(store:Store,actor:Actor,tenantId:string,input:z.infer<typeof communityInput>){
   return store.transaction(async db=>{

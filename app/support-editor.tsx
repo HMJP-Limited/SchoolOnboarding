@@ -1,4 +1,5 @@
 'use client';
+import {StatusBadge} from '@schoolops/ui/records';
 import {Fragment,useId,useRef,useState} from 'react';
 import {Bold,Italic,Code,List,ListOrdered,Quote,Link2,Eye,Pencil,Paperclip,Send,Save} from 'lucide-react';
 import {api,type Item} from './components';
@@ -69,7 +70,7 @@ export function TicketComposer({ticket,staff,drafts,entries,refresh}:{ticket:Ite
   }
   return <form className="reply-composer admin-stack" onSubmit={e=>{e.preventDefault();if(buffer.body.trim())void perform(send);}}>
     {staff&&<div className="tabs"><button type="button" disabled={busy} className={'tab '+(!internal?'selected':'')} onClick={()=>setInternal(false)}>Public reply</button><button type="button" disabled={busy} className={'tab '+(internal?'selected':'')} onClick={()=>setInternal(true)}>Internal note</button></div>}
-    <fieldset className="plain-fieldset admin-stack" disabled={busy}><MarkdownEditor key={key} label={internal?'Staff-only note':'Reply to conversation'} value={buffer.body} onChange={change}/>
+    <fieldset className={'plain-fieldset admin-stack reply-audience '+(internal?'staff-only':'school-visible')} disabled={busy}><div aria-live="polite"><StatusBadge tone={internal?'warning':'neutral'}>{internal?'Staff only':'Visible to school'}</StatusBadge><span> {internal?'Only authorized staff can read this note and its files.':'The school can read this message and its files after you send it.'}</span></div><MarkdownEditor key={key} label={internal?'Staff-only note':'Reply to conversation'} value={buffer.body} onChange={change}/>
     <div className="inline-tools">{staff&&<select aria-label="Insert canned response" value="" onChange={e=>{const entry=entries.find(v=>v.id===e.target.value);if(entry)change(buffer.body+(buffer.body?'\n\n':'')+entry.body);}}><option value="">Insert saved response</option>{entries.filter(e=>e.kind==='template'&&e.published&&(!e.country||e.country===ticket.country)).map(e=><option key={e.id} value={e.id}>{e.title}</option>)}</select>}
     {!!drafts.length&&<select aria-label="Load saved draft" value="" onChange={e=>{const id=e.target.value;if(id)void perform(async()=>{const d=await api(path+'/drafts/'+encodeURIComponent(id));setInternal(!!d.internal);setBuffers({...buffers,[d.internal?'note':'reply']:{body:d.body,id:d.id,format:d.format,files:d.files||[]}});});}}><option value="">Load private draft</option>{drafts.map(d=><option key={d.id} value={d.id}>{d.internal?'Note':'Reply'} · {d.body.slice(0,48)}</option>)}</select>}
     {staff&&!internal&&<select aria-label="Status after reply" value={outcome} onChange={e=>{setOutcome(e.target.value);setBuffers({...buffers,[key]:{...buffer,request:undefined}});}}><option value="">Normal reply workflow</option><option value="waiting_school">Wait for school</option><option value="resolved">Resolve after reply</option></select>}</div>

@@ -1,4 +1,5 @@
 'use client';
+import {SchoolMark} from '@schoolops/ui/theme';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowUpRight, Building2, ChevronRight, CircleAlert, Eye, EyeOff, Search, X } from 'lucide-react';
 
@@ -38,7 +39,8 @@ export function Avatar({name,country}:{name:string;country?:string}) {
   return <span className={'avatar '+(country==='GH'?'lavender':'mint')}>{siteInitials(name)}</span>;
 }
 export function Brand() {
-  const {brand}=useBrand();
+  const {brand,school}=useBrand();
+  if(school)return <SchoolMark name={school.name} light={school.light} dark={school.dark}/>;
   const source=(key:string)=>'/api/v1/brand/assets/'+key;
   if(brand.wordmark)return <span className="brand"><img className="brand-wordmark" src={source(brand.wordmark)} alt={brand.name}/></span>;
   return <span className="brand">

@@ -22,7 +22,7 @@ const generalSchema=z.object({
 }).partial().refine(v=>!v.businessOpen||!v.businessClose||v.businessOpen<v.businessClose,'Business closing time must follow opening time.');
 const brandSchema=z.object({
   name:z.string().trim().max(80),accent:z.string().regex(/^#[a-f\d]{6}$/i),
-  theme:z.enum(['light','dark','system']),
+  theme:z.enum(['light','dark','system']),font:z.enum(['sans','serif']),
 }).partial();
 export const slotSchema=z.enum(['logoLight','logoDark','wordmark','favicon','invoiceLogo']);
 export const brandingUpload=z.object({slot:slotSchema,type:z.enum(['image/png','image/jpeg','image/x-icon']),data:z.string().min(1).max(1_450_000)});

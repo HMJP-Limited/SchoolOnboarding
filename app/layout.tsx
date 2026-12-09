@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import '@schoolops/ui/styles.css';
 import './globals.css';
 import './skeleton.css';
 import './entry.css';
