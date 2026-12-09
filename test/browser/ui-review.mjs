@@ -49,8 +49,10 @@ export async function verifyUsability(browser,origin){
     await picker.selectOption('NG');
     const activeTile=page.getByRole('link',{name:/Active schools/}).first();
     await page.waitForFunction(()=>document.querySelector('a[href*="status=active"][href*="market=NG"]'));
-    await activeTile.click();await page.getByLabel('School status').waitFor();
-    assert.equal(await picker.inputValue(),'NG');assert.equal(await page.getByLabel('School status').inputValue(),'active');
+    await activeTile.click();
+    await page.waitForURL(url=>url.pathname==='/schools'&&url.searchParams.get('status')==='active');
+    const schoolStatus=page.getByRole('combobox',{name:'School status',exact:true});
+    assert.equal(await picker.inputValue(),'NG');assert.equal(await schoolStatus.inputValue(),'active');
     await page.reload();await page.locator('tbody tr').first().waitFor();assert.equal(await picker.inputValue(),'NG');
     await page.goBack();await page.getByRole('heading',{name:'Operations overview'}).waitFor();assert.equal(await picker.inputValue(),'NG');
     await page.locator('nav').getByRole('link',{name:/Applications/}).click();
